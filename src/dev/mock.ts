@@ -89,7 +89,9 @@ function MOCK_MODS(some: boolean): ModView[] {
     id, name, source, licence, requires, network, installed, latest, enabled: installed !== null, busy: false, error: null,
   })
   return [
-    mod("kerosene-multi", "Kerosene Multi", "https://github.com/Satanas1275/Kerosene-multiplayer", "CC BY-NC-SA 4.0", ["kerosene"], true, some ? "1.0.1" : null, "1.0.1"),
+    promo
+      ? mod("kerosene-multi", "Kerosene Multi", "https://github.com/linkoovosh/Kerosene-multiplayer", "CC BY-NC-SA 4.0", ["kerosene"], true, params.has("modsold") ? "v1.1.1-linkoarts.2" : some ? "v1.1.1-linkoarts.3" : null, "v1.1.1-linkoarts.3")
+      : mod("kerosene-multi", "Kerosene Multi", "https://github.com/Satanas1275/Kerosene-multiplayer", "CC BY-NC-SA 4.0", ["kerosene"], true, some ? "1.0.1" : null, "1.0.1"),
     mod("kerosene", "Kerosene", "https://github.com/ACDevkit/Kerosene", "MIT", [], false, some ? "v0.10.0-alpha" : null, "v0.10.0-alpha"),
     mod("vise", "VISE", "https://github.com/letilav0/VISE", "MIT", [], false, some ? "v0.3.1" : null, "v0.3.2"),
     mod("modmee", "Modmee Character Editor", "https://github.com/Modmee/modmee-character-editor", "GPL-3.0", ["vise"], false, null, "v0.22.8"),
@@ -104,8 +106,8 @@ const graphics: Graphics = { series_s: true, render_scale: 0.5, fix_8gb: true, b
 const state = {
   proxyUrl: "",
   installed: mode !== "fresh",
-  built: (params.get("built") ?? (promo ? (mode === "update" ? "v0.48.1" : "v0.48.2") : "v0.10")) as string | null,
-  update: (mode === "update" ? (promo ? "v0.48.2" : "v0.11") : null) as string | null,
+  built: (params.get("built") ?? (promo ? (mode === "update" ? "v0.48.2" : "v0.48.3") : "v0.10")) as string | null,
+  update: (mode === "update" ? (promo ? "v0.48.3" : "v0.11") : null) as string | null,
   previous: null as string | null,
   gameDir: mode === "fresh" ? "" : promo ? "D:\\Games" : "D:\\Games\\Game",
   job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : null) as null | { repo: string; stage: string; stoppable?: boolean },
@@ -119,15 +121,15 @@ const state = {
     : null) as Snapshot["job"]["crash"],
   nvidiaBusy: false,
   // `?mods=1`: Kerosene with its multiplayer and VISE installed, the multiplayer on and connected.
-  mods: MOCK_MODS(params.has("mods")),
+  mods: MOCK_MODS(params.has("mods") || params.has("modsold")),
   // MurCHAT (?murchat=1: connected, with friends).
   murchat: {
     state: params.has("murchat") ? "on" : "off",
     wanted: params.has("murchat"),
     use_nick: true,
     error: "",
-    me: params.has("murchat") ? { name: "Linko", tag: "0001", handle: "Linko", avatar: PAW } : null,
-    friends: params.has("murchat")
+    me: params.has("murchat") ? (promo ? { name: "Игрок", tag: "0001", handle: "Igrok", avatar: PAW } : { name: "Linko", tag: "0001", handle: "Linko", avatar: PAW }) : null,
+    friends: params.has("murchat") && !promo
       ? [
           { id: "2", name: "M1lkTooth", handle: "M1lkTooth", status: "online", playing: true, joinable: true, invite: null, avatar: PAW },
           { id: "6", name: "Dima", handle: "Dima", status: "online", playing: true, joinable: true, invite: null, join: "failed:not_joinable" },
@@ -137,10 +139,10 @@ const state = {
         ]
       : [],
     // People from shared MurCHAT servers playing now with an open lobby.
-    players: params.has("murchat")
+    players: params.has("murchat") && !promo
       ? [{ id: "9", name: "Bob", handle: "Bob", status: "online", playing: true, joinable: true, invite: null, via: "Котики GTA" }]
       : [],
-    asked_in: params.has("murchat") ? { from: "Кира", let_in: true } : null,
+    asked_in: params.has("murchat") && !promo ? { from: "Кира", let_in: true } : null,
     // ?invite=1: a friend's invite, asked in the launcher.
     join: params.has("invite") ? { seq: 1, from: "Кира#0042", lobby: "code:K7Q2ZP", state: "ask" } : null,
     reports: "ask",
@@ -153,7 +155,7 @@ const state = {
     online: params.has("murchat") && !params.has("onlineoff"),
     online_job: "",
   } as ModsView["murchat"],
-  multi: { enabled: params.has("mods"), lobby_code: "", name: "Linko", status: params.has("mods") ? { state: "connected", role: "host", node: "ROCKNITE EU-FR 1", code: "K7Q2ZP", players: 3, ping: 41, note: "Multi: lobby K7Q2ZP" } : null } as ModsView["multi"],
+  multi: { enabled: params.has("mods"), lobby_code: "", name: promo ? "Igrok" : "Linko", status: params.has("mods") ? { state: "connected", role: "host", node: "ROCKNITE EU-FR 1", code: "K7Q2ZP", players: 3, ping: 41, note: "Multi: lobby K7Q2ZP" } : null } as ModsView["multi"],
   wanted: null as string | null,
   args: null as string | null,
   switches: null as string | null,
@@ -299,7 +301,7 @@ const system: Snapshot["system"] = weakPc
 function snapshot(): Snapshot {
   const locale = state.language ?? systemLocale(state.systemLanguages)
   return {
-    version: promo ? "0.7.12" : "0.1.0",
+    version: promo ? "0.7.14" : "0.1.0",
     locale,
     notice_accepted: state.notice,
     brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows" },
@@ -373,7 +375,7 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
-    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: promo ? ["v0.48.2", "v0.48.1", "v0.48", "v0.47"] : ["v0.14", "v0.12", "v0.11", "v0.10"], wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
+    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: promo ? ["v0.48.3", "v0.48.2", "v0.48.1", "v0.48"] : ["v0.14", "v0.12", "v0.11", "v0.10"], wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
   }
 }
 
@@ -460,9 +462,13 @@ async function act(a: Action): Promise<unknown> {
       return {
         servers: [
           ...(mockHost.running ? [{ name: "This PC", address: "127.0.0.1:7790", code: mockHost.code ?? "", own: true, online: true, players: 3, max: 30 }] : []),
-          { name: "LinkoArts · MurCHAT", address: "https://linkoarst-murchat.ru/linkoarts/online", code: "ONLINE", own: false, official: true, online: true, players: 12, max: 30 },
-          { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
-          { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
+          { name: "LinkoArts · MurCHAT", address: "https://linkoarst-murchat.ru/linkoarts/online", code: "ONLINE", own: false, official: true, online: true, players: promo ? 0 : 12, max: 30 },
+          ...(promo
+            ? []
+            : [
+                { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
+                { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
+              ]),
         ],
       }
     case "set_multi_server":
