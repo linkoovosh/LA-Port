@@ -273,53 +273,64 @@ fn tabs(s: &State) -> Vec<Tab> {
     if mod_sections.is_empty() {
         mod_sections.push(Section { title: "Linkomods".to_owned(), items: vec![Item::Mod(usize::MAX)] });
     }
-    // The party first: the multiplayer to switch on when it is not, the lobby and who is in it,
-    // and MurCHAT's friends when LinkoArts Launcher is linked to MurCHAT for PC.
-    let mut party: Vec<Item> = Vec::new();
+    // LinkoArts: online has a tab of its own, in plain sections: what is happening now, the
+    // lobby (a new one, a code, invites), who is in it, open lobbies, and MurCHAT's friends.
+    // The multiplayer to switch on comes first when it is not on.
+    let ru = larp_core::i18n::language() == "ru";
+    let title = |r: &str, e: &str| (if ru { r } else { e }).to_owned();
+    let mut online: Vec<Section> = Vec::new();
     let offers = menu::linkomods::offers();
     let deployed = |id: &str| mods.iter().any(|m| m.id == id);
+    let mut setup: Vec<Item> = Vec::new();
     let mut restart = false;
     for (k, o) in offers.iter().enumerate() {
         if o.state != "on" || !deployed(&o.id) {
-            party.push(Item::Offer(k));
+            setup.push(Item::Offer(k));
             restart |= o.state == "on" && !deployed(&o.id);
         }
     }
     if restart {
-        party.push(Item::Restart);
+        setup.push(Item::Restart);
+    }
+    if !setup.is_empty() {
+        online.push(Section { title: title("Включить онлайн", "Turn online on"), items: setup });
     }
     let multi_on = mods.iter().any(|m| m.id == "kerosene-multi");
     if multi_on {
         let lobby = menu::linkomods::lobby();
-        party.push(Item::Lobby);
-        party.push(Item::NewLobby);
+        let mut now = vec![Item::Lobby];
         if lobby.as_ref().is_some_and(|l| l.state == "connected" || l.state == "connecting") {
-            party.push(Item::LeaveLobby);
+            now.push(Item::LeaveLobby);
         }
-        party.push(Item::InvitePick);
-        party.push(Item::JoinCode);
+        online.push(Section { title: title("Сейчас", "Now"), items: now });
+        let mut join = vec![Item::JoinCode, Item::NewLobby, Item::InvitePick];
         if menu::linkomods::friends().is_some() {
-            party.push(Item::JoinFriend);
+            join.push(Item::JoinFriend);
         }
+        online.push(Section { title: title("Лобби", "Lobby"), items: join });
         let members = lobby.map(|l| l.members.len()).unwrap_or(0);
-        party.extend((0..members).map(Item::Member));
-        party.push(Item::PublicRefresh);
+        if members > 0 {
+            online.push(Section { title: title("Игроки", "Players"), items: (0..members).map(Item::Member).collect() });
+        }
         let public = menu::linkomods::public_lobbies().lobbies.len();
-        party.extend((0..public).map(Item::Public));
+        online.push(Section {
+            title: title("Открытые лобби", "Open lobbies"),
+            items: std::iter::once(Item::PublicRefresh).chain((0..public).map(Item::Public)).collect(),
+        });
     }
     if let Some((friends, _)) = menu::linkomods::friends()
         && !friends.is_empty()
     {
-        party.push(Item::InviteAll);
-        party.extend((0..friends.len()).map(Item::Friend));
+        online.push(Section {
+            title: title("Друзья MurCHAT", "MurCHAT friends"),
+            items: std::iter::once(Item::InviteAll).chain((0..friends.len()).map(Item::Friend)).collect(),
+        });
     }
-    if !party.is_empty() {
-        let ru = larp_core::i18n::language() == "ru";
-        // The "no mods" row is not wanted when the party has something to show.
-        mod_sections.retain(|s| !s.items.contains(&Item::Mod(usize::MAX)));
-        mod_sections.insert(0, Section { title: (if ru { "Пати" } else { "Party" }).to_owned(), items: party });
+    if !online.is_empty() {
+        tabs.insert(1.min(tabs.len()), Tab { name: "look.tab.online", sections: online });
     }
-    tabs.insert(1.min(tabs.len()), Tab { name: "Linkomods", sections: mod_sections });
+    let at = if tabs.get(1).is_some_and(|t| t.name == "look.tab.online") { 2 } else { 1 };
+    tabs.insert(at.min(tabs.len()), Tab { name: "Linkomods", sections: mod_sections });
     // LinkoArts: the keys, in the Controls tab (they were only on the classic panel).
     if let Some(controls) = tabs.iter_mut().find(|t| t.name == "look.tab.controls") {
         let ru = larp_core::i18n::language() == "ru";
