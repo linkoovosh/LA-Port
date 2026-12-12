@@ -307,6 +307,17 @@ export default {
   links: {
     support: "Поддержать на Boosty",
     community: "Сервер в MurCHAT",
+    updates: {
+      check: "Проверить обновления",
+      checking: "Проверяем обновления…",
+      install: "Обновить лаунчер до {tag}",
+      version: "Лаунчер {version}",
+      current: "Лаунчер {version} · актуален",
+      from: "Сейчас {version}",
+      notChecked: "Лаунчер {version} · нет ответа",
+      upToDate: "У вас последняя версия лаунчера ({version})",
+      failed: "Не удалось проверить обновления",
+    },
   },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {

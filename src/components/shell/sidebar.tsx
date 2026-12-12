@@ -1,4 +1,6 @@
-import { AlertTriangle, Check, ExternalLink, Gamepad2, Heart, MessageCircle, Minus, Plus, Puzzle, Settings2 } from "lucide-react"
+import { AlertTriangle, ArrowDownToLine, Check, ExternalLink, Gamepad2, Heart, MessageCircle, Minus, Plus, Puzzle, RefreshCw, Settings2 } from "lucide-react"
+import { useEffect, useRef } from "react"
+import { toast } from "sonner"
 import { ProjectAvatar } from "@/components/art/project-avatar"
 import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
@@ -46,6 +48,7 @@ export function Sidebar() {
       <div className="space-y-2 border-t border-line px-2 py-3">
         <LauncherUpdate />
         <JobCard />
+        {!screenshot && <UpdateCheck />}
         {!screenshot && (
           <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2 text-accent-fg" onClick={() => void openUrl(SUPPORT_URL)}>
             <Heart className="size-4!" /> {t("linko.links.support")}
@@ -68,6 +71,77 @@ export function Sidebar() {
         )}
       </div>
     </aside>
+  )
+}
+
+/**
+ * The launcher's own update, one row above the links: the version and where the check stands
+ * under it. A press checks; with a release found it downloads it, with one downloaded it restarts.
+ * A check the player asked for says its answer once, also when there is nothing new.
+ */
+function UpdateCheck() {
+  const t = useT()
+  const u = useStore((s) => s.snap?.updater)
+  const version = useStore((s) => s.snap?.version)
+  const asked = useRef(false)
+  // The answer to a check the player asked for, once: when the state leaves "checking", or at once
+  // when the check came back before a "checking" state was seen.
+  const answer = () => {
+    const now = useStore.getState().snap?.updater
+    if (!asked.current || !now || now.state === "checking") return
+    asked.current = false
+    if (now.state === "current") toast.success(t("linko.links.updates.upToDate", { version: version ?? "" }))
+    else if (now.state === "failed") toast.error(t("linko.links.updates.failed"), { description: now.error ?? undefined })
+  }
+  useEffect(answer, [u?.state])
+  if (!u) return null
+  // The card above (LauncherUpdate) carries a found, downloading or downloaded release, unless the
+  // player put that release off with "Later": then this row offers it.
+  const later = localStorage.getItem("linkoarts-launcher.update-later") === u.tag
+  if (u.state === "downloading" || u.state === "downloaded" || (u.state === "available" && !later)) return null
+  const busy = u.state === "checking"
+  const fresh = u.state === "available"
+  const v = version ?? ""
+  const label = fresh
+    ? t("linko.links.updates.install", { tag: u.tag ?? "" })
+    : busy
+      ? t("linko.links.updates.checking")
+      : t("linko.links.updates.check")
+  const sub = fresh
+    ? t("linko.links.updates.from", { version: v })
+    : u.state === "current"
+      ? t("linko.links.updates.current", { version: v })
+      : u.state === "failed"
+        ? t("linko.links.updates.notChecked", { version: v })
+        : t("linko.links.updates.version", { version: v })
+  const press = () => {
+    if (fresh) void run({ type: "download_update" })
+    else if (!busy) {
+      asked.current = true
+      // The state is read again first: the launcher sets "checking" before the action returns.
+      void run({ type: "check_update" })
+        .then(() => useStore.getState().refresh())
+        .then(answer)
+    }
+  }
+  const icon = busy ? <Spinner className="size-4" /> : fresh ? <ArrowDownToLine className="size-4" /> : <RefreshCw className="size-4" />
+  return (
+    <button
+      type="button"
+      onClick={press}
+      disabled={busy}
+      aria-busy={busy}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-fill-1 active:bg-fill-2 disabled:cursor-default disabled:hover:bg-transparent",
+        fresh && "bg-accent/10 hover:bg-accent/15",
+      )}
+    >
+      <span className={cn("grid size-4 shrink-0 place-items-center", fresh ? "text-accent-fg" : "text-fg-3")}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("block truncate text-secondary font-medium", fresh ? "text-accent-fg" : "text-fg/90")}>{label}</span>
+        <span className={cn("block truncate text-caption", u.state === "failed" ? "text-warn" : "text-fg-3")}>{sub}</span>
+      </span>
+    </button>
   )
 }
 

@@ -307,6 +307,17 @@ export default {
   links: {
     support: "Support on Boosty",
     community: "Server in MurCHAT",
+    updates: {
+      check: "Check for updates",
+      checking: "Checking for updates…",
+      install: "Update the launcher to {tag}",
+      version: "Launcher {version}",
+      current: "Launcher {version} · up to date",
+      from: "Now {version}",
+      notChecked: "Launcher {version} · no answer",
+      upToDate: "The launcher is up to date ({version})",
+      failed: "Could not check for updates",
+    },
   },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {
