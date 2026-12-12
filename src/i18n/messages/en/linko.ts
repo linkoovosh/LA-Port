@@ -77,7 +77,7 @@ export default {
       },
       notes: {
         amd: "An AMD card. It has no DLSS and no DLSS frame generation: the game draws with its own upscaler, the set without DLSS suits it. With 8 GB AMD gives the game about 5.7 GB, less than NVIDIA, so from build 0.21 AMD cards have memory settings of their own. Tried by one player (RX 6600 XT, build 0.20): the game runs, but after a few minutes the video memory overflowed and frames fell to 3-4.",
-        noNvidia: "Not an NVIDIA or AMD card. The build is made and tuned for NVIDIA; it was not tried on Intel or others and may not start.",
+        noNvidia: "Not an NVIDIA or AMD card. The build is made and tuned for NVIDIA. Intel Arc A series (A380 to A770) does not fit: the build refuses to start (they have no SV_Barycentrics); other Intel cards were not tried.",
         noRtx: "This card has no RTX: DLSS and frame generation do not work on it. The set without DLSS suits it.",
         noFramegen: "DLSS frame generation runs on RTX 40 and newer only: not on this card.",
         lowVram: "Less than 8 GB of video memory: the build is tuned for 8 GB and was not tried with 6 GB or less. Crashes and late textures are possible.",
@@ -470,9 +470,9 @@ export default {
         steps: "1. A laptop or a processor with built-in graphics: Windows Settings, System, Display, Graphics, add runner\\LinkoArts-VI.exe from the build's folder and choose High performance.\n2. A 6-8 GB card: in the game F10, Memory limits, Streaming budget 2000 or 3000 MB (from the next start).\n3. Page file: system managed or twice the RAM, on an SSD.",
       },
       no_rt: {
-        title: "A graphics card without ray tracing",
-        what: "The card has no DirectX Raytracing: GTX 10 series, GTX 1650 and the like.",
-        steps: "These cards are not supported, and there is no way around it. A GTX 1660 starts with a warning, but places lit indirectly are dark.",
+        title: "The card does not fit",
+        what: "The card lacks what the game's translated shaders need: DirectX ray tracing (GTX 10 series, GTX 1650 and the like) or SV_Barycentrics (Intel Arc A series: A380, A580, A750, A770).",
+        steps: "Such cards are not supported and there is no way around it: an NVIDIA RTX 20 or newer or an AMD RX 6000 or newer is needed. A GTX 1660 starts with a warning, but places lit indirectly are dark.",
       },
       amd_shaders: {
         title: "The AMD driver's shader compiler crashed",
