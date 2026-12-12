@@ -208,12 +208,16 @@ pub const AMD_DEVICE_FIXES: bool = true;
 /// so, and off under Wine (vkd3d-proton): an on word (`1`) turns it on, an off word (`0`)
 /// off, and anything else (or unset) leaves the default, as [`larp_core::switch::asked`]
 /// reads them.
+// LinkoArts: kept for larp main's tests and merges; our two switches read [`amd_switch`].
+#[allow(dead_code)]
 fn windows_switch(name: &str) -> bool {
     windows_switch_for(name, std::env::var_os(name).as_deref(), on_wine())
 }
 
 /// [`windows_switch`] of a value already read, under Wine or not; `name` is
 /// only for the warning.
+// LinkoArts: kept for larp main's tests and merges; our two switches read [`amd_switch`].
+#[allow(dead_code)]
 fn windows_switch_for(name: &str, value: Option<&std::ffi::OsStr>, on_wine: bool) -> bool {
     larp_core::switch::asked_in(name, value).unwrap_or(WINDOWS_AMD_DEFAULTS && !on_wine)
 }
@@ -229,8 +233,17 @@ fn windows_switch_for(name: &str, value: Option<&std::ffi::OsStr>, on_wine: bool
 /// translation: the shader cache keys on it
 /// ([`crate::SWITCHES`], and its value as this host takes it). Ported from cool_fox 6becc5fc2.
 pub fn loop_exit() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| windows_switch("LARP_LOOP_EXIT"))
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    amd_switch(*ASKED.get_or_init(|| larp_core::switch::asked("LARP_LOOP_EXIT")))
+}
+
+/// LinkoArts: a vendor-wide AMD switch (`LARP_LOOP_EXIT`, `LARP_JOIN_EDGES`) as `asked`, else on
+/// an AMD card under Windows ([`AMD_DEVICE_FIXES`]): a player's RX 6700 XT on 0.48.2 had its card
+/// hang 25 s with the two device-loss fixes on, the form AMD's own release line answers with these
+/// two. The host is read at each call (it is told when the device is made), so NVIDIA's and
+/// Intel's translations are as before.
+fn amd_switch(asked: Option<bool>) -> bool {
+    asked.unwrap_or((WINDOWS_AMD_DEFAULTS || AMD_DEVICE_FIXES && lower::host_is_amd()) && !on_wine())
 }
 
 /// `LARP_JOIN_EDGES`: empty edge blocks are left out of the module
@@ -242,8 +255,8 @@ pub fn loop_exit() -> bool {
 /// translation: the shader cache keys on it ([`crate::SWITCHES`], and its value as this host
 /// takes it). Ported from cool_fox 1e316adbe.
 pub fn join_edges() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| windows_switch("LARP_JOIN_EDGES"))
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    amd_switch(*ASKED.get_or_init(|| larp_core::switch::asked("LARP_JOIN_EDGES")))
 }
 
 /// Whether `LARP_LOOP_REPORT`'s value `value` enables the report: any set
