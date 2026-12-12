@@ -115,7 +115,22 @@ fn save(list: &[Saved]) -> Result<(), String> {
         saved_file(),
         serde_json::to_string_pretty(list).unwrap_or_default(),
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    super::mods::write_servers(&servers_ini());
+    Ok(())
+}
+
+/// The list as F10's Online tab reads it (`mods\Multi\servers.ini`): one `[server]` each.
+pub(crate) fn servers_ini() -> String {
+    let mut text = String::from("; LinkoArts Launcher's server list, for F10's Online tab\r\n");
+    for s in saved() {
+        let name: String = s.name.chars().filter(|c| !c.is_control()).collect();
+        text.push_str(&format!(
+            "[server]\r\nname = {name}\r\naddress = {}\r\ncode = {}\r\n",
+            s.address, s.code
+        ));
+    }
+    text
 }
 
 /// Adds (or renames) a server in the player's list.

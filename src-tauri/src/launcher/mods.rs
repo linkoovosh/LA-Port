@@ -1303,6 +1303,10 @@ pub(crate) fn deploy() -> Vec<String> {
             }
         }
     }
+    // The player's LinkoArts servers, for F10's Online tab (a fresh build has none).
+    if on.contains(MULTI) {
+        write_servers(&super::host::servers_ini());
+    }
     // The character editor opens on F5 by its author, as Kerosene's menu does (the online mod
     // needs Kerosene): with both on, the editor goes to Home unless the player chose a key.
     if on.contains("modmee") && on.contains("kerosene") {
@@ -1525,6 +1529,15 @@ pub(crate) fn set_multi(enabled: bool, code: &str, name: &str) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+/// The player's LinkoArts servers into the build, where F10's Online tab lists them.
+pub(crate) fn write_servers(text: &str) {
+    if let Some(path) = target("mods/Multi/servers.ini") {
+        if path.parent().is_some_and(Path::is_dir) {
+            let _ = std::fs::write(path, text);
+        }
+    }
 }
 
 /// The shared ROCKNITE node list, the online mod's own default.
