@@ -2934,6 +2934,52 @@ fn keep_clipped(hwnd: windows_sys::Win32::Foundation::HWND, force: bool) {
     }
 }
 
+/// LinkoArts: whether the window takes the mouse as soon as it is the active one (at the start,
+/// after Alt+Tab, after a click on its title bar), as a click inside it does. Only with mouse and
+/// keyboard chosen (`LARP_CONTROLS=mnk`), not over the F10 menu, the map or a key being rebound.
+/// Players with mouse and keyboard chosen took the arrow left free over the game until their
+/// first click for the mouse and keyboard not working (MurCHAT, 12 Dec 2026).
+fn takes_mouse_on_activation(mode: ControlsMode, menu_open: bool, on_map: bool, rebinding: bool) -> bool {
+    mode == ControlsMode::Mnk && !menu_open && !on_map && !rebinding
+}
+
+/// [`takes_mouse_on_activation`] for `hwnd` now: the capture a click would take.
+#[cfg(windows)]
+fn capture_on_activation(hwnd: windows_sys::Win32::Foundation::HWND, target: usize, menu_open: bool, on_map: bool) {
+    if target == 0
+        || owns_capture(target)
+        || !takes_mouse_on_activation(controls_mode(), menu_open, on_map, REBIND_CAPTURING.load(Ordering::Relaxed))
+        || !super::maps_keys()
+    {
+        return;
+    }
+    if set_capture(hwnd, true) {
+        MAP_RELEASED.store(false, Ordering::Relaxed);
+        MENU_CAPTURE.store(MENU_CAP_IDLE, Ordering::Relaxed);
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::info!("mouse: taken when the window became active (mouse and keyboard chosen)"));
+    }
+}
+
+/// LinkoArts: the first top-level window the title shows is brought to the front once, so the
+/// keyboard and the mouse go to the game and not to the launcher or a window behind it. Windows
+/// lets a process started by the one in front do it; otherwise it only flashes the taskbar button.
+#[cfg(windows)]
+fn to_front_once(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow, SetForegroundWindow};
+    static DONE: AtomicBool = AtomicBool::new(false);
+    // SAFETY: plain queries and a request about a window of this process.
+    unsafe {
+        if GetAncestor(hwnd, GA_ROOT) != hwnd || DONE.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if GetForegroundWindow() != hwnd {
+            let brought = SetForegroundWindow(hwnd) != 0;
+            tracing::info!(brought, "window: the game's window brought to the front at its first show");
+        }
+    }
+}
+
 /// Acquires, transfers, or releases relative mouse capture for `hwnd`.
 ///
 /// Returns `true` when `capture` is `true` and `hwnd` holds active mouse capture
@@ -3100,6 +3146,10 @@ pub fn handle_window_message(
     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
     reconcile_thread_cursor();
+
+    if message == wm::WM_SHOWWINDOW && wparam != 0 {
+        to_front_once(hwnd);
+    }
 
     let target = hwnd as usize;
     let cleared_raw_target = if matches!(message, wm::WM_DESTROY | wm::WM_NCDESTROY) {
@@ -3277,6 +3327,7 @@ pub fn handle_window_message(
             if owns_capture(target) {
                 os_clip_center(hwnd);
             }
+            capture_on_activation(hwnd, target, menu_open, on_map);
             false
         }
         wm::WM_KILLFOCUS => {
@@ -3303,6 +3354,7 @@ pub fn handle_window_message(
                 if owns_capture(target) {
                     os_clip_center(hwnd);
                 }
+                capture_on_activation(hwnd, target, menu_open, on_map);
             }
             false
         }
@@ -4419,6 +4471,18 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_and_keyboard_chosen_take_the_mouse_when_the_window_becomes_active() {
+        assert!(takes_mouse_on_activation(ControlsMode::Mnk, false, false, false));
+        // Not over the F10 menu, the map, or while a key is being rebound.
+        assert!(!takes_mouse_on_activation(ControlsMode::Mnk, true, false, false));
+        assert!(!takes_mouse_on_activation(ControlsMode::Mnk, false, true, false));
+        assert!(!takes_mouse_on_activation(ControlsMode::Mnk, false, false, true));
+        // Auto and pad keep the click: a pad player's window does not hide the arrow.
+        assert!(!takes_mouse_on_activation(ControlsMode::Auto, false, false, false));
+        assert!(!takes_mouse_on_activation(ControlsMode::Pad, false, false, false));
+    }
 
     #[test]
     #[cfg(windows)]
