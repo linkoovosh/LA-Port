@@ -328,7 +328,7 @@ export default {
     join: "Play",
     remove: "Remove from the list",
     shared: "Shared ROCKNITE servers",
-    sharedHint: "Lobbies of up to 8, by code or from the list in the game (F10 → Linkomods → Party).",
+    sharedHint: "Lobbies of up to 8, by code or from the list in the game (F10 → Online).",
     single: "Single player",
     refresh: "Refresh",
     add: "Add a server",
