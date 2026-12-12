@@ -29,6 +29,8 @@ export function openFromAddress() {
   const apply = () => {
     const s = useStore.getState()
     if (!s.snap) return false
+    const view = params.get("view")
+    if (view === "mods" || view === "settings" || view === "library") s.setView(view)
     const tab = params.get("tab")
     if (tab) s.setTab(tab as ProjectTab)
     const open = params.get("open")

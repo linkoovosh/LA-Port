@@ -44,6 +44,38 @@ const TEXTS: Record<string, { summary: string; highlights: string[]; blockers: s
 
 const params = new URLSearchParams(location.search)
 const mode = params.get("state") ?? "ready"
+// `?promo=1`: screenshots for videos: today's versions and texts, LinkoArts build alone, no
+// played time or frame rate of the player's own; `&pc=weak` a PC the launcher warns about.
+const promo = params.has("promo")
+const weakPc = params.get("pc") === "weak"
+
+/** The build's texts as the launcher has them now (src-tauri/src/launcher/linko.rs, locales/ru). */
+const PROMO_TEXTS: Record<string, { summary: string; highlights: string[]; blockers: string[] }> = {
+  en: {
+    summary:
+      "A test build on larp (CNF build), tuned for NVIDIA cards; AMD and Intel cards get memory settings of their own (not checked by us). It needs a lot of memory: PortWatch's testers report over 18 GB of RAM with larp. It needs your own copy of the game.",
+    highlights: [
+      "The settings are in the game's F10 menu: DLSS on its Upscaling tab, frame generation on its Frames tab. The Mode tab holds the same settings and a recommendation for your PC.",
+      "Keys of the build: F5 on-foot mode, F6 lets the mouse go and takes it back, F7 first person, F8 a car's steering auto-centre, F9 the frame counter, F10 the menu.",
+    ],
+    blockers: [
+      "After every build update the first start translates and compiles the shaders again: minutes on a weak CPU. Then a plain grey or blue screen waits for Enter (Start on a controller).",
+      "A test build: the game can crash. Save your open work before you play.",
+    ],
+  },
+  ru: {
+    summary:
+      "Тестовый билд на larp (CNF build), настроенный под видеокарты NVIDIA; у карт AMD и Intel свои настройки памяти (нами не проверены). Памяти нужно много: тестеры PortWatch пишут о более чем 18 ГБ оперативной памяти с larp. Нужна ваша собственная копия игры.",
+    highlights: [
+      "Настройки — в меню F10 в игре: DLSS на вкладке «Апскейл», генерация кадров на вкладке «Кадры». На вкладке «Режим» те же настройки и рекомендация для вашего ПК.",
+      "Клавиши билда: F5 — режим «только пешком», F6 — отпустить и снова захватить мышь, F7 — вид от первого лица, F8 — автовыравнивание руля, F9 — счётчик кадров, F10 — меню.",
+    ],
+    blockers: [
+      "После каждого обновления билда первый запуск заново переводит и компилирует шейдеры: на слабом процессоре это минуты. Потом однотонный серый или голубой экран ждёт нажатия Enter (Start на геймпаде).",
+      "Сборка тестовая: игра может вылететь. Перед игрой сохраните открытую работу.",
+    ],
+  },
+}
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((l) => l())
 
@@ -68,10 +100,10 @@ const graphics: Graphics = { series_s: true, render_scale: 0.5, fix_8gb: true, b
 const state = {
   proxyUrl: "",
   installed: mode !== "fresh",
-  built: (params.get("built") ?? "v0.10") as string | null,
-  update: (mode === "update" ? "v0.11" : null) as string | null,
+  built: (params.get("built") ?? (promo ? (mode === "update" ? "v0.48.1" : "v0.48.2") : "v0.10")) as string | null,
+  update: (mode === "update" ? (promo ? "v0.48.2" : "v0.11") : null) as string | null,
   previous: null as string | null,
-  gameDir: mode === "fresh" ? "" : "D:\\Games\\Game",
+  gameDir: mode === "fresh" ? "" : promo ? "D:\\Games" : "D:\\Games\\Game",
   job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : null) as null | { repo: string; stage: string; stoppable?: boolean },
   log: mode === "job" ? ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LinkoArts-build: LinkoArts-build.zip, 7253469 bytes", "downloaded 1.8 of 6.9 MB"] : ([] as string[]),
   linko: { dlss: "balanced", framegen: "off", less_shadows: false, detail: "game", fps_cap: 0, panel: true, mouse: false, start_key: true, skinning: false, rays: false, mouse_sens: 100, mouse_invert_y: false, mouse_floor: 25, memory: "normal" } as LinkoMode,
@@ -146,15 +178,15 @@ function stageKind(stage: string): StageKind {
 }
 
 function project(locale: string): Project {
-  const texts = TEXTS[locale] ?? TEXTS.en
+  const texts = (promo ? PROMO_TEXTS : TEXTS)[locale] ?? TEXTS.en
   return {
     name: "LinkoArts build",
     repo: REPO,
     owner: "linkoovosh",
     gpu: ["NVIDIA"],
     fps: null,
-    personal_fps: state.installed ? 21.4 : null,
-    playtime: state.installed ? "1h 18m" : null,
+    personal_fps: state.installed && !promo ? 21.4 : null,
+    playtime: state.installed && !promo ? "1h 18m" : null,
     build_job: null,
     render: null,
     verified: false,
@@ -163,7 +195,8 @@ function project(locale: string): Project {
     branch_chosen: false,
     advice: [],
     listing: { id: null, nuked: null, tier: null, stars: null, commits7d: null },
-    reported: { ram_gb: 24, vram_gb: 8, commit_gb: null },
+    // As the launcher reads today's summary ("over 18 GB of RAM"; no video memory named).
+    reported: promo ? { ram_gb: 18, vram_gb: null, commit_gb: null } : { ram_gb: 24, vram_gb: 8, commit_gb: null },
     commit_short: null,
     custom: false,
     kind: "release",
@@ -176,7 +209,7 @@ function project(locale: string): Project {
     previous_build: state.previous,
     standalone: false,
     runnable: true,
-    activity: state.installed ? { updated_ago: "Updated 2 days ago", updated_when: "2 days ago", pending: null, new_install: false, last_run: "Yesterday, 21:14", warm_up: false } : null,
+    activity: state.installed && !promo ? { updated_ago: "Updated 2 days ago", updated_when: "2 days ago", pending: null, new_install: false, last_run: "Yesterday, 21:14", warm_up: false } : null,
     launch: {
       args: state.args,
       switches: state.switches,
@@ -239,25 +272,35 @@ const LINKO_DEFAULTS: [string, number][] = [
   ["camera_up", 0x49], ["camera_down", 0x4b], ["camera_left", 0x4a], ["camera_right", 0x4c],
 ]
 
-const system: Snapshot["system"] = {
-  gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vram_gb: 8 }],
-  ram_gb: 32,
-  cpu: "AMD Ryzen 5 7500F 6-Core Processor",
-  cpu_cores: 12,
-  translated: false,
-  commit_limit_gb: 57.6,
-  commit_used_gb: 14,
-}
+const system: Snapshot["system"] = weakPc
+  ? {
+      gpus: [{ name: "NVIDIA GeForce RTX 3050", vendor: "NVIDIA", vram_gb: 6 }],
+      ram_gb: 16,
+      cpu: "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+      cpu_cores: 12,
+      translated: false,
+      commit_limit_gb: 18.4,
+      commit_used_gb: 9,
+    }
+  : {
+      gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vram_gb: 8 }],
+      ram_gb: 32,
+      cpu: "AMD Ryzen 5 7500F 6-Core Processor",
+      cpu_cores: 12,
+      translated: false,
+      commit_limit_gb: 57.6,
+      commit_used_gb: 14,
+    }
 
 function snapshot(): Snapshot {
   const locale = state.language ?? systemLocale(state.systemLanguages)
   return {
-    version: "0.1.0",
+    version: promo ? "0.7.12" : "0.1.0",
     locale,
     notice_accepted: state.notice,
     brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows" },
     // `?solo=1`: the build alone, as most players see it.
-    list: { status: "ready", error: null, items: params.has("solo") ? [project(locale)] : [project(locale), base()] },
+    list: { status: "ready", error: null, items: params.has("solo") || promo ? [project(locale)] : [project(locale), base()] },
     custom: state.other ? [other()] : [],
     selected: state.selected,
     settings: {
@@ -326,7 +369,7 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
-    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: ["v0.14", "v0.12", "v0.11", "v0.10"], wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
+    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: promo ? ["v0.48.2", "v0.48.1", "v0.48", "v0.47"] : ["v0.14", "v0.12", "v0.11", "v0.10"], wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
   }
 }
 
