@@ -94,6 +94,8 @@ pub(super) enum Item {
     PublicRefresh,
     /// A public lobby of that list, to join.
     Public(usize),
+    /// LinkoArts: a LinkoArts server of the player's list (`menu::linkomods::servers`).
+    Server(usize),
     Member(usize),
     InviteAll,
     Offer(usize),
@@ -308,6 +310,10 @@ fn tabs(s: &State) -> Vec<Tab> {
             join.push(Item::JoinFriend);
         }
         online.push(Section { title: title("Лобби", "Lobby"), items: join });
+        let servers = menu::linkomods::servers().len();
+        if servers > 0 {
+            online.push(Section { title: title("Серверы LinkoArts", "LinkoArts servers"), items: (0..servers).map(Item::Server).collect() });
+        }
         let members = lobby.map(|l| l.members.len()).unwrap_or(0);
         if members > 0 {
             online.push(Section { title: title("Игроки", "Players"), items: (0..members).map(Item::Member).collect() });
@@ -474,6 +480,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         | Item::LeaveLobby
         | Item::PublicRefresh
         | Item::Public(_)
+        | Item::Server(_)
         | Item::Member(_)
         | Item::InviteAll
         | Item::Offer(_)
@@ -689,6 +696,19 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                         Ok(_) => (if ru { "Спрашиваем список открытых лобби…" } else { "Asking for the public lobby list…" }).to_owned(),
                         Err(e) => e,
                     });
+                }
+            }
+            Some(&Item::Server(k)) => {
+                if act & (CONFIRM | RIGHT) != 0
+                    && let Some(srv) = menu::linkomods::servers().get(k).cloned()
+                {
+                    let ru = larp_core::i18n::language() == "ru";
+                    s.menu.note = Some(
+                        match menu::linkomods::multi_command("join_server", &[("server", &srv.address), ("code", &srv.code)]) {
+                            Ok(_) => format!("{}: {}", if ru { "Подключаемся к серверу" } else { "Joining the server" }, srv.name),
+                            Err(e) => e,
+                        },
+                    );
                 }
             }
             Some(&Item::Public(k)) => {
@@ -1181,6 +1201,19 @@ fn view(s: &mut State) -> View {
                         pending: list.state == "loading",
                     }
                 }
+                Item::Server(k) => {
+                    let list = menu::linkomods::servers();
+                    let srv = list.get(k);
+                    let value = srv.map_or_else(String::new, |s| format!("{} · {}", s.address, s.code));
+                    Line::Row {
+                        label: srv.map_or_else(String::new, |s| s.name.clone()),
+                        value: value.clone(),
+                        values: vec![value],
+                        control: Control::Choice,
+                        dim: false,
+                        pending: false,
+                    }
+                }
                 Item::Public(k) => {
                     let list = menu::linkomods::public_lobbies();
                     let l = list.lobbies.get(k);
@@ -1662,6 +1695,17 @@ fn view(s: &mut State) -> View {
                 "Enter - спросить список открытых лобби у серверов ROCKNITE (пара секунд). Ниже - лобби: Enter - зайти. Список сам не обновляется, пока вы играете."
             } else {
                 "Enter asks ROCKNITE's nodes for the public lobbies (a few seconds). Below them: Enter joins one. The list is not refreshed by itself while you play."
+            })
+            .to_owned(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        Some(&Item::Server(k)) => (
+            menu::linkomods::servers().get(k).map_or_else(String::new, |s| s.name.clone()),
+            (if ru {
+                "Сервер LinkoArts из вашего списка (лаунчер → «Где играть?»): до 30 игроков. Enter - подключиться: игра выйдет из текущего лобби и через пару секунд будет на этом сервере."
+            } else {
+                "A LinkoArts server of your list (launcher → Where to play?): up to 30 players. Enter joins: the game leaves its lobby and is on this server within seconds."
             })
             .to_owned(),
             Vec::new(),

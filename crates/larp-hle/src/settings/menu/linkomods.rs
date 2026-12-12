@@ -458,6 +458,45 @@ fn parse_public(text: &str) -> PublicList {
     list
 }
 
+/// LinkoArts: a server of the player's list (`mods\Multi\servers.ini`, written by LinkoArts
+/// Launcher from Where to play?): its name, `host:port` and lobby code.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Server {
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) address: String,
+    pub(in crate::settings) code: String,
+}
+
+pub(in crate::settings) fn servers() -> Vec<Server> {
+    manifest_path()
+        .map(|p| p.with_file_name("Multi").join("servers.ini"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| parse_servers(&t))
+        .unwrap_or_default()
+}
+
+fn parse_servers(text: &str) -> Vec<Server> {
+    let mut list: Vec<Server> = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line == "[server]" {
+            list.push(Server::default());
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some(s) = list.last_mut() else { continue };
+        let v = v.trim().to_owned();
+        match k.trim() {
+            "name" => s.name = v,
+            "address" => s.address = v,
+            "code" => s.code = v,
+            _ => {}
+        }
+    }
+    list.retain(|s| !s.address.is_empty() && s.code.chars().count() == 6);
+    list
+}
+
 /// Tells the multiplayer to do `command` (`create_private`, `create_public`, `join_code`,
 /// `join_room`, `leave`, `refresh`) with its `keys` (`mods\Multi\command.ini`, which the mod
 /// reads within half a second, does once per id and deletes; the Lobby row shows what came
@@ -859,6 +898,16 @@ pub(super) fn show(s: &State) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_launchers_server_list_reads_and_drops_entries_without_an_address_or_code() {
+        let text = "[server]\nname = Home\naddress = 95.12.34.56:7790\ncode = LINKO1\n[server]\nname = bad\naddress = 1.2.3.4:7790\ncode = X\n[server]\nname = none\n";
+        let list = parse_servers(text);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Home");
+        assert_eq!(list[0].address, "95.12.34.56:7790");
+    }
+
 
     #[test]
     fn the_public_list_is_read_with_its_lobbies() {
