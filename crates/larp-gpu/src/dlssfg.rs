@@ -361,8 +361,65 @@ fn asked() -> u32 {
 fn wanted() -> (Generator, u32) {
     let generator = chosen();
     match offered_by(generator) {
-        Ok(most) if can(generator) => (generator, asked().min(most)),
+        Ok(most) if can(generator) => (generator, asked().min(most).min(display_most())),
         _ => (generator, 0),
+    }
+}
+
+/// LinkoArts: the most frames generated to each of the title's that the display can show while
+/// the title keeps 30 frames a second: a picture past the display's refresh is not shown, so on a
+/// 60 Hz display 3x left the title 15 frames a second (a player's RTX 5070 Ti, 0.48.2: 45 shown,
+/// 15 played, against 43 played without generation). At least 1 (2x, asked); `LARP_FG_ANY_RATE=1`
+/// or an unknown refresh leaves the count as asked.
+fn display_most() -> u32 {
+    static MOST: OnceLock<u32> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        if std::env::var("LARP_FG_ANY_RATE").is_ok_and(|v| v.trim() == "1") {
+            return u32::MAX;
+        }
+        display_refresh().map_or(u32::MAX, generated_for_refresh)
+    })
+}
+
+/// The generated count a display of `hz` leaves the title 30 frames a second at, at least 1.
+fn generated_for_refresh(hz: u32) -> u32 {
+    (hz / 30).saturating_sub(1).max(1)
+}
+
+/// The main display's refresh rate, when Windows says it.
+#[cfg(windows)]
+fn display_refresh() -> Option<u32> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumDisplaySettingsW(device: *const u16, mode: u32, out: *mut u8) -> i32;
+    }
+    const CURRENT: u32 = 0xFFFF_FFFF;
+    // DEVMODEW: 220 bytes, its size at +68, the refresh at +184.
+    let mut mode = [0u8; 220];
+    mode[68..70].copy_from_slice(&220u16.to_le_bytes());
+    // SAFETY: a DEVMODEW-sized buffer with its size set, as the call asks.
+    if unsafe { EnumDisplaySettingsW(std::ptr::null(), CURRENT, mode.as_mut_ptr()) } == 0 {
+        return None;
+    }
+    let hz = u32::from_le_bytes([mode[184], mode[185], mode[186], mode[187]]);
+    (hz > 1).then_some(hz)
+}
+
+#[cfg(not(windows))]
+fn display_refresh() -> Option<u32> {
+    None
+}
+
+#[cfg(test)]
+mod display_tests {
+    #[test]
+    fn a_display_keeps_the_title_at_30_frames_a_second() {
+        assert_eq!(super::generated_for_refresh(60), 1); // 2x
+        assert_eq!(super::generated_for_refresh(50), 1); // 2x, the least
+        assert_eq!(super::generated_for_refresh(120), 3); // 4x
+        assert_eq!(super::generated_for_refresh(144), 3);
+        assert_eq!(super::generated_for_refresh(165), 4);
+        assert_eq!(super::generated_for_refresh(240), 7);
     }
 }
 
@@ -437,6 +494,20 @@ pub fn prepare() -> Vec<String> {
     }
     let ((generator, start), asked) = (wanted(), asked());
     let name = generator.name();
+    // LinkoArts: the display's refresh and what it allows, always said.
+    match display_refresh() {
+        Some(hz) if display_most() < asked => lines.push(format!(
+            "frame generation held to {}x at most (asked {}x): the display refreshes {hz} times a second, and more pictures than that are not shown but take the title's frames (LARP_FG_ANY_RATE=1 lifts it)",
+            display_most() + 1,
+            asked + 1
+        )),
+        Some(hz) => lines.push(format!(
+            "frame generation: the display refreshes {hz} times a second, up to {}x keeps the title at 30 frames a second{}",
+            generated_for_refresh(hz) + 1,
+            if display_most() == u32::MAX { " (LARP_FG_ANY_RATE=1: not held)" } else { "" }
+        )),
+        None => lines.push("frame generation: the display's refresh is not known, the count is as asked".to_owned()),
+    }
     lines.push(format!(
         "frame generation {}; changed in the layer's menu, made at the first present it is on for",
         match start {
