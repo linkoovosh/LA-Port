@@ -3,7 +3,9 @@
 > **0.48.3: mouse and keyboard.** With mouse and keyboard chosen, the game takes the mouse as soon as its window is the
 > active one (at the start, after Alt+Tab, after a click on the title bar), not only after a click inside it; never over
 > F10, the map or a key being rebound. The game's window is also brought to the front once when it first shows, so the
-> keyboard and the mouse go to the game and not to the launcher behind it. The shader cache is 0.48.2's.
+> keyboard and the mouse go to the game and not to the launcher behind it. A wheel, pedals, a flight stick or a pad
+> with a drifting stick no longer turns the keyboard and mouse off: a device counts as used only while it moves, not
+> while it just sits off its rest. The shader cache is 0.48.2's.
 
 > **0.48.2: AMD Radeon cards.** On an AMD card under Windows, larp's two fixes for device losses (`LARP_NO_LIVE_QUADS`,
 > `LARP_HEAP_FIRST_LANE`) are now on by default: every RX 6000 player's GPU was reset within the first minutes in the world
@@ -325,7 +327,8 @@
 > **0.48.3: мышь и клавиатура.** С выбранным управлением «мышь и клавиатура» игра захватывает мышь, как только её окно
 > становится активным (запуск, Alt+Tab, щелчок по заголовку), а не только после щелчка внутри окна; не над F10, картой
 > и при переназначении клавиши. Окно игры при первом показе один раз выходит на передний план, чтобы клавиатура и мышь
-> шли в игру, а не в лаунчер. Кэш шейдеров тот же, что у 0.48.2.
+> шли в игру, а не в лаунчер. Руль, педали, джойстик или геймпад с дрейфом стика больше не отключают клавиатуру и мышь:
+> устройство считается занятым, только пока оно двигается, а не пока просто стоит не в нуле. Кэш шейдеров тот же, что у 0.48.2.
 
 > **0.48.2: видеокарты AMD Radeon.** На AMD под Windows теперь по умолчанию включены два исправления larp от сброса
 > видеокарты (`LARP_NO_LIVE_QUADS`, `LARP_HEAP_FIRST_LANE`): у всех игроков с RX 6000 видеокарта сбрасывалась в первые
