@@ -91,9 +91,31 @@ pub struct Hub {
     peers: HashMap<Conn, Peer>,
     next: u64,
     seed: u64,
+    /// What happened, for the server's log: lobbies made, players in and out, hosts passed on,
+    /// kills. Taken with [`Hub::take_notes`].
+    notes: Vec<String>,
 }
 
 impl Hub {
+    /// The log lines since the last call.
+    pub fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    fn note(&mut self, line: String) {
+        if self.notes.len() < 256 {
+            self.notes.push(line);
+        }
+    }
+
+    fn lobby_name(&self, id: &str) -> String {
+        match self.lobbies.get(id) {
+            Some(l) if !l.code.is_empty() => format!("lobby {}", l.code),
+            Some(l) => format!("lobby {}", l.id),
+            None => format!("lobby {id}"),
+        }
+    }
+
     pub fn new(node_id: &str, max: usize, fixed_code: Option<String>, seed: u64) -> Hub {
         Hub {
             node_id: node_id.into(),
@@ -105,6 +127,7 @@ impl Hub {
             peers: HashMap::new(),
             next: 1,
             seed: seed | 1,
+            notes: Vec::new(),
         }
     }
 
@@ -239,6 +262,11 @@ impl Hub {
                             owner: None,
                         },
                     );
+                    let shown = self.lobby_name(&id);
+                    self.note(format!(
+                        "{shown} made by {}",
+                        if name.is_empty() { "a player" } else { &name }
+                    ));
                     self.enter(conn, &id, &name, "lobby_created");
                 } else {
                     let code = text_of("code").trim().to_ascii_uppercase();
@@ -252,8 +280,18 @@ impl Hub {
                         })
                         .map(|l| l.id.clone());
                     match found {
-                        None => self.send(conn, error("lobby_not_found", "no such lobby")),
+                        None => {
+                            self.note(format!(
+                                "{name} asked for lobby {code}{room}: there is none"
+                            ));
+                            self.send(conn, error("lobby_not_found", "no such lobby"))
+                        }
                         Some(id) if self.lobbies[&id].players() >= self.max => {
+                            let shown = self.lobby_name(&id);
+                            self.note(format!(
+                                "{name} turned away from {shown}: full ({} players)",
+                                self.max
+                            ));
                             self.send(conn, error("lobby_full", "the lobby is full"))
                         }
                         Some(id) => self.enter(conn, &id, &name, "lobby_info"),
@@ -338,10 +376,17 @@ impl Hub {
             .filter(|m| m.conn != conn)
             .map(|m| m.conn)
             .collect();
+        let count = lobby.members.len();
         let joined = envelope(
             "player_joined",
             json!({ "player": { "player_uid": uid, "username": shown } }),
         );
+        let where_ = self.lobby_name(id);
+        let max = self.max;
+        self.note(format!(
+            "{shown} joined {where_} ({count}/{max}){}",
+            if owns { ", owns its world" } else { "" }
+        ));
         if let Some(p) = self.peers.get_mut(&conn) {
             p.lobby = Some((id.to_string(), uid));
         }
@@ -378,6 +423,24 @@ impl Hub {
             }
         }
         let sender = &lobby.members[from];
+        // A kill (`t` = "k", the killer's id): logged with both names.
+        let kill = (data.get("t").and_then(Value::as_str) == Some("k")).then(|| {
+            let by = data.get("by").and_then(Value::as_str).unwrap_or_default();
+            let killer = lobby
+                .members
+                .iter()
+                .find(|m| m.uid == by)
+                .map_or("?", |m| m.name.as_str());
+            format!(
+                "{killer} killed {} in {}",
+                sender.name,
+                if lobby.code.is_empty() {
+                    &lobby.id
+                } else {
+                    &lobby.code
+                }
+            )
+        });
         let text = envelope("data_relay", json!({ "from": sender.uid, "data": data }));
         let targets: Vec<Conn> = lobby
             .members
@@ -388,6 +451,9 @@ impl Hub {
             .collect();
         for t in targets {
             self.send(t, text.clone());
+        }
+        if let Some(line) = kill {
+            self.note(line);
         }
     }
 
@@ -413,7 +479,20 @@ impl Hub {
             lobby.owner = lobby.members.first().map(|m| m.uid.clone());
             promoted = lobby.members.first().map(|m| m.conn);
         }
-        if others.is_empty() && !lobby.lasting {
+        let next_name = promoted
+            .and_then(|c| lobby.members.iter().find(|m| m.conn == c))
+            .map(|m| m.name.clone());
+        let left_count = others.len();
+        let gone = others.is_empty() && !lobby.lasting;
+        let where_ = self.lobby_name(&id);
+        self.note(format!(
+            "{name} left {where_} ({left_count} left){}",
+            if gone { ", the lobby is closed" } else { "" }
+        ));
+        if let Some(next_name) = next_name {
+            self.note(format!("{next_name} owns the world of {where_} now"));
+        }
+        if gone {
             self.lobbies.remove(&id);
         }
         if let Some(next) = promoted {

@@ -121,9 +121,25 @@ fn save(list: &[Saved]) -> Result<(), String> {
 }
 
 /// The list as F10's Online tab reads it (`mods\Multi\servers.ini`): one `[server]` each.
+/// LinkoArts' own server, on MurCHAT's: always in the list, first, not removable.
+pub(crate) const OFFICIAL_NAME: &str = "LinkoArts · MurCHAT";
+pub(crate) const OFFICIAL_ADDRESS: &str = "https://linkoarst-murchat.ru/linkoarts/online";
+pub(crate) const OFFICIAL_CODE: &str = "ONLINE";
+
+fn official() -> Saved {
+    Saved {
+        name: OFFICIAL_NAME.into(),
+        address: OFFICIAL_ADDRESS.into(),
+        code: OFFICIAL_CODE.into(),
+    }
+}
+
 pub(crate) fn servers_ini() -> String {
     let mut text = String::from("; LinkoArts Launcher's server list, for F10's Online tab\r\n");
-    for s in saved() {
+    let others = saved()
+        .into_iter()
+        .filter(|s| s.address != OFFICIAL_ADDRESS);
+    for s in std::iter::once(official()).chain(others) {
         let name: String = s.name.chars().filter(|c| !c.is_control()).collect();
         text.push_str(&format!(
             "[server]\r\nname = {name}\r\naddress = {}\r\ncode = {}\r\n",
@@ -171,7 +187,7 @@ fn status_of(address: &str) -> Option<(u64, u64)> {
         .timeout_read(std::time::Duration::from_millis(1500))
         .build();
     let body: Value = agent
-        .get(&format!("http://{address}/status"))
+        .get(&format!("{}/status", super::mods::server_base(address)))
         .call()
         .ok()?
         .into_json()
@@ -193,7 +209,13 @@ pub(crate) fn servers() -> Value {
             true,
         ));
     }
-    list.extend(saved().into_iter().map(|s| (s, false)));
+    list.push((official(), false));
+    list.extend(
+        saved()
+            .into_iter()
+            .filter(|s| s.address != OFFICIAL_ADDRESS)
+            .map(|s| (s, false)),
+    );
     let handles: Vec<_> = list
         .into_iter()
         .map(|(s, own)| std::thread::spawn(move || (status_of(&s.address), s, own)))
@@ -207,6 +229,7 @@ pub(crate) fn servers() -> Value {
                 "address": s.address,
                 "code": s.code,
                 "own": own,
+                "official": s.address == OFFICIAL_ADDRESS,
                 "online": status.is_some(),
                 "players": status.map(|s| s.0),
                 "max": status.map(|s| s.1),

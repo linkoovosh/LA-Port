@@ -1546,6 +1546,18 @@ const ROCKNITE_NODES: &str = "https://online-services.rocknite-studio.com/nodes.
 /// `host[:port]` of a LinkoArts server as typed (a port is added when missing), or none when it
 /// is not one.
 pub(crate) fn server_address(text: &str) -> Option<String> {
+    // A server behind a web server (MurCHAT's): its whole https address, kept as it is.
+    if let Some(rest) = text.trim().strip_prefix("https://") {
+        let rest = rest.trim_end_matches('/');
+        let rest = rest.strip_suffix("/nodes.json").unwrap_or(rest);
+        let host = rest.split('/').next().unwrap_or_default();
+        let ok = !host.is_empty()
+            && rest.len() <= 100
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-/_:".contains(&b));
+        return ok.then(|| format!("https://{rest}"));
+    }
     let text = text
         .trim()
         .trim_start_matches("http://")
@@ -1566,6 +1578,15 @@ pub(crate) fn server_address(text: &str) -> Option<String> {
     ok.then(|| format!("{host}:{port}"))
 }
 
+/// Where a server's HTTP is: a whole https address as it is, `host:port` over http.
+pub(crate) fn server_base(address: &str) -> String {
+    if address.starts_with("https://") {
+        address.trim_end_matches('/').to_string()
+    } else {
+        format!("http://{address}")
+    }
+}
+
 /// The server the multiplayer joins: a LinkoArts server at `server` (`host[:port]`), or the
 /// shared ROCKNITE nodes when empty. A LinkoArts server holds 30 in a lobby.
 pub(crate) fn set_multi_server(server: &str) -> Result<(), String> {
@@ -1580,7 +1601,11 @@ pub(crate) fn set_multi_server(server: &str) -> Result<(), String> {
         let address = server_address(server).ok_or(msg_str!(
             "A server address is like 95.12.34.56 or 95.12.34.56:7790."
         ))?;
-        text = ini_put(&text, "nodes_url", &format!("http://{address}/nodes.json"));
+        text = ini_put(
+            &text,
+            "nodes_url",
+            &format!("{}/nodes.json", server_base(&address)),
+        );
         text = ini_put(&text, "max_players", "30");
         // On a LinkoArts server everyone sees what the others wear (the online mod's outfit sync).
         text = ini_put(&text, "outfit_sync", "1");
@@ -1946,6 +1971,16 @@ mod tests {
             server_address(" 95.12.34.56:8000 ").as_deref(),
             Some("95.12.34.56:8000")
         );
+        assert_eq!(
+            server_address("https://linkoarst-murchat.ru/linkoarts/online/nodes.json").as_deref(),
+            Some("https://linkoarst-murchat.ru/linkoarts/online")
+        );
+        assert_eq!(server_address("https://bad host/x"), None);
+        assert_eq!(
+            server_base("https://linkoarst-murchat.ru/linkoarts/online"),
+            "https://linkoarst-murchat.ru/linkoarts/online"
+        );
+        assert_eq!(server_base("1.2.3.4:7790"), "http://1.2.3.4:7790");
         assert_eq!(
             server_address("http://my.host.ru:7790/nodes.json").as_deref(),
             Some("my.host.ru:7790")

@@ -460,6 +460,7 @@ async function act(a: Action): Promise<unknown> {
       return {
         servers: [
           ...(mockHost.running ? [{ name: "This PC", address: "127.0.0.1:7790", code: mockHost.code ?? "", own: true, online: true, players: 3, max: 30 }] : []),
+          { name: "LinkoArts · MurCHAT", address: "https://linkoarst-murchat.ru/linkoarts/online", code: "ONLINE", own: false, official: true, online: true, players: 12, max: 30 },
           { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
           { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
         ],

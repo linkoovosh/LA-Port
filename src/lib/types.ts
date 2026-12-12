@@ -510,6 +510,8 @@ export interface OnlineServer {
   code: string
   /** This PC's own server. */
   own: boolean
+  /** LinkoArts' own server on MurCHAT's: always listed, not removable. */
+  official?: boolean
   online: boolean
   players: number | null
   max: number | null

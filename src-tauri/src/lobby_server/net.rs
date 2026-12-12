@@ -330,18 +330,39 @@ fn websocket(
                 if fin {
                     let text = String::from_utf8_lossy(&message).to_string();
                     message.clear();
-                    if let Ok(mut h) = hub.lock() {
-                        h.message(conn, &text);
+                    let notes = match hub.lock() {
+                        Ok(mut h) => {
+                            h.message(conn, &text);
+                            h.take_notes()
+                        }
+                        Err(_) => Vec::new(),
+                    };
+                    for n in notes {
+                        log(&format!("server: {n}"));
                     }
                 }
             }
             _ => {}
         }
     };
-    if let Ok(mut h) = hub.lock() {
-        h.disconnect(conn);
+    let (notes, players) = match hub.lock() {
+        Ok(mut h) => {
+            h.disconnect(conn);
+            (h.take_notes(), h.players())
+        }
+        Err(_) => (Vec::new(), 0),
+    };
+    for n in notes {
+        log(&format!("server: {n}"));
     }
-    log(&format!("server: player from {peer} left"));
+    match &result {
+        Ok(()) => log(&format!(
+            "server: player from {peer} disconnected ({players} on the server)"
+        )),
+        Err(why) => log(&format!(
+            "server: player from {peer} dropped: {why} ({players} on the server)"
+        )),
+    }
     let _ = out.shutdown(Shutdown::Both);
     result
 }
