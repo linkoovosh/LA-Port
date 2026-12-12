@@ -5,7 +5,10 @@
 > F10, the map or a key being rebound. The game's window is also brought to the front once when it first shows, so the
 > keyboard and the mouse go to the game and not to the launcher behind it. A wheel, pedals, a flight stick or a pad
 > with a drifting stick no longer turns the keyboard and mouse off: a device counts as used only while it moves, not
-> while it just sits off its rest. The shader cache is 0.48.2's.
+> while it just sits off its rest. **AMD Radeon:** an RX 6700 XT on 0.48.2 still had its card hang for 25 s and reset; the
+> two loop and edge translations AMD's own release line uses against that hang (`LARP_LOOP_EXIT`, `LARP_JOIN_EDGES`) are
+> now on with an AMD card too, so on AMD the shaders are built once more (`=0` turns either off). NVIDIA and Intel keep
+> 0.48.2's shader cache.
 
 > **0.48.2: AMD Radeon cards.** On an AMD card under Windows, larp's two fixes for device losses (`LARP_NO_LIVE_QUADS`,
 > `LARP_HEAP_FIRST_LANE`) are now on by default: every RX 6000 player's GPU was reset within the first minutes in the world
