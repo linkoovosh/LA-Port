@@ -13,6 +13,7 @@ import type { ModsView as Mods, ModView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { MurchatPanel, ReportsPanel } from "./murchat-panel"
 import { OnlineSetup } from "./online-setup"
+import { ModPicture, PortwatchCatalog, repoOf, usePortwatch } from "./catalog"
 
 /** What PortWatch's testers say of each mod on LarpCity (larp), 9 Dec 2026: yes of n. */
 const TESTED: Record<string, [number, number]> = {
@@ -45,10 +46,12 @@ export function ModsView() {
     if (view) setMods(view)
   }
   const byId = (id: string) => mods?.mods.find((m) => m.id === id)
+  const portwatch = usePortwatch()
+  const pictureOf = (source: string) => portwatch.view?.mods.find((p) => p.repo.toLowerCase() === repoOf(source))?.picture ?? null
   return (
     <div className="h-full overflow-y-auto">
       <div data-tauri-drag-region="deep" className="drag h-12" />
-      <div className="mx-auto max-w-[760px] space-y-8 px-10 pb-16">
+      <div className="mx-auto max-w-[860px] space-y-8 px-10 pb-16">
         <header className="space-y-2">
           <h1 className="font-display text-page font-bold tracking-[-0.02em] text-fg">{t("mods.title")}</h1>
           <p className="text-body text-fg-3">{t("mods.intro")}</p>
@@ -71,9 +74,10 @@ export function ModsView() {
             {mods.murchat && <ReportsPanel mods={mods} onChange={setMods} />}
             <div className="space-y-3">
               {mods.mods.map((m) => (
-                <ModCard key={m.id} mod={m} names={(ids) => ids.map((id) => byId(id)?.name ?? id).join(", ")} act={act} />
+                <ModCard key={m.id} mod={m} picture={pictureOf(m.source)} names={(ids) => ids.map((id) => byId(id)?.name ?? id).join(", ")} act={act} />
               ))}
             </div>
+            <PortwatchCatalog view={portwatch.view} load={portwatch.load} />
           </>
         )}
       </div>
@@ -81,7 +85,7 @@ export function ModsView() {
   )
 }
 
-function ModCard({ mod, names, act }: { mod: ModView; names: (ids: string[]) => string; act: (a: Parameters<typeof run>[0]) => Promise<void> }) {
+function ModCard({ mod, picture, names, act }: { mod: ModView; picture: string | null; names: (ids: string[]) => string; act: (a: Parameters<typeof run>[0]) => Promise<void> }) {
   const t = useT()
   const id = mod.id as ItemId
   const tested = TESTED[mod.id]
@@ -90,6 +94,7 @@ function ModCard({ mod, names, act }: { mod: ModView; names: (ids: string[]) => 
   return (
     <section className={cn("rounded-lg border border-line bg-fill-1 p-4", mod.enabled && "border-accent/40")} aria-label={t(`mods.items.${id}.title`)}>
       <div className="flex items-start gap-4">
+        <ModPicture path={picture} alt={mod.name} className="hidden aspect-[16/9] w-44 shrink-0 rounded-lg sm:block" />
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="flex flex-wrap items-center gap-2 text-body font-semibold text-fg">
             {t(`mods.items.${id}.title`)}

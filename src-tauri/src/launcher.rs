@@ -28,6 +28,7 @@ pub(crate) mod mods;
 pub(crate) mod murchat;
 #[cfg(all(test, windows))]
 mod parallel_install_tests;
+pub(crate) mod portwatch;
 mod presets;
 mod reported;
 mod view;

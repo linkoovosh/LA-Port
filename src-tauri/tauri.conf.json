@@ -30,6 +30,7 @@
         "enable": true,
         "scope": [
           "$LOCALDATA/LinkoArts-Launcher/backgrounds/**",
+          "$LOCALDATA/LinkoArts-Launcher/mod-pictures/**",
           "$DATA/LinkoArts-Launcher/backgrounds/**"
         ]
       }

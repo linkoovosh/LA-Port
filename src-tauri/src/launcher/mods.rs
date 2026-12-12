@@ -66,6 +66,10 @@ enum Take {
     },
     /// The release file is the mod itself, as `name` in `place`.
     Asset { place: Place, name: &'static str },
+    /// A mod from PortWatch's list without a recipe of ours: a release `.asi` as it is, or from a
+    /// ZIP the folder of its shallowest `.asi` (else `.dll`) with what is beside it, into the
+    /// package's `mods` folder (see [`plugins_plan`]).
+    Plugins,
 }
 
 /// A mod of the catalogue.
@@ -307,7 +311,128 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
 ];
 
 pub(crate) fn find(id: &str) -> Option<&'static ModDef> {
-    CATALOGUE.iter().find(|m| m.id == id)
+    CATALOGUE.iter().find(|m| m.id == id).or_else(|| {
+        if id.starts_with(COMMUNITY_PREFIX) {
+            super::portwatch::register_cached();
+            COMMUNITY
+                .lock()
+                .unwrap()
+                .iter()
+                .copied()
+                .find(|m| m.id == id)
+        } else {
+            None
+        }
+    })
+}
+
+/// The ids of mods taken from PortWatch's list start so.
+pub(crate) const COMMUNITY_PREFIX: &str = "pw-";
+
+/// Mods from PortWatch's list the launcher has made a definition for (each once, for the run).
+static COMMUNITY: Mutex<Vec<&'static ModDef>> = Mutex::new(Vec::new());
+
+/// The id of the mod in the GitHub repository `repo` (`owner/name`) from PortWatch's list.
+pub(crate) fn community_id(repo: &str) -> String {
+    let slug: String = repo
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("{COMMUNITY_PREFIX}{slug}")
+}
+
+/// Whether one of the launcher's own mods comes from `repo` (it is shown with its own card).
+pub(crate) fn ours(repo: &str) -> Option<&'static str> {
+    let url = format!("https://github.com/{repo}").to_ascii_lowercase();
+    CATALOGUE
+        .iter()
+        .find(|m| m.source.to_ascii_lowercase() == url || m.release_repo.eq_ignore_ascii_case(repo))
+        .map(|m| m.id)
+}
+
+/// The definition of the mod of PortWatch's list in `repo`: its newest release's `.asi`, or the
+/// `.asi` / `.dll` of its ZIP, into the package's mods folder ([`Take::Plugins`]).
+pub(crate) fn community_def(
+    repo: &str,
+    name: &str,
+    licence: &str,
+    network: bool,
+) -> &'static ModDef {
+    let id = community_id(repo);
+    let mut defs = COMMUNITY.lock().unwrap();
+    if let Some(def) = defs.iter().find(|d| d.id == id) {
+        return def;
+    }
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let def: &'static ModDef = Box::leak(Box::new(ModDef {
+        id: leak(id),
+        name: leak(name.to_owned()),
+        source: leak(format!("https://github.com/{repo}")),
+        release_repo: leak(repo.to_owned()),
+        tag_prefix: "",
+        asset_prefix: "",
+        asset_suffix: "",
+        take: &[Take::Plugins],
+        moves: &[],
+        requires: &[],
+        network,
+        licence: leak(licence.to_owned()),
+        conflicts: &[],
+        ini: &[],
+        frees_f5: false,
+    }));
+    defs.push(def);
+    def
+}
+
+/// Files a release ZIP of a PortWatch mod holds that are not the mod: notes, installers, scripts,
+/// and the loaders the build does not need (it loads `.asi` itself).
+fn not_plugin(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    let file = lower.rsplit('/').next().unwrap_or(&lower);
+    matches!(
+        extension(&lower).as_str(),
+        "exe" | "msi" | "md" | "txt" | "pdf" | "url" | "bat" | "cmd" | "ps1" | "sh" | "lnk" | "pdb"
+    ) || matches!(
+        file,
+        "winmm.dll"
+            | "dinput8.dll"
+            | "version.dll"
+            | "xinput1_4.dll"
+            | "dsound.dll"
+            | "d3d12.dll"
+            | "dxgi.dll"
+    )
+}
+
+/// What [`Take::Plugins`] takes from a ZIP of `names`: the folder of its shallowest `.asi` (or,
+/// with none, `.dll`) and everything under it but [`not_plugin`] files, into `mods/`.
+fn plugins_plan(names: &[String]) -> Vec<(String, String)> {
+    let with = |ext: &str| {
+        names
+            .iter()
+            .filter(|n| extension(n) == ext && !not_plugin(n))
+            .min_by_key(|n| n.matches('/').count())
+            .cloned()
+    };
+    let Some(anchor) = with("asi").or_else(|| with("dll")) else {
+        return Vec::new();
+    };
+    let base = anchor
+        .rsplit_once('/')
+        .map(|(dir, _)| format!("{dir}/"))
+        .unwrap_or_default();
+    names
+        .iter()
+        .filter(|n| n.starts_with(&base) && !not_plugin(n))
+        .map(|n| (format!("mods/{}", &n[base.len()..]), n.clone()))
+        .collect()
 }
 
 /// Files a mod ships that the player (or the mod itself) changes: copied in only where none is,
@@ -365,7 +490,7 @@ fn enabled() -> BTreeSet<String> {
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
         .unwrap_or_default()
         .into_iter()
-        .filter(|id| find(id).is_some())
+        .filter(|id| find(id).is_some() || (id.starts_with(COMMUNITY_PREFIX) && installed(id)))
         .collect()
 }
 
@@ -418,15 +543,40 @@ fn agent() -> ureq::Agent {
         .build()
 }
 
+/// Which file of a release a PortWatch mod is taken from: a loose `.asi` first, then a ZIP that
+/// is not the source code; none else (installers and the like are left to the player).
+fn plugin_asset(assets: &[ApiAsset]) -> Option<usize> {
+    let lower = |a: &ApiAsset| a.name.to_ascii_lowercase();
+    assets
+        .iter()
+        .position(|a| lower(a).ends_with(".asi"))
+        .or_else(|| {
+            assets.iter().position(|a| {
+                let n = lower(a);
+                n.ends_with(".zip")
+                    && !["source", "src", "corresponding", "symbols", "pdb"]
+                        .iter()
+                        .any(|w| n.contains(w))
+            })
+        })
+}
+
 /// The newest release of `def` that carries its file.
 fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
+    let generic = matches!(def.take, [Take::Plugins]);
     releases
         .into_iter()
         .filter(|r| !r.draft && r.tag_name.starts_with(def.tag_prefix))
         .find_map(|r| {
-            let asset = r.assets.into_iter().find(|a| {
-                a.name.starts_with(def.asset_prefix) && a.name.ends_with(def.asset_suffix)
-            })?;
+            let mut assets = r.assets;
+            let at = if generic {
+                plugin_asset(&assets)?
+            } else {
+                assets.iter().position(|a| {
+                    a.name.starts_with(def.asset_prefix) && a.name.ends_with(def.asset_suffix)
+                })?
+            };
+            let asset = assets.swap_remove(at);
             let sha256 = asset
                 .digest
                 .as_deref()
@@ -511,7 +661,14 @@ fn refresh_latest() {
     }
     std::thread::spawn(|| {
         let mut tags = BTreeMap::new();
-        for def in CATALOGUE {
+        let community: Vec<&'static ModDef> = COMMUNITY
+            .lock()
+            .unwrap()
+            .iter()
+            .copied()
+            .filter(|d| installed(d.id))
+            .collect();
+        for def in CATALOGUE.iter().chain(community) {
             if let Ok(found) = look_up(def) {
                 tags.insert(def.id.to_owned(), found.tag);
             }
@@ -678,6 +835,7 @@ fn plan(def: &ModDef, names: &[String]) -> Vec<(String, String)> {
                 }
             }
             Take::Asset { .. } => {}
+            Take::Plugins => out.extend(plugins_plan(names)),
         }
     }
     out
@@ -694,10 +852,17 @@ fn unpack(def: &ModDef, found: &Found, bytes: &[u8], to: &Path) -> Result<Vec<St
         file.write_all(data).map_err(|error| error.to_string())
     };
     let mut files = Vec::new();
+    let loose_plugin = matches!(def.take, [Take::Plugins])
+        && extension(&found.asset) == "asi"
+        && clean(&found.asset).is_some_and(|n| !n.contains('/'));
     if let Some(Take::Asset { place, name }) =
         def.take.iter().find(|t| matches!(t, Take::Asset { .. }))
     {
         let rel = format!("{}/{name}", place.word());
+        write(&rel, bytes)?;
+        files.push(rel);
+    } else if loose_plugin {
+        let rel = format!("mods/{}", found.asset);
         write(&rel, bytes)?;
         files.push(rel);
     } else {
@@ -1139,8 +1304,10 @@ pub(crate) fn deploy() -> Vec<String> {
         }
     }
     // Linkomods: what is on, in the Mods page's order, for the build's F10 tab.
+    let community: Vec<&'static ModDef> = COMMUNITY.lock().unwrap().clone();
     let listed: Vec<(&str, &str)> = CATALOGUE
         .iter()
+        .chain(community)
         .filter(|d| on.contains(d.id) && installed(d.id))
         .map(|d| (d.id, d.name))
         .collect();
@@ -1653,8 +1820,27 @@ pub(crate) fn enabled_names() -> Vec<String> {
     enabled()
         .iter()
         .filter(|id| installed(id))
-        .filter_map(|id| find(id).map(|d| d.name.to_owned()))
+        .map(|id| find(id).map_or_else(|| id.clone(), |d| d.name.to_owned()))
         .collect()
+}
+
+/// Where a mod of PortWatch's list stands, for its card: the version installed, the newest,
+/// whether it is on, being installed, or its last error.
+pub(crate) fn community_state(id: &str) -> Value {
+    let rec = record(id).filter(|_| files_dir(id).is_dir());
+    let work = WORK.lock().unwrap().get(id).cloned();
+    let latest = LATEST
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|(_, tags)| tags.get(id).cloned());
+    json!({
+        "installed": rec.map(|r| r.tag),
+        "latest": latest,
+        "enabled": enabled().contains(id),
+        "busy": matches!(work, Some(Work::Busy)),
+        "error": match work { Some(Work::Failed(e)) => Some(crate::i18n::localize(&e)), _ => None },
+    })
 }
 
 #[cfg(test)]
@@ -1663,6 +1849,45 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_portwatch_mod_takes_the_folder_of_its_plugin() {
+        let names: Vec<String> = [
+            "Readme.txt",
+            "MyMod/MyMod.asi",
+            "MyMod/MyMod.ini",
+            "MyMod/data/a.json",
+            "MyMod/install.exe",
+            "MyMod/winmm.dll",
+            "Other/thing.png",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let plan = plugins_plan(&names);
+        let to: Vec<&str> = plan.iter().map(|(to, _)| to.as_str()).collect();
+        assert_eq!(to, ["mods/MyMod.asi", "mods/MyMod.ini", "mods/data/a.json"]);
+        // A DLL plugin when there is no .asi; nothing when there is neither.
+        let dll: Vec<String> = ["x/plugin.dll".to_owned(), "x/readme.md".to_owned()].to_vec();
+        assert_eq!(
+            plugins_plan(&dll),
+            [("mods/plugin.dll".to_owned(), "x/plugin.dll".to_owned())]
+        );
+        assert!(plugins_plan(&["a/readme.md".to_owned()]).is_empty());
+    }
+
+    #[test]
+    fn a_portwatch_mod_has_an_id_of_its_repository_and_is_found_by_it() {
+        assert_eq!(
+            community_id("vyksav/4PlayersCoop"),
+            "pw-vyksav-4playerscoop"
+        );
+        let def = community_def("someone/Some.Mod", "Some Mod", "MIT", false);
+        assert_eq!(def.id, "pw-someone-some-mod");
+        assert!(std::ptr::eq(find("pw-someone-some-mod").unwrap(), def));
+        assert_eq!(ours("ACDevkit/Kerosene"), Some("kerosene"));
+        assert_eq!(ours("someone/Some.Mod"), None);
     }
 
     #[test]

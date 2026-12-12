@@ -165,6 +165,11 @@ pub(crate) enum Action {
     RemoveMod {
         id: String,
     },
+    /// The Mods page's list from PortWatch with pictures (`again`: read the site now).
+    PortwatchMods {
+        #[serde(default)]
+        again: bool,
+    },
     /// Settings: Clearing: the parts of the build's cache and their sizes (`cleanup::view`).
     Cleanup,
     /// Clears one part (`old`, `images`, `dstorage`, `shaders`, `pipelines`, `all`, `logs`).
@@ -849,6 +854,7 @@ impl App {
                 Value::Null
             }
             Action::Mods => super::mods::view(),
+            Action::PortwatchMods { again } => super::portwatch::view(again),
             Action::InstallMod { id } => {
                 super::mods::install(&id)?;
                 super::mods::view()

@@ -215,5 +215,9 @@
   "Wait until clearing finishes.": "Дождитесь конца очистки.",
   "Only {free} MB is free on {drive}: the build cannot write its shader cache there. Free some space, or choose a cache folder on another drive in Settings, Folders and disk space.": "На диске {drive} свободно всего {free} МБ: билд не сможет записать туда кэш шейдеров. Освободите место или выберите папку кэша на другом диске в Настройки → «Папки и место на диске».",
   "NVIDIA's files for DLSS are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.": "Файлы NVIDIA для DLSS ещё не скачаны — лаунчер скачивает их сейчас (ход видно в Настройки → «Игра»). Когда закончится, нажмите «Играть» ещё раз.",
-  "Close the game first: it uses the driver's shader cache.": "Сначала закройте игру: она пользуется кэшем шейдеров драйвера."
+  "Close the game first: it uses the driver's shader cache.": "Сначала закройте игру: она пользуется кэшем шейдеров драйвера.",
+  "PortWatch could not be reached: {error}.": "Не удалось связаться с PortWatch: {error}.",
+  "The file is too big.": "Файл слишком большой.",
+  "PortWatch sent something unreadable: {error}.": "PortWatch прислал непонятный ответ: {error}.",
+  "PortWatch sent an empty list.": "PortWatch прислал пустой список."
 }

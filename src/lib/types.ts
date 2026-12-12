@@ -472,6 +472,37 @@ export interface MurchatView {
   online_job?: string
 }
 
+/** A mod of PortWatch's list (src-tauri/src/launcher/portwatch.rs). */
+export interface PortwatchMod {
+  /** The id the launcher installs it by; one of the catalogue's when `ours`. */
+  id: string
+  ours: boolean
+  name: string
+  repo: string
+  category: string
+  lead: string | null
+  /** The picture kept on disk, once fetched. */
+  picture: string | null
+  stars: number
+  likes: number
+  today: number
+  licence: string | null
+  release: string | null
+  archived: boolean
+  pushed: string | null
+  works: { name: string; yes: number; n: number }[]
+  /** Where it stands in the launcher (null for ours, whose own card says it). */
+  state: { installed: string | null; latest: string | null; enabled: boolean; busy: boolean; error: string | null } | null
+}
+
+export interface PortwatchView {
+  mods: PortwatchMod[]
+  busy: boolean
+  error: string | null
+  updated: string | null
+  read_at?: number
+}
+
 export interface ModsView {
   mods: ModView[]
   build_installed: boolean
@@ -683,6 +714,7 @@ export type Action =
   | { type: "set_linko_menu"; var: string; value: string | null }
   | { type: "reset_linko_menu" }
   | { type: "linko_nv_status"; again: boolean }
+  | { type: "portwatch_mods"; again: boolean }
   | { type: "raise_linko_tdr" }
   | { type: "linko_tdr_status" }
   | { type: "set_linko_nv_heap"; mb: number | null }

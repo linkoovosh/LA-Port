@@ -6,6 +6,7 @@
 // ?lang=ru or ?lang=en starts in that language, as if the player had chosen it.
 
 import { isLocale, systemLocale } from "@/i18n/locales"
+import { PORTWATCH_SAMPLE } from "./portwatch-sample"
 import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
@@ -445,6 +446,8 @@ async function act(a: Action): Promise<unknown> {
       mockCleanup.done = part
       return cleanupView()
     }
+    case "portwatch_mods":
+      return { mods: PORTWATCH_SAMPLE, busy: false, error: null, updated: "2026-12-12T16:00:00Z" }
     case "mods":
       return modsView()
     case "install_mod": {

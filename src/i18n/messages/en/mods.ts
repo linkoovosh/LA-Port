@@ -9,6 +9,22 @@ export default {
     title: "Mods on",
     none: "None on",
   },
+  /** PortWatch's list on the Mods page (src/features/mods/catalog.tsx). */
+  catalog: {
+    title: "All mods from PortWatch",
+    description: "The list from portwatch-vi.xyz: authors' mods from their GitHub, launchers left out. It refreshes itself; pictures and descriptions are the authors'. Our checked mods are the cards above.",
+    unchecked: "LinkoArts has not checked these mods. The launcher puts the .asi or .dll of the author's newest release into the build's mods folder and checks only its checksum. A mod may not work on our build, clash with others or break the start: then turn it off here. Install only what you trust.",
+    refresh: "Refresh the list",
+    error: "The list was not refreshed: {error}. The last one read is shown.",
+    search: "Search names and descriptions",
+    sort: { stars: "Popular", today: "Today" },
+    stars: "Stars on GitHub",
+    works: "Works on {name} for {yes} of {n} testers",
+    noRelease: "No release — source only",
+    empty: "The list was not read yet. It needs the internet.",
+    none: "Nothing found.",
+    category: { all: "All", menus: "Menus", multiplayer: "Multiplayer", fun: "Fun", hooks: "Hooks", graphics: "Graphics", fixes: "Fixes", rest: "Other" },
+  },
   card: {
     install: "Install",
     installing: "Installing…",
