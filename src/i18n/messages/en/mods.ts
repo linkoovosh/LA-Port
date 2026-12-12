@@ -84,8 +84,8 @@ export default {
     modmee: {
       title: "Character editor (Modmee)",
       what: "The character's body, size, clothes fit and whole looks, changed in the game.",
-      keys: "F5: the editor.",
-      note: "Runs on VISE, which is installed with it.",
+      keys: "F5: the editor; Home with Kerosene on (the launcher sets it: F5 is Kerosene's menu).",
+      note: "Runs on VISE, which is installed with it. On LinkoArts servers the clothes picked in the editor are seen by every player.",
     },
     "protagonist-swap": {
       title: "Protagonist Swap",

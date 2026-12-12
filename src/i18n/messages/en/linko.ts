@@ -329,6 +329,7 @@ export default {
     remove: "Remove from the list",
     shared: "Shared ROCKNITE servers",
     sharedHint: "Lobbies of up to 8, by code or from the list in the game (F10 → Online).",
+    editor: "On LinkoArts servers everyone makes their own character: the launcher switches on the Modmee editor (F5 in the game). The clothes you pick are seen by every player.",
     single: "Single player",
     refresh: "Refresh",
     add: "Add a server",

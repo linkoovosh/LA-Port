@@ -1303,6 +1303,22 @@ pub(crate) fn deploy() -> Vec<String> {
             }
         }
     }
+    // The character editor opens on F5 by its author, as Kerosene's menu does (the online mod
+    // needs Kerosene): with both on, the editor goes to Home unless the player chose a key.
+    if on.contains("modmee") && on.contains("kerosene") {
+        if let Some(runner) = super::linko::runner_exe().parent() {
+            let file = runner.join("plugins").join("modmee.ini");
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let (text, set) = with_keys(&text, &[("editor_key", "HOME")]);
+            if !set.is_empty() && file.parent().is_some_and(Path::is_dir) {
+                match std::fs::write(&file, text) {
+                    Ok(()) => notes
+                        .push("mods: Modmee's editor on Home (F5 is Kerosene's menu)".to_owned()),
+                    Err(error) => notes.push(format!("mods: could not set Modmee's key: {error}")),
+                }
+            }
+        }
+    }
     // Linkomods: what is on, in the Mods page's order, for the build's F10 tab.
     let community: Vec<&'static ModDef> = COMMUNITY.lock().unwrap().clone();
     let listed: Vec<(&str, &str)> = CATALOGUE
@@ -1553,6 +1569,8 @@ pub(crate) fn set_multi_server(server: &str) -> Result<(), String> {
         ))?;
         text = ini_put(&text, "nodes_url", &format!("http://{address}/nodes.json"));
         text = ini_put(&text, "max_players", "30");
+        // On a LinkoArts server everyone sees what the others wear (the online mod's outfit sync).
+        text = ini_put(&text, "outfit_sync", "1");
         // A server's lobby is joined by its code, not picked from a list.
         text = without_public_lobby(&text);
     }

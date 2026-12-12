@@ -33,6 +33,13 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
   const name = mods?.multi.name ?? ""
   const go = async (pick: { server: string; code: string; online: boolean }) => {
     setBusy(true)
+    // On a LinkoArts server each player makes their own character: the editor (Modmee, F5 in the
+    // game) is installed or switched on, and the clothes chosen in it reach everyone.
+    if (pick.online && pick.server) {
+      const editor = mods?.mods.find((m) => m.id === "modmee")
+      if (editor && !editor.installed && !editor.busy) await run({ type: "install_mod", id: "modmee" })
+      else if (editor?.installed && !editor.enabled) await run({ type: "set_mod_enabled", id: "modmee", enabled: true })
+    }
     await run({ type: "set_multi_server", server: pick.server })
     await run({ type: "set_multi", enabled: pick.online, lobby_code: pick.code, name })
     setBusy(false)
@@ -70,6 +77,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
       }
     >
       <div className="space-y-2">
+        <p className="rounded-lg border border-line bg-fill-1 px-3 py-2 text-secondary text-fg-2">{t("linko.servers.editor")}</p>
         {list === null ? (
           <div className="flex justify-center py-6">
             <Spinner />
