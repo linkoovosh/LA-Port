@@ -4845,7 +4845,12 @@ pub fn heap_first_lane_enabled() -> bool {
 /// [`heap_first_lane_for`] with the AMD Windows defaults this build has
 /// ([`super::WINDOWS_AMD_DEFAULTS`]).
 pub(super) fn heap_first_lane_default(is_amd: bool, on_wine: bool, asked: Option<bool>) -> bool {
-    heap_first_lane_for(super::WINDOWS_AMD_DEFAULTS, is_amd, on_wine, asked)
+    heap_first_lane_for(
+        super::WINDOWS_AMD_DEFAULTS || super::AMD_DEVICE_FIXES,
+        is_amd,
+        on_wine,
+        asked,
+    )
 }
 
 /// [`heap_first_lane_enabled`]'s rule: as `asked` says, else on an AMD host

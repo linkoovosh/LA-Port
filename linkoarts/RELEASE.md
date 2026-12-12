@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.2: AMD Radeon cards.** On an AMD card under Windows, larp's two fixes for device losses (`LARP_NO_LIVE_QUADS`,
+> `LARP_HEAP_FIRST_LANE`) are now on by default: every RX 6000 player's GPU was reset within the first minutes in the world
+> (`0x887A0006`, a page fault past the view heap). NVIDIA and Intel are unchanged and keep their shader cache; on AMD the
+> shaders are built again. `LARP_NO_LIVE_QUADS=0` / `LARP_HEAP_FIRST_LANE=0` turn them off.
+
 > **0.48.1: larp's automatic safe mode is off.** In 0.48, after a crash or the launcher's Stop, the next start ran in larp's
 > safe mode: no mods or online play, no frame generation, windowed, and a pipeline cache of its own (the shaders built
 > again). It now runs only when asked (`--safe`, `LARP_SAFE_MODE=1`; `LARP_SAFE_AUTO=1` brings the automatic one back).
@@ -311,6 +316,11 @@
 ---
 
 ## Русский
+
+> **0.48.2: видеокарты AMD Radeon.** На AMD под Windows теперь по умолчанию включены два исправления larp от сброса
+> видеокарты (`LARP_NO_LIVE_QUADS`, `LARP_HEAP_FIRST_LANE`): у всех игроков с RX 6000 видеокарта сбрасывалась в первые
+> минуты в мире (`0x887A0006`, page fault за концом view heap). На NVIDIA и Intel ничего не меняется, кэш шейдеров тот же;
+> на AMD шейдеры соберутся заново. `LARP_NO_LIVE_QUADS=0` / `LARP_HEAP_FIRST_LANE=0` выключают их.
 
 > **0.48.1: автоматический «безопасный режим» larp выключен.** В 0.48 после вылета или кнопки «Стоп» в лаунчере
 > следующий запуск шёл в безопасном режиме: без модов и онлайна, без генерации кадров, в окне и со своим кэшем шейдеров

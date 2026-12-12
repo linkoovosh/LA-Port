@@ -195,6 +195,15 @@ pub fn loop_report() -> bool {
 /// switches' rows in `docs/environment-variables.md`.
 pub const WINDOWS_AMD_DEFAULTS: bool = false;
 
+/// LinkoArts build: the two AMD switches that stop device losses, `LARP_NO_LIVE_QUADS` and
+/// `LARP_HEAP_FIRST_LANE`, are on by default on an AMD card under Windows, whatever
+/// [`WINDOWS_AMD_DEFAULTS`] says of the others. Every AMD report of 11-12 Dec 2026 (RX 6600,
+/// RX 6700 XT, RX 6800; 0.46 to 0.48.1) was a device loss with a page fault past the view
+/// heap's end within two minutes in the world, the form both were written for. They reach
+/// AMD's Windows hosts only, so NVIDIA's and Intel's translations and cache keys are as
+/// before; `LARP_LOOP_EXIT` and `LARP_JOIN_EDGES` (every vendor) stay off.
+pub const AMD_DEVICE_FIXES: bool = true;
+
 /// A translator switch that is on by default on Windows where [`WINDOWS_AMD_DEFAULTS`] says
 /// so, and off under Wine (vkd3d-proton): an on word (`1`) turns it on, an off word (`0`)
 /// off, and anything else (or unset) leaves the default, as [`larp_core::switch::asked`]
@@ -698,7 +707,7 @@ fn live_quads_host() -> bool {
 
 /// [`live_quads_host`] of a host by its vendor, under Wine or not.
 fn live_quads_host_for(is_amd: bool, on_wine: bool) -> bool {
-    WINDOWS_AMD_DEFAULTS && is_amd && !on_wine
+    (WINDOWS_AMD_DEFAULTS || AMD_DEVICE_FIXES) && is_amd && !on_wine
 }
 
 /// [`translate`] with every pixel program's killed lanes leaving at the kill, whatever
@@ -1682,14 +1691,21 @@ mod windows_amd_default_tests {
 
     /// AMD's native-Windows translator defaults are off: an unset switch
     /// stays off off Wine, no host takes `LARP_NO_LIVE_QUADS` by default, and
-    /// `LARP_HEAP_FIRST_LANE` is off on an AMD card under Windows.
+    /// `LARP_HEAP_FIRST_LANE` is off on an AMD card under Windows; on this build the two device-loss
+    /// fixes ([`super::AMD_DEVICE_FIXES`]) are on there, and on no other card.
     #[test]
     fn amd_windows_defaults_are_off() {
-        // Native Windows (not Wine), an AMD card, nothing set: off.
+        // Native Windows (not Wine), an AMD card, nothing set: the vendor-wide switches off,
+        // the two device-loss fixes on.
         assert!(!windows_switch_for(None, false));
         assert!(!windows_switch_for(Some(" "), false));
-        assert!(!super::live_quads_host_for(true, false));
-        assert!(!super::lower::heap_first_lane_default(true, false, None));
+        assert!(super::live_quads_host_for(true, false));
+        assert!(super::lower::heap_first_lane_default(true, false, None));
+        // Not on another card's host.
+        assert!(!super::live_quads_host_for(false, false));
+        assert!(!super::lower::heap_first_lane_default(false, false, None));
+        // `0` still turns the heap fix off on AMD.
+        assert!(!super::lower::heap_first_lane_default(true, false, Some(false)));
         // Asked for, each still turns on; `0` stays off.
         assert!(windows_switch_for(Some("1"), false));
         assert!(windows_switch_for(Some(" 1 "), true));
