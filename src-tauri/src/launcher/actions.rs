@@ -190,6 +190,32 @@ pub(crate) enum Action {
         lobby_code: String,
         name: String,
     },
+    /// The online server the multiplayer joins: `host[:port]` of a LinkoArts server, or empty
+    /// for the shared ROCKNITE nodes.
+    SetMultiServer {
+        server: String,
+    },
+    /// Starts (or stops) LinkoArts Online's own server on this PC (`host`).
+    HostServer {
+        on: bool,
+        code: String,
+        #[serde(default)]
+        port: u16,
+    },
+    /// The host panel: whether this PC's server runs, and who is on it.
+    HostStatus,
+    /// The servers to pick from at Play when online is on.
+    OnlineServers,
+    /// Adds a server to the player's list.
+    AddOnlineServer {
+        name: String,
+        address: String,
+        #[serde(default)]
+        code: String,
+    },
+    RemoveOnlineServer {
+        address: String,
+    },
     InstallTools,
     SetGameDir {
         path: String,
@@ -877,6 +903,28 @@ impl App {
             } => {
                 super::mods::set_multi(enabled, &lobby_code, &name)?;
                 super::mods::view()
+            }
+            Action::SetMultiServer { server } => {
+                super::mods::set_multi_server(&server)?;
+                super::mods::view()
+            }
+            Action::HostServer { on, code, port } => {
+                super::host::set(on, &code, port)?;
+                super::host::view()
+            }
+            Action::HostStatus => super::host::view(),
+            Action::OnlineServers => super::host::servers(),
+            Action::AddOnlineServer {
+                name,
+                address,
+                code,
+            } => {
+                super::host::add(&name, &address, &code)?;
+                super::host::servers()
+            }
+            Action::RemoveOnlineServer { address } => {
+                super::host::remove(&address)?;
+                super::host::servers()
             }
             Action::Murchat { what, on, ids } => {
                 super::murchat::act(&what, on, &ids)?;

@@ -7,6 +7,9 @@
 
 import { isLocale, systemLocale } from "@/i18n/locales"
 import { PORTWATCH_SAMPLE } from "./portwatch-sample"
+
+/** The host panel's server, in the browser preview. */
+let mockHost = { running: false, port: 7790, code: null as string | null, players: 0, max: 30, local: ["192.168.1.40"], log: [] as string[] }
 import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
@@ -446,6 +449,23 @@ async function act(a: Action): Promise<unknown> {
       mockCleanup.done = part
       return cleanupView()
     }
+    case "host_status":
+      return mockHost
+    case "host_server":
+      mockHost = a.on ? { ...mockHost, running: true, code: a.code, players: 3 } : { ...mockHost, running: false, code: null, players: 0 }
+      return mockHost
+    case "online_servers":
+    case "add_online_server":
+    case "remove_online_server":
+      return {
+        servers: [
+          ...(mockHost.running ? [{ name: "This PC", address: "127.0.0.1:7790", code: mockHost.code ?? "", own: true, online: true, players: 3, max: 30 }] : []),
+          { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
+          { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
+        ],
+      }
+    case "set_multi_server":
+      return modsView()
     case "portwatch_mods":
       return { mods: PORTWATCH_SAMPLE, busy: false, error: null, updated: "2026-12-12T16:00:00Z" }
     case "mods":

@@ -12,6 +12,7 @@ import { run } from "@/lib/store"
 import type { ModsView as Mods, ModView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { MurchatPanel, ReportsPanel } from "./murchat-panel"
+import { ServerPanel } from "./server-panel"
 import { OnlineSetup } from "./online-setup"
 import { ModPicture, PortwatchCatalog, repoOf, usePortwatch } from "./catalog"
 
@@ -71,6 +72,7 @@ export function ModsView() {
         ) : (
           <>
             {mods.murchat && <OnlinePanel mods={mods} onChange={setMods} />}
+            {mods.murchat && <ServerPanel mods={mods} onChange={setMods} />}
             {mods.murchat && <ReportsPanel mods={mods} onChange={setMods} />}
             <div className="space-y-3">
               {mods.mods.map((m) => (

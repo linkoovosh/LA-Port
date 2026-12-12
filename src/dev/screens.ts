@@ -26,9 +26,13 @@ function fakePad() {
 export function openFromAddress() {
   const params = new URLSearchParams(location.search)
   if (params.has("fakepad")) fakePad()
+  let done = false
   const apply = () => {
     const s = useStore.getState()
+    if (done) return true
     if (!s.snap) return false
+    // Opening a dialog notifies the subscription below again: it must find this done.
+    done = true
     const view = params.get("view")
     if (view === "mods" || view === "settings" || view === "library") s.setView(view)
     const tab = params.get("tab")
@@ -38,6 +42,7 @@ export function openFromAddress() {
     else if (open === "pad_check") s.open({ kind: "pad_check" })
     else if (open === "notice") s.open({ kind: "notice" })
     else if (open === "tutorial") s.open({ kind: "tutorial" })
+    else if (open === "servers") s.open({ kind: "servers", repo: REPO })
     return true
   }
   if (apply()) return

@@ -319,6 +319,24 @@ export default {
       failed: "Could not check for updates",
     },
   },
+  /** Where to play, at Play with online on (src/features/dialogs/servers-dialog.tsx). */
+  servers: {
+    title: "Where to play?",
+    description: "Online is on: pick a server or play alone. The choice is kept until the next start.",
+    own: "My server (this PC)",
+    offline: "not answering",
+    join: "Play",
+    remove: "Remove from the list",
+    shared: "Shared ROCKNITE servers",
+    sharedHint: "Lobbies of up to 8, by code or from the list in the game (F10 → Linkomods → Party).",
+    single: "Single player",
+    refresh: "Refresh",
+    add: "Add a server",
+    name: "Name",
+    address: "Address",
+    code: "Code",
+    save: "Add",
+  },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {
     progress: "Tutorial · step {step} of {count}",

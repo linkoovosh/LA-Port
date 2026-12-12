@@ -503,10 +503,34 @@ export interface PortwatchView {
   read_at?: number
 }
 
+/** A server to pick at Play with online on (src-tauri/src/launcher/host.rs `servers`). */
+export interface OnlineServer {
+  name: string
+  address: string
+  code: string
+  /** This PC's own server. */
+  own: boolean
+  online: boolean
+  players: number | null
+  max: number | null
+}
+
+/** LinkoArts Online's own server on this PC (src-tauri/src/launcher/host.rs). */
+export interface HostView {
+  running: boolean
+  port: number
+  code: string | null
+  players: number
+  max: number
+  /** This PC's addresses on its own network. */
+  local: string[]
+  log: string[]
+}
+
 export interface ModsView {
   mods: ModView[]
   build_installed: boolean
-  multi: { enabled: boolean; lobby_code: string; name: string; public_lobby?: boolean; status: MultiStatus | null }
+  multi: { enabled: boolean; lobby_code: string; name: string; public_lobby?: boolean; server?: string; status: MultiStatus | null }
   murchat: MurchatView
 }
 
@@ -650,6 +674,12 @@ export type Action =
   | { type: "set_mod_enabled"; id: string; enabled: boolean }
   | { type: "remove_mod"; id: string }
   | { type: "set_multi"; enabled: boolean; lobby_code: string; name: string }
+  | { type: "set_multi_server"; server: string }
+  | { type: "host_server"; on: boolean; code: string; port: number }
+  | { type: "host_status" }
+  | { type: "online_servers" }
+  | { type: "add_online_server"; name: string; address: string; code: string }
+  | { type: "remove_online_server"; address: string }
   | {
       type: "murchat"
       what: "connect" | "disconnect" | "nick" | "invite" | "clear_party" | "report_send" | "report_drop" | "reports_ask" | "reports_always" | "reports_never" | "session_send" | "session_drop" | "sessions_ask" | "sessions_always" | "sessions_never" | "reports_delete" | "simulate_crash" | "join_yes" | "join_no" | "online" | "online_prepare" | "join_friend"

@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils"
 import { CrashDialog } from "./crash-dialog"
 import { InputDialog, PadCheckDialog } from "./input-dialog"
 import { NoticeDialog } from "./notice-dialog"
+import { ServersDialog } from "./servers-dialog"
 import { requestInstall, TrustDialog } from "./trust-dialog"
 import { TutorialDialog } from "./tutorial-dialog"
 
@@ -35,6 +36,7 @@ export function Dialogs() {
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "presets" && <PresetsDialog repo={dialog.repo} choice={dialog.choice} onClose={close} />}
       {dialog?.kind === "input" && <InputDialog onClose={close} onPlay={() => void playNow(dialog.repo)} />}
+      {dialog?.kind === "servers" && <ServersDialog onClose={close} onPlay={() => void playNow(dialog.repo, true)} />}
       {dialog?.kind === "pad_check" && <PadCheckDialog onClose={close} />}
       <MoveDialog />
       <ImportErrorDialog />

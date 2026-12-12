@@ -319,6 +319,24 @@ export default {
       failed: "Не удалось проверить обновления",
     },
   },
+  /** Where to play, at Play with online on (src/features/dialogs/servers-dialog.tsx). */
+  servers: {
+    title: "Где играть?",
+    description: "Онлайн включён: выберите сервер или играйте одни. Выбор запомнится до следующего запуска.",
+    own: "Мой сервер (этот ПК)",
+    offline: "не отвечает",
+    join: "Играть",
+    remove: "Убрать из списка",
+    shared: "Общие серверы ROCKNITE",
+    sharedHint: "Лобби до 8 человек, по коду или из списка в игре (F10 → Linkomods → «Пати»).",
+    single: "Одиночная игра",
+    refresh: "Обновить",
+    add: "Добавить сервер",
+    name: "Название",
+    address: "Адрес",
+    code: "Код",
+    save: "Добавить",
+  },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {
     progress: "Обучение · шаг {step} из {count}",

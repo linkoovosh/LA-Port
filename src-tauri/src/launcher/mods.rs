@@ -1511,6 +1511,54 @@ pub(crate) fn set_multi(enabled: bool, code: &str, name: &str) -> Result<(), Str
     Ok(())
 }
 
+/// The shared ROCKNITE node list, the online mod's own default.
+const ROCKNITE_NODES: &str = "https://online-services.rocknite-studio.com/nodes.json";
+
+/// `host[:port]` of a LinkoArts server as typed (a port is added when missing), or none when it
+/// is not one.
+pub(crate) fn server_address(text: &str) -> Option<String> {
+    let text = text
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("ws://")
+        .trim_end_matches('/');
+    let text = text.strip_suffix("/nodes.json").unwrap_or(text);
+    if text.is_empty() || text.len() > 100 {
+        return None;
+    }
+    let (host, port) = match text.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().ok().filter(|p| *p > 0)?),
+        None => (text, super::host::PORT),
+    };
+    let ok = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    ok.then(|| format!("{host}:{port}"))
+}
+
+/// The server the multiplayer joins: a LinkoArts server at `server` (`host[:port]`), or the
+/// shared ROCKNITE nodes when empty. A LinkoArts server holds 30 in a lobby.
+pub(crate) fn set_multi_server(server: &str) -> Result<(), String> {
+    if !installed(MULTI) {
+        return Err(msg!("Install {name} first.", name = "Kerosene Multi"));
+    }
+    let mut text = multi_settings_text();
+    if server.trim().is_empty() {
+        text = ini_put(&text, "nodes_url", ROCKNITE_NODES);
+        text = ini_put(&text, "max_players", "8");
+    } else {
+        let address = server_address(server).ok_or(msg_str!(
+            "A server address is like 95.12.34.56 or 95.12.34.56:7790."
+        ))?;
+        text = ini_put(&text, "nodes_url", &format!("http://{address}/nodes.json"));
+        text = ini_put(&text, "max_players", "30");
+        // A server's lobby is joined by its code, not picked from a list.
+        text = without_public_lobby(&text);
+    }
+    write_multi(&text)
+}
+
 /// Writes the multiplayer settings `text` into the build and the launcher's copy.
 fn write_multi(text: &str) -> Result<(), String> {
     for path in [
@@ -1755,6 +1803,12 @@ fn multi_view() -> Value {
         "enabled": settings.get("enabled").is_some_and(|v| v == "1"),
         "lobby_code": settings.get("lobby_code").cloned().unwrap_or_default(),
         "name": settings.get("name").cloned().unwrap_or_default(),
+        // LinkoArts' own server, when the mod is pointed at one (`host:port`; empty: ROCKNITE).
+        "server": settings
+            .get("nodes_url")
+            .filter(|u| u.as_str() != ROCKNITE_NODES && u.starts_with("http://"))
+            .and_then(|u| server_address(u))
+            .unwrap_or_default(),
         // A public lobby picked in the game (F10 Party): it has no code.
         "public_lobby": settings.get("lobby_room").is_some_and(|v| !v.is_empty())
             || settings.get("lobby_public").is_some_and(|v| v == "1"),
@@ -1849,6 +1903,25 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_server_address_takes_a_port_when_it_has_none_and_refuses_anything_else() {
+        assert_eq!(
+            server_address("95.12.34.56").as_deref(),
+            Some("95.12.34.56:7790")
+        );
+        assert_eq!(
+            server_address(" 95.12.34.56:8000 ").as_deref(),
+            Some("95.12.34.56:8000")
+        );
+        assert_eq!(
+            server_address("http://my.host.ru:7790/nodes.json").as_deref(),
+            Some("my.host.ru:7790")
+        );
+        assert_eq!(server_address("bad host"), None);
+        assert_eq!(server_address("1.2.3.4:0"), None);
+        assert_eq!(server_address(""), None);
     }
 
     #[test]

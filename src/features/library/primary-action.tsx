@@ -6,7 +6,7 @@ import { formatList, t, Trans, useT } from "@/i18n"
 import { shortCommit, shortStage } from "@/lib/format"
 import { allProjects, run, useAlias, useJob, useStore } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
-import type { PlayNext, Project, Snapshot } from "@/lib/types"
+import type { ModsView, PlayNext, Project, Snapshot } from "@/lib/types"
 import { requestInstall } from "@/features/dialogs/trust-dialog"
 import { loadInputPrefs } from "@/lib/pad-check"
 import { recommendOnFirstPlay } from "@/lib/auto-recommended"
@@ -60,8 +60,20 @@ export async function startPlay(repo: string) {
   await playNow(repo)
 }
 
-/** Play without the question. */
-export async function playNow(repo: string) {
+/** Play without the question. With online on, LinkoArts build first asks where to play
+ * (`servers`): a server, the shared ones, or single player; `picked` once that was answered. */
+export async function playNow(repo: string, picked = false) {
+  if (!picked) {
+    const snap = useStore.getState().snap
+    const project = snap ? allProjects(snap).find((p) => p.repo === repo) : undefined
+    if (project?.kind === "release") {
+      const mods = await run<ModsView>({ type: "mods" })
+      if (mods?.multi.enabled) {
+        useStore.getState().open({ kind: "servers", repo })
+        return
+      }
+    }
+  }
   await recommendOnFirstPlay(repo)
   const next = await run<PlayNext>({ type: "play", repo })
   if (!next) return

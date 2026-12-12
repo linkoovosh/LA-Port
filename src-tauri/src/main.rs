@@ -22,6 +22,7 @@ mod github;
 mod job_log;
 mod known_problems;
 mod launcher;
+mod lobby_server;
 mod mirror;
 mod notify;
 mod patches;

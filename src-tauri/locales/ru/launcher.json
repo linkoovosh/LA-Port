@@ -219,5 +219,7 @@
   "PortWatch could not be reached: {error}.": "Не удалось связаться с PortWatch: {error}.",
   "The file is too big.": "Файл слишком большой.",
   "PortWatch sent something unreadable: {error}.": "PortWatch прислал непонятный ответ: {error}.",
-  "PortWatch sent an empty list.": "PortWatch прислал пустой список."
+  "PortWatch sent an empty list.": "PortWatch прислал пустой список.",
+  "A server address is like 95.12.34.56 or 95.12.34.56:7790.": "Адрес сервера выглядит так: 95.12.34.56 или 95.12.34.56:7790.",
+  "The server could not start: {why}": "Сервер не запустился: {why}"
 }
