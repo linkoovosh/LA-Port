@@ -41,7 +41,7 @@
 
 | | Нужно |
 |---|---|
-| Видеокарта | **NVIDIA RTX 20 и новее**, **AMD RX 6000 и новее** или **Intel Arc**. GTX 16xx работает. |
+| Видеокарта | **NVIDIA RTX 20 и новее** или **AMD RX 6000 и новее**. GTX 16xx работает. Intel Arc A-серии (A380–A770) не подходит: у неё нет SV_Barycentrics, билд не запустится. |
 | Не запустится | GTX 10xx и старше, AMD RX 400/500/5000, Vega, встроенная графика Intel — у них нет mesh-шейдеров (Shader Model 6.6). Лаунчер пишет об этом в «Ваш ПК». |
 | Память | 16 ГБ минимум, лучше 32 ГБ; файл подкачки — по выбору системы или 16–32 ГБ |
 | Диск | SSD; на диске с кэшем — 10 ГБ свободно и больше |
@@ -109,6 +109,6 @@
 picks settings for your PC, installs mods in one click, links to MurCHAT for online play and updates itself
 (from a signed mirror on the MurCHAT server when GitHub cannot be reached). Latest: build **0.48.3**, launcher **0.7.12**.
 Get the launcher from [the latest release](https://github.com/linkoovosh/LinkoArts-build/releases/latest), point it at
-your own copy of the game, press Install, then Play. Needs an NVIDIA RTX 20+, AMD RX 6000+ or Intel Arc card;
+your own copy of the game, press Install, then Play. Needs an NVIDIA RTX 20+ or AMD RX 6000+ card (Intel Arc A series does not fit);
 GTX 10-series, RX 400–5000, Vega and Intel integrated graphics lack mesh shaders and cannot run it.
 **No game files here.** Never paste PowerShell commands from issue comments: they are malware.
