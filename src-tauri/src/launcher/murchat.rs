@@ -1764,7 +1764,7 @@ pub(crate) fn crash(
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
         // A line is cut at CRASH_LINE_MAX: one list of pipelines thousands of names long took
         // all of a report of 11 Dec, and nothing of the GPU's loss was left in it.
-        let log = crash_text(&head, &tail);
+        let log = crash_text(&head, &tail, &super::mod_log::part());
         let log = crate::report::scrub(&log, &private);
         let summary: String = format!("{kind} {code} {detail}")
             .trim()
@@ -1792,8 +1792,9 @@ pub(crate) fn crash(
 /// A crash report's log: the start's settings, card and mod lines first (at most
 /// [`CRASH_HEAD_MAX`], their beginning kept), then the last lines in the room left (their end
 /// kept). A report of 11 Dec (a GPU loss a minute in) held only the loss's own 200 lines, and
-/// nothing said what the game was started with.
-pub(crate) fn crash_text(head: &[String], tail: &[String]) -> String {
+/// nothing said what the game was started with. `mods` (the mods' log, [`super::mod_log`]) goes
+/// at the end, its room taken from the last lines'.
+pub(crate) fn crash_text(head: &[String], tail: &[String], mods: &str) -> String {
     let clean = |l: &String| short_line(&without_colours(l), CRASH_LINE_MAX);
     let mut start = String::from("== Start (settings, card, mods)\n");
     for line in head.iter().map(clean) {
@@ -1803,7 +1804,7 @@ pub(crate) fn crash_text(head: &[String], tail: &[String]) -> String {
         start.push_str(&line);
         start.push('\n');
     }
-    let room = (60 * 1024usize).saturating_sub(start.len() + 32);
+    let room = (60 * 1024usize).saturating_sub(start.len() + 32 + mods.len());
     let mut last: Vec<String> = tail.iter().map(clean).collect();
     let mut size: usize = last.iter().map(|l| l.len() + 1).sum();
     let mut skip = 0;
@@ -1812,10 +1813,15 @@ pub(crate) fn crash_text(head: &[String], tail: &[String]) -> String {
         skip += 1;
     }
     last.drain(..skip);
+    let mods = if mods.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", mods.trim_end())
+    };
     if head.is_empty() {
-        return last.join("\n");
+        return format!("{}{mods}", last.join("\n"));
     }
-    format!("{start}== Last lines\n{}", last.join("\n"))
+    format!("{start}== Last lines\n{}{mods}", last.join("\n"))
 }
 
 /// The most of a crash report the start's lines may take.
@@ -1850,7 +1856,10 @@ pub(crate) fn session_text(
     switches: &str,
     head: &[String],
     log: &[String],
+    mods: &str,
 ) -> String {
+    // The mods' log goes last, in room taken from the whole ([`super::mod_log`]).
+    let most = SESSION_LOG_MAX.saturating_sub(mods.len());
     let clean = |l: &String| {
         let l = crate::report::plain(&without_colours(l));
         if l.len() > SESSION_LINE_MAX {
@@ -1928,7 +1937,7 @@ pub(crate) fn session_text(
         let mut block = format!("== {title}\n");
         for line in lines {
             if block.len() + line.len() + 1 > share
-                || out.len() + block.len() + line.len() + 1 > SESSION_LOG_MAX
+                || out.len() + block.len() + line.len() + 1 > most
             {
                 break;
             }
@@ -1937,6 +1946,7 @@ pub(crate) fn session_text(
         }
         out.push_str(&block);
     }
+    out.push_str(mods);
     out
 }
 
@@ -2064,7 +2074,7 @@ pub(crate) fn session(
     std::thread::spawn(move || {
         let info = crate::system::known_or_detect();
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
-        let text = session_text(stopped, &switches, &head, &log);
+        let text = session_text(stopped, &switches, &head, &log, &super::mod_log::part());
         let log = crate::report::scrub(&text, &private);
         let fps = log
             .lines()
@@ -2529,7 +2539,13 @@ mod tests {
             ));
         }
         log.push("Session playtime 1h 56m · 46.6 FPS average across 30 renderer readings\nFrame rate (after the first 2 min, 17 readings): average 46.4, median 44.3".into());
-        let text = session_text(true, "VICTORY_HDR=1\nVICTORY_X=C:\\Users\\a", &head, &log);
+        let text = session_text(
+            true,
+            "VICTORY_HDR=1\nVICTORY_X=C:\\Users\\a",
+            &head,
+            &log,
+            "",
+        );
         assert!(text.len() <= SESSION_LOG_MAX);
         assert!(text.contains("pressed Stop"));
         assert!(text.contains("frame_generation=3x"));
@@ -2554,7 +2570,7 @@ mod tests {
             .collect();
         let mut long = log.clone();
         long.push("2026-12-11T11:07:00Z  INFO the very last line".into());
-        let text = session_text(false, "", &fat, &long);
+        let text = session_text(false, "", &fat, &long, "");
         assert!(text.len() <= SESSION_LOG_MAX, "{}", text.len());
         assert!(text.contains("the very last line"));
         assert!(text.contains("== Speed and memory over the game\n2026"));
@@ -2566,7 +2582,7 @@ mod tests {
         let tail: Vec<String> = (0..9000)
             .map(|i| format!("\u{1b}[31mlast line {i:05}\u{1b}[0m"))
             .collect();
-        let text = crash_text(&head, &tail);
+        let text = crash_text(&head, &tail, "");
         assert!(text.len() <= 60 * 1024, "{}", text.len());
         assert!(text.starts_with("== Start (settings, card, mods)\nstart line 00000\n"));
         assert!(text.contains("\n== Last lines\n"));
@@ -2579,7 +2595,7 @@ mod tests {
         let start = text.split("== Last lines").next().unwrap();
         assert!(start.len() <= CRASH_HEAD_MAX);
         // No head (a start that printed nothing): the last lines alone, as before.
-        assert_eq!(crash_text(&[], &["a".into(), "b".into()]), "a\nb");
+        assert_eq!(crash_text(&[], &["a".into(), "b".into()], ""), "a\nb");
     }
 
     #[test]

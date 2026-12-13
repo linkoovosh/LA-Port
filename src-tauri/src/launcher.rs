@@ -25,6 +25,7 @@ pub(crate) mod host;
 pub(crate) mod linko;
 pub(crate) mod linko_menu;
 pub(crate) mod linkomods;
+pub(crate) mod mod_log;
 pub(crate) mod mods;
 pub(crate) mod murchat;
 #[cfg(all(test, windows))]
@@ -4962,8 +4963,15 @@ fn play(
             .push("Using native NVIDIA Play for saved F1 settings.".into());
         command
     } else if ours {
-        // The mods that are on go into the build (an update replaced its folder), and those
-        // turned off come out.
+        // The mods that are on are brought to their newest versions first (all players of a
+        // lobby on the same online mod), then go into the build (an update replaced its folder),
+        // and those turned off come out.
+        job.lock()
+            .unwrap()
+            .log
+            .push("Checking the mods for newer versions...".into());
+        let notes = mods::update_before_play();
+        job.lock().unwrap().log.extend(notes);
         let notes = mods::deploy();
         job.lock().unwrap().log.extend(notes);
         if let Some(note) = linko::keep_console_choice() {

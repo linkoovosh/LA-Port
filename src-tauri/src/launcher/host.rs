@@ -36,6 +36,9 @@ pub(crate) fn set(on: bool, code: &str, port: u16) -> Result<(), String> {
     let settings = crate::lobby_server::net::Settings {
         port: if port == 0 { PORT } else { port },
         code: code.clone(),
+        // Like a big server: the players come in on the host's release of the online mod or a
+        // newer one (the launcher brings it up to date at each Play).
+        min_release: super::mods::multi_release(),
         ..Default::default()
     };
     let log: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(note);

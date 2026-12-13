@@ -29,6 +29,9 @@ pub const FAR_EVERY: u32 = 4;
 pub type Conn = u64;
 
 /// `{"v":1,"op":…,"payload":…}`.
+/// What a player whose online mod is too old is told (shown in F10 and the status line).
+pub const OUTDATED: &str = "Онлайн-мод устарел: перезапустите игру через LinkoArts Launcher, он обновит мод. / The online mod is out of date: start the game again from LinkoArts Launcher, which updates it.";
+
 pub fn envelope(op: &str, payload: Value) -> String {
     json!({ "v": PROTOCOL, "op": op, "payload": payload }).to_string()
 }
@@ -94,6 +97,10 @@ pub struct Hub {
     /// What happened, for the server's log: lobbies made, players in and out, hosts passed on,
     /// kills. Taken with [`Hub::take_notes`].
     notes: Vec<String>,
+    /// The oldest of LinkoArts' releases of the online mod let in (`linkoarts` in its `hello`;
+    /// 0: any, and a mod that does not say). A lobby whose players run different releases of the
+    /// mod sees each other wrongly, so a server may ask for the newest the launcher hands out.
+    pub min_release: u32,
 }
 
 impl Hub {
@@ -128,6 +135,7 @@ impl Hub {
             next: 1,
             seed: seed | 1,
             notes: Vec::new(),
+            min_release: 0,
         }
     }
 
@@ -212,6 +220,18 @@ impl Hub {
         };
         match op.as_str() {
             "hello" => {
+                let release = payload
+                    .get("linkoarts")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if self.min_release > 0 && release < u64::from(self.min_release) {
+                    self.note(format!(
+                        "a player with the online mod's release {release} turned away (this server asks for {} or newer)",
+                        self.min_release
+                    ));
+                    self.send(conn, error("mod_outdated", OUTDATED));
+                    return;
+                }
                 if let Some(p) = self.peers.get_mut(&conn) {
                     p.hello = true;
                 }

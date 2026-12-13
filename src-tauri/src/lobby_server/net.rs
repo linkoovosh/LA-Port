@@ -21,6 +21,8 @@ pub struct Settings {
     /// The address listened on: every interface for players from outside; `127.0.0.1` for a test
     /// on this PC alone (Windows asks nothing about the firewall then).
     pub bind: String,
+    /// The oldest release of LinkoArts' online mod let in ([`super::Hub::min_release`]; 0: any).
+    pub min_release: u32,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             name: "LinkoArts".into(),
             code: String::new(),
             bind: "0.0.0.0".into(),
+            min_release: 0,
         }
     }
 }
@@ -74,6 +77,7 @@ pub fn start(settings: Settings, log: Arc<dyn Fn(&str) + Send + Sync>) -> Result
     let code = (!settings.code.trim().is_empty()).then(|| settings.code.clone());
     let seed = now_secs() ^ u64::from(std::process::id()) << 20;
     let mut lasting = Hub::new("linkoarts-host", settings.max, code.clone(), seed);
+    lasting.min_release = settings.min_release;
     // A host who does not play: the server keeps the lobby open under its code itself.
     if let Some(code) = &code {
         lasting.open_lasting(code, false);

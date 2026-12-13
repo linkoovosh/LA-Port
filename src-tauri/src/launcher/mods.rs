@@ -1043,6 +1043,111 @@ pub(crate) fn install(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// How long a start waits for the newest versions of its mods to be looked up (all at once).
+const PLAY_LOOK_UP: Duration = Duration::from_secs(12);
+/// Newest versions looked up this recently are taken as they are, not asked for again: a player
+/// who starts again and again (after a crash) would use up GitHub's 60 requests an hour.
+const PLAY_LOOK_UP_FRESH: Duration = Duration::from_secs(120);
+
+/// Before a start, as a server's own launcher does: every mod of the catalogue that is on is
+/// brought to its newest release, so the players of a lobby run the same online mod (a lobby of
+/// 13 Dec 2026 had players on three versions of it; updates were only by a button). GitHub is
+/// asked, the MurCHAT mirror when it fails; a mod that cannot be looked up or installed stays as
+/// it is and the start goes on with it. Says what it did, for the start's log.
+pub(crate) fn update_before_play() -> Vec<String> {
+    let on = enabled();
+    let defs: Vec<&'static ModDef> = CATALOGUE
+        .iter()
+        .filter(|d| on.contains(d.id) && installed(d.id))
+        .filter(|d| !matches!(WORK.lock().unwrap().get(d.id), Some(Work::Busy)))
+        .collect();
+    if defs.is_empty() {
+        return Vec::new();
+    }
+    let known: BTreeMap<String, String> = LATEST
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(at, _)| at.elapsed().unwrap_or(Duration::MAX) < PLAY_LOOK_UP_FRESH)
+        .map(|(_, tags)| tags.clone())
+        .unwrap_or_default();
+    // Every look-up at once, each on its own thread; those not back in time are left.
+    let (send, got) = std::sync::mpsc::channel();
+    let mut asked = 0;
+    let mut newest: BTreeMap<&'static str, Result<String, String>> = BTreeMap::new();
+    for &def in &defs {
+        if let Some(tag) = known.get(def.id) {
+            newest.insert(def.id, Ok(tag.clone()));
+            continue;
+        }
+        asked += 1;
+        let send = send.clone();
+        std::thread::spawn(move || {
+            let _ = send.send((def.id, look_up(def).map(|found| found.tag)));
+        });
+    }
+    let until = std::time::Instant::now() + PLAY_LOOK_UP;
+    for _ in 0..asked {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        match got.recv_timeout(left) {
+            Ok((id, tag)) => {
+                newest.insert(id, tag);
+            }
+            Err(_) => break,
+        }
+    }
+    let mut notes = Vec::new();
+    let mut tags = known;
+    for def in defs {
+        let have = record(def.id).map(|r| r.tag).unwrap_or_default();
+        let tag = match newest.remove(def.id) {
+            Some(Ok(tag)) => tag,
+            Some(Err(error)) => {
+                notes.push(format!(
+                    "Mod {}: its newest version could not be looked up ({error}); started with {have}.",
+                    def.name
+                ));
+                continue;
+            }
+            None => {
+                notes.push(format!(
+                    "Mod {}: its newest version was not looked up in time; started with {have}.",
+                    def.name
+                ));
+                continue;
+            }
+        };
+        tags.insert(def.id.to_owned(), tag.clone());
+        if tag == have {
+            continue;
+        }
+        WORK.lock().unwrap().insert(def.id.to_owned(), Work::Busy);
+        match install_now(def) {
+            Ok(()) => {
+                WORK.lock().unwrap().remove(def.id);
+                notes.push(format!(
+                    "Mod {} updated before the start: {have} -> {tag}.",
+                    def.name
+                ));
+            }
+            Err(error) => {
+                WORK.lock()
+                    .unwrap()
+                    .insert(def.id.to_owned(), Work::Failed(error.clone()));
+                notes.push(format!(
+                    "Mod {} was not updated to {tag} ({error}); started with {have}.",
+                    def.name
+                ));
+            }
+        }
+    }
+    let mut latest = LATEST.lock().unwrap();
+    let mut all = latest.take().map(|(_, t)| t).unwrap_or_default();
+    all.extend(tags);
+    *latest = Some((SystemTime::now(), all));
+    notes
+}
+
 // ---------------------------------------------------------------------------------------------
 // F10 asks for a mod (Linkomods).
 
@@ -1471,6 +1576,27 @@ fn ini_put(text: &str, key: &str, value: &str) -> String {
 }
 
 /// The settings file the game reads now (the build's), else the launcher's copy.
+/// LinkoArts' release of the online mod installed here (6 for `v1.1.1-linkoarts.6`); 0 when it
+/// is not installed or is older than the releases that tell the server theirs (6).
+pub(crate) fn multi_release() -> u32 {
+    record(MULTI)
+        .and_then(|r| {
+            r.tag
+                .rsplit_once("-linkoarts.")
+                .and_then(|(_, n)| n.parse().ok())
+        })
+        .filter(|&n| n >= 6)
+        .unwrap_or(0)
+}
+
+/// The name this player goes by online (`name=` of the online mod's settings), if set.
+pub(crate) fn multi_name() -> Option<String> {
+    ini_lines(&multi_settings_text())
+        .get("name")
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+}
+
 fn multi_settings_text() -> String {
     target(MULTI_SETTINGS)
         .and_then(|p| std::fs::read_to_string(p).ok())
