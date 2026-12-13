@@ -21,7 +21,7 @@ ITEMS = [
     ("launcher", "linkoovosh/LinkoArts-build", "launcher-v", "LinkoArts-Launcher", ".exe"),
     ("build", "linkoovosh/LinkoArts-build", "v", "LinkoArts-build", ".zip"),
     ("mod:kerosene-multi", "linkoovosh/Kerosene-multiplayer", "v", "kerosene-multi-", ".zip"),
-    ("mod:kerosene", "ACDevkit/Kerosene", "", "Kerosene-", "-larp.zip"),
+    ("mod:kerosene", "linkoovosh/Kerosene", "", "Kerosene-", "-larp.zip"),
     ("mod:vise", "letilav0/VISE", "", "VISE-Runner-Bundle-", "-windows-x64.zip"),
     ("mod:modmee", "Modmee/modmee-character-editor", "", "ModmeeCharacterEditor-", ".zip"),
     ("mod:protagonist-swap", "Sweet-Victory/protagonist-swap-mod", "", "ProtagonistSwapMod-", ".zip"),
