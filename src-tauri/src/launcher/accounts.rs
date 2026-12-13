@@ -245,6 +245,43 @@ impl Store {
         e.mur_tokens = get("mur_tokens").parse().ok();
     }
 
+    /// The 30-day token the online mod wrote into its settings after it signed in itself
+    /// (`token=`, `token_server=`; with MurCHAT's one-time token too): kept as `address`'s, for
+    /// the account `name` (the mod's status), or the one already kept there. A token for another
+    /// server than `token_server` names, or for nobody known, is not taken. Whether it was.
+    pub(crate) fn take_mod_token(
+        &mut self,
+        address: &str,
+        token: &str,
+        token_server: &str,
+        name: Option<&str>,
+    ) -> bool {
+        let token = token.trim();
+        if !valid_token(token)
+            || super::mods::server_address(token_server).as_deref() != Some(address)
+            || self.token(address) == Some(token)
+        {
+            return false;
+        }
+        let e = self.entry(address);
+        let name = name.map(|n| one_line(n, 40)).filter(|n| !n.is_empty());
+        match name {
+            Some(n) if n != e.name => {
+                e.name = n;
+                e.account = None;
+                e.via = "game".into();
+            }
+            Some(_) => {}
+            None if e.signed_in() => {}
+            None => return false,
+        }
+        if e.via.is_empty() {
+            e.via = "game".into();
+        }
+        e.token = token.to_owned();
+        true
+    }
+
     /// «Sign out»: the account and its token are forgotten; the server's greeting stays.
     pub(crate) fn sign_out(&mut self, address: &str) {
         if let Some(e) = self.servers.get_mut(address) {
@@ -834,7 +871,10 @@ pub(crate) fn sign_out(address: &str) -> Result<Value, String> {
     if let Some(w) = WORK.lock().unwrap().get_mut(&address) {
         w.error = None;
     }
-    if super::mods::current_server().as_deref() == Some(address.as_str()) {
+    let (_, token_server) = super::mods::settings_token();
+    if super::mods::current_server().as_deref() == Some(address.as_str())
+        || super::mods::server_address(&token_server).as_deref() == Some(address.as_str())
+    {
         let _ = super::mods::write_sign_in(&super::mods::SignIn::default());
     }
     log(&format!("{address}: signed out"));
@@ -948,6 +988,8 @@ fn put_sign_in(address: &str, mur: Option<&super::murchat::GameToken>) {
 /// its settings, and nothing for any other. What it did, for the job's log (no token in it).
 pub(crate) fn before_play() -> Vec<String> {
     let mut notes = Vec::new();
+    // (A game that closed while the launcher was not running left its token here.)
+    keep_mod_token();
     let server = super::mods::current_server().filter(|_| super::mods::online_on());
     let Some(address) = server.filter(|a| !is_own(a)) else {
         // ROCKNITE's servers, this PC's own, or no online: no token goes anywhere.
@@ -1001,6 +1043,24 @@ pub(crate) fn after_play() {
         super::mods::multi_account_status_any_age(),
     ) {
         with_store(|s| s.take_status(&address, &status));
+    }
+    keep_mod_token();
+}
+
+/// The token the mod wrote after it signed in (see [`Store::take_mod_token`]) goes into the
+/// store, before the next start writes the settings again.
+fn keep_mod_token() {
+    let (token, token_server) = super::mods::settings_token();
+    let Some(address) = super::mods::server_address(&token_server) else {
+        return;
+    };
+    // Who it is: the mod's status says, when it played on that server last.
+    let name = (super::mods::current_server().as_deref() == Some(address.as_str()))
+        .then(super::mods::multi_account_status_any_age)
+        .flatten()
+        .and_then(|s| s.get("signed_in").cloned());
+    if with_store(|s| s.take_mod_token(&address, &token, &token_server, name.as_deref())) {
+        log(&format!("{address}: the token the game got is kept"));
     }
 }
 
@@ -1137,6 +1197,34 @@ mod tests {
         none.insert("signed_in".into(), String::new());
         s.take_status(A, &none);
         assert_eq!(s.get(A).unwrap().name, "Someone");
+    }
+
+    #[test]
+    fn the_token_the_mod_got_is_kept_for_its_server_only() {
+        let mut s = Store::default();
+        // A MurCHAT sign-in in the game: the mod wrote its 30-day token and the server.
+        let official = super::super::host::OFFICIAL_ADDRESS;
+        assert!(s.take_mod_token(official, "t-game", official, Some("Linko")));
+        let e = s.get(official).unwrap();
+        assert_eq!((e.name.as_str(), e.via.as_str()), ("Linko", "game"));
+        assert_eq!(s.token(official), Some("t-game"));
+        // The same again: nothing new.
+        assert!(!s.take_mod_token(official, "t-game", official, Some("Linko")));
+        // Another server's token is not this one's; a bare `host:port` is normalised.
+        assert!(!s.take_mod_token(A, "t-x", "88.1.2.3:7790", Some("Linko")));
+        assert!(s.take_mod_token(A, "t-a", "95.12.34.56", Some("Linko")));
+        // A token for nobody known is not kept; for the account kept there it is.
+        let b = "10.0.0.2:7795";
+        assert!(!s.take_mod_token(b, "t-b", b, None));
+        s.take_auth(b, &json!({ "name": "Me_1", "token": "old" }))
+            .unwrap();
+        assert!(s.take_mod_token(b, "t-b", b, None));
+        assert_eq!(
+            (s.token(b), s.get(b).unwrap().via.as_str()),
+            (Some("t-b"), "password")
+        );
+        // No good token: nothing.
+        assert!(!s.take_mod_token(b, "", b, Some("Me_1")));
     }
 
     #[test]

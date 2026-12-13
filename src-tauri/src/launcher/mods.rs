@@ -1837,6 +1837,14 @@ pub(crate) fn write_sign_in(sign: &SignIn) -> Result<(), String> {
     write_multi(&new)
 }
 
+/// The 30-day token in the online mod's settings and the server it is for (`token=`,
+/// `token_server=`): the launcher wrote them, or the mod did after a sign-in (MurCHAT's too).
+pub(crate) fn settings_token() -> (String, String) {
+    let lines = ini_lines(&multi_settings_text());
+    let get = |k: &str| lines.get(k).cloned().unwrap_or_default();
+    (get("token"), get("token_server"))
+}
+
 /// Takes MurCHAT's one-time token out of the online mod's settings (see [`without_mur_token`]).
 pub(crate) fn clear_mur_token(only: Option<&str>) {
     if !installed(MULTI) {
