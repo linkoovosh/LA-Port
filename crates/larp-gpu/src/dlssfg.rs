@@ -361,16 +361,18 @@ fn asked() -> u32 {
 fn wanted() -> (Generator, u32) {
     let generator = chosen();
     match offered_by(generator) {
-        Ok(most) if can(generator) => (generator, asked().min(most).min(display_most())),
+        Ok(most) if can(generator) => (generator, asked().min(most).min(fitted_most())),
         _ => (generator, 0),
     }
 }
 
-/// LinkoArts: the most frames generated to each of the title's that the display can show while
-/// the title keeps 30 frames a second: a picture past the display's refresh is not shown, so on a
-/// 60 Hz display 3x left the title 15 frames a second (a player's RTX 5070 Ti, 0.48.2: 45 shown,
-/// 15 played, against 43 played without generation). At least 1 (2x, asked); `LARP_FG_ANY_RATE=1`
-/// or an unknown refresh leaves the count as asked.
+/// LinkoArts: the most frames generated to each of the title's to start with: what the display
+/// shows while the title makes 20 frames a second, which is where most players' titles are. A
+/// picture past the display's refresh is not shown but takes the title's frames (a player's RTX
+/// 5070 Ti on 60 Hz, 0.48.2: 3x left 15 played against 43 without generation); 0.48.3 started
+/// from 30 a second and held slow titles on 60-75 Hz displays to 2x for nothing (16 played either
+/// way, a third fewer shown). [`fit`] then moves it by what the title makes. At least 1 (2x, asked);
+/// `LARP_FG_ANY_RATE=1` or an unknown refresh leaves the count as asked.
 fn display_most() -> u32 {
     static MOST: OnceLock<u32> = OnceLock::new();
     *MOST.get_or_init(|| {
@@ -381,9 +383,96 @@ fn display_most() -> u32 {
     })
 }
 
-/// The generated count a display of `hz` leaves the title 30 frames a second at, at least 1.
+/// The generated count a display of `hz` leaves the title 20 frames a second at, at least 1.
 fn generated_for_refresh(hz: u32) -> u32 {
-    (hz / 30).saturating_sub(1).max(1)
+    (hz / 20).saturating_sub(1).max(1)
+}
+
+/// LinkoArts: the most generated now, as [`fit`] last left it (`u32::MAX`: not held).
+static FITTED: AtomicU32 = AtomicU32::new(0);
+
+fn fitted_most() -> u32 {
+    match FITTED.load(Relaxed) {
+        0 => display_most(),
+        n => n,
+    }
+}
+
+/// LinkoArts: one step of fitting the count to the display, from the title's frames a second
+/// `fps` over the last window at `now` generated, the display's `hz`, and `asked`. Down one when
+/// the title is held at the refresh (its frames a second at 92 % of `hz / (now + 1)` or more:
+/// pictures past the refresh are taking its frames), up one when one more fits with room
+/// (`fps * (now + 2)` at most 85 % of `hz`). The two never meet, so it does not swing. None: as it is.
+fn fit_step(fps: f64, now: u32, asked: u32, hz: u32) -> Option<u32> {
+    if now == 0 || hz == 0 {
+        return None;
+    }
+    let hz = f64::from(hz);
+    if now > 1 && fps >= 0.92 * hz / f64::from(now + 1) {
+        return Some(now - 1);
+    }
+    if now < asked && fps * f64::from(now + 2) <= 0.85 * hz {
+        return Some(now + 1);
+    }
+    None
+}
+
+/// LinkoArts: the window [`fit`] counts the title's frames over.
+struct Fit {
+    since: Option<Instant>,
+    frames: u32,
+    /// Windows still to skip after a change, while the title settles.
+    settle: u32,
+}
+
+static FIT: Mutex<Fit> = Mutex::new(Fit { since: None, frames: 0, settle: 0 });
+
+/// LinkoArts: counts one of the title's presents with `now` generated to it and, every 3 s,
+/// moves the count the display holds it to by [`fit_step`] (logged when it moves).
+fn fit(now: u32) {
+    let most = display_most();
+    if most == u32::MAX || now == 0 {
+        if let Ok(mut f) = FIT.lock() {
+            f.since = None;
+        }
+        return;
+    }
+    let Some(hz) = display_refresh_once() else { return };
+    let Ok(mut f) = FIT.lock() else { return };
+    let t = Instant::now();
+    let Some(since) = f.since else {
+        *f = Fit { since: Some(t), frames: 0, settle: f.settle };
+        return;
+    };
+    f.frames += 1;
+    let took = t.duration_since(since);
+    if took < Duration::from_secs(3) {
+        return;
+    }
+    let fps = f64::from(f.frames) / took.as_secs_f64();
+    f.since = Some(t);
+    f.frames = 0;
+    if f.settle > 0 {
+        f.settle -= 1;
+        return;
+    }
+    let asked = asked();
+    if let Some(next) = fit_step(fps, now, asked, hz) {
+        FITTED.store(next.max(1), Relaxed);
+        f.settle = 1;
+        tracing::info!(
+            "frame generation fitted to the display: the title made {fps:.1} frames a second at {}x on a {hz} Hz display, now {}x (asked {}x)",
+            now + 1,
+            next.max(1) + 1,
+            asked + 1
+        );
+    }
+}
+
+/// The display's refresh, read once.
+fn display_refresh_once() -> Option<u32> {
+    static HZ: OnceLock<Option<u32>> = OnceLock::new();
+    *HZ.get_or_init(display_refresh)
 }
 
 /// The main display's refresh rate, when Windows says it.
@@ -413,13 +502,35 @@ fn display_refresh() -> Option<u32> {
 #[cfg(test)]
 mod display_tests {
     #[test]
-    fn a_display_keeps_the_title_at_30_frames_a_second() {
-        assert_eq!(super::generated_for_refresh(60), 1); // 2x
-        assert_eq!(super::generated_for_refresh(50), 1); // 2x, the least
-        assert_eq!(super::generated_for_refresh(120), 3); // 4x
-        assert_eq!(super::generated_for_refresh(144), 3);
-        assert_eq!(super::generated_for_refresh(165), 4);
-        assert_eq!(super::generated_for_refresh(240), 7);
+    fn a_display_starts_the_title_at_20_frames_a_second() {
+        assert_eq!(super::generated_for_refresh(60), 2); // 3x
+        assert_eq!(super::generated_for_refresh(59), 1); // 2x
+        assert_eq!(super::generated_for_refresh(30), 1); // 2x, the least
+        assert_eq!(super::generated_for_refresh(75), 2); // 3x
+        assert_eq!(super::generated_for_refresh(120), 5); // 6x
+        assert_eq!(super::generated_for_refresh(144), 6);
+    }
+
+    #[test]
+    fn the_count_follows_what_the_title_makes() {
+        use super::fit_step;
+        // 60 Hz, 3x, a title that would make 43: held at 20, so down to 2x.
+        assert_eq!(fit_step(20.0, 2, 2, 60), Some(1));
+        // 2x is the least it holds to.
+        assert_eq!(fit_step(30.0, 1, 2, 60), None);
+        // 75 Hz, a title of 16-21 at 3x: not held, stays (0.48.3 made it 2x).
+        assert_eq!(fit_step(21.0, 2, 2, 75), None);
+        // 59 Hz held to 2x, the title makes 16: 3x fits (48 shown), up.
+        assert_eq!(fit_step(16.0, 1, 2, 59), Some(2));
+        // ...and at 3x it is not held (16 < 18.1), so it stays.
+        assert_eq!(fit_step(16.0, 2, 2, 59), None);
+        // A title of 19 on 60 Hz at 3x is held (19 >= 18.4): 2x, and it does not come back up.
+        assert_eq!(fit_step(19.0, 2, 2, 60), Some(1));
+        assert_eq!(fit_step(19.0, 1, 2, 60), None);
+        // Never past what was asked.
+        assert_eq!(fit_step(10.0, 2, 2, 144), None);
+        // 144 Hz, 6x asked, the title at 24 (held at 144/6 = 24): 5x.
+        assert_eq!(fit_step(24.0, 5, 5, 144), Some(4));
     }
 }
 
@@ -497,12 +608,12 @@ pub fn prepare() -> Vec<String> {
     // LinkoArts: the display's refresh and what it allows, always said.
     match display_refresh() {
         Some(hz) if display_most() < asked => lines.push(format!(
-            "frame generation held to {}x at most (asked {}x): the display refreshes {hz} times a second, and more pictures than that are not shown but take the title's frames (LARP_FG_ANY_RATE=1 lifts it)",
+            "frame generation held to {}x at the start (asked {}x): the display refreshes {hz} times a second, and more pictures than that are not shown but take the title's frames; fitted to what the title makes while playing (LARP_FG_ANY_RATE=1 lifts it)",
             display_most() + 1,
             asked + 1
         )),
         Some(hz) => lines.push(format!(
-            "frame generation: the display refreshes {hz} times a second, up to {}x keeps the title at 30 frames a second{}",
+            "frame generation: the display refreshes {hz} times a second, up to {}x keeps the title at 20 frames a second; fitted to what the title makes while playing{}",
             generated_for_refresh(hz) + 1,
             if display_most() == u32::MAX { " (LARP_FG_ANY_RATE=1: not held)" } else { "" }
         )),
@@ -2943,6 +3054,8 @@ pub(crate) fn present(
     p.catch_up(host);
     p.window = (window, format);
     TITLE_FRAMES.fetch_add(1, Relaxed);
+    // LinkoArts: the count the display holds generation to follows what the title makes.
+    fit(each);
     let now = Instant::now();
     if let Some(last) = p.last.replace(now) {
         p.step = now.duration_since(last);
