@@ -316,8 +316,13 @@ fn tabs(s: &State) -> Vec<Tab> {
     if multi_on {
         let lobby = menu::linkomods::lobby();
         let mut now = vec![Item::Lobby];
-        if account.is_some() {
+        // Who this player is on a LinkoArts server and their Mur-token balance.
+        if let Some(a) = &account {
             now.push(Item::ServerPage);
+            now.push(Item::SignIn);
+            if !a.signed_in.is_empty() {
+                now.push(Item::Tokens);
+            }
         }
         if lobby.as_ref().is_some_and(|l| l.state == "connected" || l.state == "connecting") {
             now.push(Item::LeaveLobby);

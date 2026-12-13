@@ -176,17 +176,6 @@ pub(super) fn signed_text(a: &Account) -> String {
     }
 }
 
-/// The online tab's line about the account: the name and the balance.
-pub(super) fn summary(a: &Account) -> String {
-    if a.signed_in.is_empty() {
-        return signed_text(a);
-    }
-    match a.mur_tokens {
-        Some(_) => format!("{} · {}", a.signed_in, balance(a)),
-        None => a.signed_in.clone(),
-    }
-}
-
 /// The price of a change of look, from the shop when it says.
 fn price(a: &Account) -> i64 {
     a.edit_price.or_else(|| a.shop.iter().find(|i| i.id == CHARACTER_EDIT).map(|i| i.price)).unwrap_or(0)
@@ -374,7 +363,7 @@ mod tests {
         // Saving: open while free or bought, shut while a change is to be paid for.
         assert!(!row(Item::SaveCharacter, &account("free"), &Page::default()).unwrap().2);
         assert!(row(Item::SaveCharacter, &account("paid"), &Page::default()).unwrap().2);
-        assert_eq!(summary(&account("free")), format!("Linko · {}", tf("welcome.tokens.value", &[&120])));
+        assert_eq!(row(Item::Tokens, &account("free"), &Page::default()).unwrap().1, tf("welcome.tokens.value", &[&120]));
     }
 
     #[test]
