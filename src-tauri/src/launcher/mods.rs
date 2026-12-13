@@ -1413,16 +1413,26 @@ pub(crate) fn deploy() -> Vec<String> {
         write_servers(&super::host::servers_ini());
     }
     // The character editor opens on F5 by its author, as Kerosene's menu does (the online mod
-    // needs Kerosene): with both on, the editor goes to Home unless the player chose a key.
+    // needs Kerosene): with both on, the editor goes to F2 unless the player chose a key. Home
+    // was its key until LinkoArts servers took Home for the player's menu (the menu's
+    // «Персонаж» opens the editor with whatever key is here); a Home of ours moves to F2.
+    // Not F6: the build lets the mouse go on F6.
     if on.contains("modmee") && on.contains("kerosene") {
         if let Some(runner) = super::linko::runner_exe().parent() {
             let file = runner.join("plugins").join("modmee.ini");
-            let text = std::fs::read_to_string(&file).unwrap_or_default();
-            let (text, set) = with_keys(&text, &[("editor_key", "HOME")]);
+            let original = std::fs::read_to_string(&file).unwrap_or_default();
+            let text = editor_off_home(&original);
+            let moved = text != original;
+            let (text, mut set) = with_keys(&text, &[("editor_key", MODMEE_KEY)]);
+            if moved {
+                set.push(format!("editor_key={MODMEE_KEY} (was Home)"));
+            }
             if !set.is_empty() && file.parent().is_some_and(Path::is_dir) {
                 match std::fs::write(&file, text) {
-                    Ok(()) => notes
-                        .push("mods: Modmee's editor on Home (F5 is Kerosene's menu)".to_owned()),
+                    Ok(()) => notes.push(
+                        "mods: Modmee's editor on F2 (F5 is Kerosene's menu, Home the server's)"
+                            .to_owned(),
+                    ),
                     Err(error) => notes.push(format!("mods: could not set Modmee's key: {error}")),
                 }
             }
@@ -1498,6 +1508,24 @@ fn preset_keys(folder: &str, keys: &[(&str, &str)]) -> Option<String> {
 }
 
 /// `text` with the `keys` it lacks (or has as `auto`), and which were set.
+/// Modmee's editor key with Kerosene on (see `deploy`).
+const MODMEE_KEY: &str = "F2";
+
+/// `text` (Modmee's ini) with an editor key of Home put on [`MODMEE_KEY`]; anything else kept.
+fn editor_off_home(text: &str) -> String {
+    let home = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with(['#', ';', '[']))
+        .filter_map(|line| line.split_once('='))
+        .any(|(k, v)| k.trim() == "editor_key" && v.trim().eq_ignore_ascii_case("HOME"));
+    if home {
+        with_ini_value(text, "editor_key", MODMEE_KEY)
+    } else {
+        text.to_owned()
+    }
+}
+
 fn with_keys(text: &str, keys: &[(&str, &str)]) -> (String, Vec<String>) {
     let mut out = text.to_owned();
     let mut set = Vec::new();
@@ -2712,5 +2740,16 @@ mod tests {
         );
         let (_, again) = with_keys(&text, &KEROSENE_KEYS);
         assert!(again.is_empty());
+    }
+
+    #[test]
+    fn modmee_leaves_home_to_the_servers_menu() {
+        assert!(
+            super::editor_off_home("[keys]\neditor_key = HOME\n").contains("editor_key=F2")
+                || super::editor_off_home("[keys]\neditor_key = HOME\n")
+                    .contains("editor_key = F2")
+        );
+        assert_eq!(super::editor_off_home("editor_key=F8\n"), "editor_key=F8\n");
+        assert_eq!(super::editor_off_home("other=1\n"), "other=1\n");
     }
 }
