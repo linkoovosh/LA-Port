@@ -41,6 +41,14 @@ pub use menu::{
 #[cfg(test)]
 pub(crate) use menu::{SWALLOW_MAX, Swallow};
 
+/// LinkoArts: what an option the player left unset holds in place of the title's own. The
+/// title's frame-rate cap is 30: players' logs on 0.48.x had 30 of 64 sessions with it unset
+/// (37 players) held at 30 frames a second, cards that make more among them (a 5070, a 4070 Ti
+/// SUPER, a 5060 Ti), and none of 107 with 60. A cap chosen in F10 or `LARP_FRAME_RATE` wins.
+fn linko_default(key: &str) -> Option<f64> {
+    (key == "frame_rate").then_some(60.0)
+}
+
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
 type Pick = Option<usize>;
@@ -71,6 +79,7 @@ impl Opt {
             .as_ref()
             .map(|e| e.1)
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
+            .or_else(|| linko_default(self.def.key))
     }
 
     /// When a change takes effect in this run. One of the layer's own
@@ -101,6 +110,7 @@ impl Opt {
         match pick {
             Some(i) => self.def.choices[i].text.to_owned(),
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
+            None if let Some(ours) = linko_default(self.def.key) => format!("default ({ours})"),
             None => match self.title {
                 Some(v) => format!("title ({})", self.number(v)),
                 None => "title".to_owned(),
