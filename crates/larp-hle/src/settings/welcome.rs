@@ -139,7 +139,11 @@ fn refusal(why: &str, a: Option<&Account>) -> String {
             _ => t("welcome.refused.insufficient_tokens").to_owned(),
         },
         "limit" => t("welcome.refused.limit").to_owned(),
-        "murchat_unavailable" => t("welcome.refused.murchat_unavailable").to_owned(),
+        // MurCHAT's reason, as the server gave it (a session to start again from the launcher…).
+        "murchat_unavailable" => match a.map(|a| a.shop_message.trim()).filter(|m| !m.is_empty()) {
+            Some(why) => format!("{} ({why})", t("welcome.refused.murchat_unavailable")),
+            None => t("welcome.refused.murchat_unavailable").to_owned(),
+        },
         "not_connected" => t("welcome.refused.not_connected").to_owned(),
         "not_signed_in" => t("welcome.refused.not_signed_in").to_owned(),
         "pay_first" => t("welcome.refused.pay_first").to_owned(),

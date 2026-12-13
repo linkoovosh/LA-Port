@@ -314,6 +314,8 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) edit: String,
     pub(in crate::settings) edit_price: Option<i64>,
     pub(in crate::settings) shop_answer: String,
+    /// What the server said with its last refusal (MurCHAT's reason).
+    pub(in crate::settings) shop_message: String,
     pub(in crate::settings) kicked: String,
     /// A new look is being seen before it is kept (`preview = 1`).
     pub(in crate::settings) preview: bool,
@@ -412,6 +414,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "edit" => a.edit = v,
                     "edit_price" => a.edit_price = number(&v),
                     "shop_answer" => a.shop_answer = v,
+                    "shop_message" => a.shop_message = v,
                     "kicked" => a.kicked = v,
                     "preview" => a.preview = v == "1",
                     _ => {}
