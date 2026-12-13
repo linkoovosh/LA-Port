@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.9: no more `+0x2279daa` stop while a place streams in.** That crash is the game's own deadlock check: while it
+> holds itself to stream in the place around you it decides the streaming is stuck and stops (an `int3` followed only by a
+> return). 0.48.8 let the pool grow then, but a 6 GB card still stopped there with the pool growing. Now that one check is
+> stepped over and the game goes on waiting for the place to load; the log says how often. `LARP_STREAM_BREAK=1` keeps
+> the old stop.
+
 > **0.48.8: the `+0x2279daa` crash on 6-8 GB cards.** While the game holds itself to stream in the place around you,
 > the pool of streamed memory was held to what the card had free; with the card full nothing could come in and the
 > game broke off (`0x80000003 +0x2279daa`): all 14 such crashes in players' logs on 0.48.x were that. Now in that pause
@@ -358,6 +364,11 @@
 ---
 
 ## Русский
+
+> **0.48.9: больше нет остановки `+0x2279daa` во время подгрузки места.** Этот вылет — собственная проверка игры:
+> пока она подгружает место вокруг игрока, она решает, что подгрузка зависла, и останавливается. 0.48.8 разрешила пулу
+> расти, но карта на 6 ГБ всё равно останавливалась. Теперь эта одна проверка пропускается, и игра продолжает ждать,
+> пока место загрузится; в журнале видно, сколько раз. `LARP_STREAM_BREAK=1` возвращает прежнюю остановку.
 
 > **0.48.8: вылет `+0x2279daa` на картах 6-8 ГБ.** Пока игра останавливается, чтобы подгрузить место вокруг игрока,
 > пул подгрузки держался в пределах свободной памяти видеокарты; когда она была занята целиком, ничего не могло
