@@ -490,6 +490,19 @@ pub(in crate::settings) fn key_vk(name: &str) -> Option<u16> {
     }
 }
 
+/// When the editor's key was last pressed for the player (milliseconds since 1970; 0: never): a
+/// Home pressed for Modmee (an older install keeps it on Home) is not the player menu's Home.
+static EDITOR_PRESSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Whether the editor's key was pressed for the player in the last second and a half.
+pub(in crate::settings) fn editor_key_just_sent() -> bool {
+    now_ms().saturating_sub(EDITOR_PRESSED.load(std::sync::atomic::Ordering::Relaxed)) < 1500
+}
+
 /// Opens Modmee's editor: its key pressed a moment from now, once F10 is shut (a thread of its
 /// own, so the menu's poll is not held up).
 #[cfg(windows)]
@@ -499,6 +512,7 @@ pub(in crate::settings) fn open_editor() -> Result<(), String> {
     let vk = key_vk(&key).ok_or_else(|| format!("modmee.ini: editor_key = {key}"))?;
     // The navigation keys are extended keys: without the flag Home arrives as the keypad's 7.
     let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
+    EDITOR_PRESSED.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
         let input = |up: bool| INPUT {

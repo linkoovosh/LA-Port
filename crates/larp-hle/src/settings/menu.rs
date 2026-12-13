@@ -556,7 +556,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
 
     // LinkoArts: Home opens the player menu on a LinkoArts server (and shuts it); F10's own
     // menu is left alone. In solo play and on a host's own server Home is not ours.
-    if raw_vks.contains(&HOME_VK) && !before.contains(&HOME_VK) {
+    if raw_vks.contains(&HOME_VK) && !before.contains(&HOME_VK) && !linkomods::editor_key_just_sent() {
         if s.menu.look.player.open {
             close(s);
             s.menu.held = held;
