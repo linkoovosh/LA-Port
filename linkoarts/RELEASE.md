@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.5: a crash in one part of the map.** With the Series S profile the game keeps a small pool of 48-byte graphics
+> records; in a dense part of the map it can run out, and the game then wrote the new record at address 0 and closed
+> (`0xc0000005 +0x4f3fc13`, larp#6419: one player's RTX 4080 ten times, 2-17 minutes in, always the same streets). Now
+> such a record waits for one to be freed and the game goes on (the log says how often).
+
 > **0.48.4: frame generation follows the game.** 0.48.3 held frame generation to what a display shows with the game at
 > 30 real frames a second, but most players' games make 15-25: on 59-75 Hz displays it went from 3x to 2x for nothing (the
 > game made the same 16-21 frames either way, and a third fewer pictures were shown), which read as the update losing fps.
@@ -336,6 +341,11 @@
 ---
 
 ## Русский
+
+> **0.48.5: вылет в одной части карты.** В профиле Series S у игры маленький пул графических записей; в плотной части
+> карты он может кончиться, и игра писала новую запись по адресу 0 и закрывалась (`0xc0000005 +0x4f3fc13`, larp#6419:
+> у одного игрока с RTX 4080 десять раз, через 2-17 минут, всегда на одних и тех же улицах). Теперь такая запись ждёт,
+> пока освободится место, и игра продолжается (в журнале видно, сколько раз).
 
 > **0.48.4: генерация кадров подстраивается под игру.** В 0.48.3 генерация ограничивалась так, будто игра даёт 30
 > настоящих кадров, а у большинства 15-25: на мониторах 59-75 Гц она без пользы снижалась с 3x до 2x (настоящих кадров
