@@ -34,6 +34,9 @@ pub const RESET_ALL: u32 = 0x800;
 
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// LinkoArts: the key of the player menu on a LinkoArts server (Home).
+const HOME_VK: u8 = 0x24;
+
 /// Schedules an open on the input poll so the activating press is consumed.
 pub(super) fn request_open() {
     OPEN_REQUESTED.store(true, Ordering::Release);
@@ -551,6 +554,27 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
+    // LinkoArts: Home opens the player menu on a LinkoArts server (and shuts it); F10's own
+    // menu is left alone. In solo play and on a host's own server Home is not ours.
+    if raw_vks.contains(&HOME_VK) && !before.contains(&HOME_VK) {
+        if s.menu.look.player.open {
+            close(s);
+            s.menu.held = held;
+            return true;
+        }
+        if !s.menu.open && !classic(s) && super::look::player::available(linkomods::lobby().as_ref()) {
+            super::look::player::open(s);
+            s.menu.open = true;
+            super::set_menu_open(true);
+            #[cfg(windows)]
+            mouse::on_settings_opened();
+            s.menu.swallow = None;
+            s.menu.held = held;
+            show(s);
+            return true;
+        }
+    }
+
     // LinkoArts: typing a lobby code in the new look takes the keyboard (the keys newly down);
     // a pad's B leaves it.
     if s.menu.open && !classic(s) && s.menu.look.typing.is_some() {
@@ -638,6 +662,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
 
 pub(super) fn close(s: &mut State) {
     s.menu.open = false;
+    s.menu.look.player.open = false;
     s.menu.review = None;
     s.menu.look.choosing = None;
     super::set_menu_open(false);
@@ -669,6 +694,11 @@ fn keep_cursor_in_view(s: &mut State) {
 }
 
 fn act_on(s: &mut State, act: u32) {
+    // LinkoArts: the player menu (Home) takes the press while it is open.
+    if s.menu.look.player.open {
+        super::look::player::act_on(s, act);
+        return;
+    }
     if s.menu.review.is_some() {
         super::recommend::act_on(s, act);
         return;
@@ -1398,6 +1428,9 @@ fn show(s: &mut State) {
     s.menu.playtime = crate::playtime::minutes(Instant::now());
     if s.menu.review.is_some() {
         super::recommend::show(s);
+        return;
+    }
+    if s.menu.look.player.open && super::look::player::show(s) {
         return;
     }
     if !classic(s) && super::look::show(s) {

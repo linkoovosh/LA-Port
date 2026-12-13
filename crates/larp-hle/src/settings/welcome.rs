@@ -78,6 +78,8 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     }
     s.menu.look.welcome.at = Some(now);
     let lobby = linkomods::lobby();
+    // The «Home — меню» hint, while on a LinkoArts server.
+    super::look::player::hint(s, lobby.as_ref());
     poll_with(s, lobby.as_ref(), open)
 }
 

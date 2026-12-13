@@ -23,6 +23,9 @@ use crate::modules::gameinput::mouse;
 use super::State;
 use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, UP};
 
+/// LinkoArts: the player menu of a LinkoArts server, on Home.
+pub(super) mod player;
+
 /// Where the cursor is in the new look.
 #[derive(Default)]
 pub(super) struct Place {
@@ -46,6 +49,8 @@ pub(super) struct Place {
     pub(super) new_pick: usize,
     /// LinkoArts: the LinkoArts server's welcome page (`super::welcome`).
     pub(super) welcome: super::welcome::Page,
+    /// LinkoArts: the player menu on Home ([`player`]).
+    pub(super) player: player::Menu,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2324,6 +2329,9 @@ fn pick_row(s: &mut State, r: usize) -> bool {
 
 /// Takes `ev` in the new look. Whether the picture changed.
 pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
+    if s.menu.look.player.open {
+        return player::mouse(s, ev);
+    }
     let busy = s.menu.look.ask_reset;
     match ev {
         MouseEvent::Back => {
@@ -3462,7 +3470,7 @@ pub(super) mod tests {
     }
 
     /// `px` (BGRA, as painted) as a 32-bit .bmp file.
-    fn bmp(w: u32, h: u32, px: &[[u8; 4]]) -> Vec<u8> {
+    pub(in crate::settings) fn bmp(w: u32, h: u32, px: &[[u8; 4]]) -> Vec<u8> {
         let size = 54 + w * h * 4;
         let mut out = Vec::with_capacity(size as usize);
         out.extend_from_slice(b"BM");
