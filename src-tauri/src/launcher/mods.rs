@@ -146,7 +146,9 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         id: "kerosene",
         name: "Kerosene",
         source: "https://github.com/ACDevkit/Kerosene",
-        release_repo: "ACDevkit/Kerosene",
+        // LinkoArts' edition (MIT fork): ACDevkit's Kerosene with a LinkoArts Online server's locks
+        // and the build's language by default; its releases are the author's with those changes.
+        release_repo: "linkoovosh/Kerosene",
         tag_prefix: "",
         asset_prefix: "Kerosene-",
         asset_suffix: "-larp.zip",

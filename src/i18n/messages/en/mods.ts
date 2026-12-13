@@ -44,7 +44,7 @@ export default {
   /** LinkoArts Online's own server (src/features/mods/server-panel.tsx). */
   server: {
     joinTitle: "Server",
-    joinDescription: "Where your game connects. Empty: the shared ROCKNITE servers (lobbies of up to 8). A LinkoArts server's address: up to 30.",
+    joinDescription: "Where your game connects. Empty: the shared ROCKNITE servers (lobbies of up to 8). A LinkoArts server's address: up to 50 on ours.",
     address: "Server address",
     addressHint: "The host gives it: IP and port, like 95.12.34.56:7790 (the port may be left out). Then type the lobby code above and turn online on.",
     shared: "Shared servers",

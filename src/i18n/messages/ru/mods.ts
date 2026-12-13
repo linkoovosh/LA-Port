@@ -44,7 +44,7 @@ export default {
   /** LinkoArts Online's own server (src/features/mods/server-panel.tsx). */
   server: {
     joinTitle: "Сервер",
-    joinDescription: "Куда подключается ваша игра. Пусто — общие серверы ROCKNITE (лобби до 8 человек). Адрес сервера LinkoArts — до 30 человек.",
+    joinDescription: "Куда подключается ваша игра. Пусто — общие серверы ROCKNITE (лобби до 8 человек). Адрес сервера LinkoArts — на нашем до 50 человек.",
     address: "Адрес сервера",
     addressHint: "Его даёт хост: IP и порт, например 95.12.34.56:7790 (порт можно не писать). Потом введите код лобби выше и включите онлайн.",
     shared: "Общие серверы",
