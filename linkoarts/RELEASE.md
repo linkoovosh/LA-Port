@@ -1,5 +1,12 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.11: LinkoArts Online (test).** The LinkoArts server is now a full online server for 50: a greeting with the
+> server's text and rules when you join, sign-in by nick and password, a character that is kept, and a player menu on
+> **Home** (character with a preview, shop, players online, rules, report a player, settings, leave the server).
+> «Home — меню» is shown bottom-left while you are on such a server. With LinkoArts Launcher 0.8.0 and Kerosene Multi
+> linkoarts.8. You can ride as a passenger in another player's car (F at their car). Other servers and solo play are
+> unchanged.
+
 > **0.48.10: Series X can be chosen in F10 again.** LinkoArts Launcher starts the build with `--console series-s`, and a
 > console on the command line greyed the F10 Console row out, so players could not switch to Series X. The row now
 > always switches; the choice is saved, and the launcher (0.7.10 and newer) starts the next run with it. Launcher 0.7.15
@@ -369,6 +376,12 @@
 ---
 
 ## Русский
+
+> **0.48.11: онлайн LinkoArts (тест).** Сервер LinkoArts теперь полноценный онлайн на 50 человек: при входе
+> приветствие с текстом и правилами сервера, вход по нику и паролю, персонаж сохраняется, меню игрока на **Home**
+> (персонаж с предпросмотром, магазин, игроки онлайн, правила, пожаловаться, настройки, выйти с сервера). Пока вы на
+> таком сервере, слева внизу видно «Home — меню». Нужны лаунчер LinkoArts 0.8.0 и Kerosene Multi linkoarts.8. Можно
+> ездить пассажиром в машине другого игрока (F у его машины). Другие серверы и одиночная игра не изменились.
 
 > **0.48.10: Series X снова можно выбрать в F10.** Лаунчер LinkoArts запускает билд с `--console series-s`, а консоль
 > из командной строки делала строку «Консоль» в F10 серой, и переключиться на Series X было нельзя. Теперь строка
