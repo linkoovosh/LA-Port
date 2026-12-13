@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.6: three of larp's fixes against GPU resets.** GPU memory is let go only after the locks that guard it (#6276),
+> the present's wait drains only the queue that presents, not ones whose work is not published yet (#6286), and copies
+> of a texture rectangle wait for the piece of memory they come from to stay (#6285). Device losses (`0x887A0005`/`6`)
+> were the most frequent crash on 0.48.3, mostly while shaders are built at the start. Measured on an RTX 4060: the
+> same frame rate as 0.48.4.
+
 > **0.48.5: a crash in one part of the map.** With the Series S profile the game keeps a small pool of 48-byte graphics
 > records; in a dense part of the map it can run out, and the game then wrote the new record at address 0 and closed
 > (`0xc0000005 +0x4f3fc13`, larp#6419: one player's RTX 4080 ten times, 2-17 minutes in, always the same streets). Now
@@ -341,6 +347,12 @@
 ---
 
 ## Русский
+
+> **0.48.6: три исправления larp против сброса видеокарты.** Память видеокарты освобождается только после снятия
+> охраняющих её блокировок (#6276), ожидание при выводе кадра касается только своей очереди, а не тех, чья работа ещё не
+> готова (#6286), копии участков текстур ждут, пока их память не отпущена (#6285). Сброс видеокарты (`0x887A0005`/`6`)
+> был самым частым вылетом 0.48.3, чаще всего во время сборки шейдеров на старте. Замер на RTX 4060: кадров столько же,
+> сколько в 0.48.4.
 
 > **0.48.5: вылет в одной части карты.** В профиле Series S у игры маленький пул графических записей; в плотной части
 > карты он может кончиться, и игра писала новую запись по адресу 0 и закрывалась (`0xc0000005 +0x4f3fc13`, larp#6419:
