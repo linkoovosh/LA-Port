@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.7: no more 30 frames a second by default.** The game's own frame-rate cap is 30. In players' logs, 30 of 64
+> sessions where the cap was left unset (37 players) sat at exactly 30 frames a second, cards that make far more among
+> them; none of 107 sessions with the cap at 60 did. An unset cap is now 60 (F10 shows "default (60)"); a cap chosen
+> in F10 or `LARP_FRAME_RATE` still wins. Measured on an RTX 4060 with the cap unset: 30.0 → 34.0 frames a second.
+
 > **0.48.6: three of larp's fixes against GPU resets.** GPU memory is let go only after the locks that guard it (#6276),
 > the present's wait drains only the queue that presents, not ones whose work is not published yet (#6286), and copies
 > of a texture rectangle wait for the piece of memory they come from to stay (#6285). Device losses (`0x887A0005`/`6`)
@@ -347,6 +352,12 @@
 ---
 
 ## Русский
+
+> **0.48.7: больше никаких 30 кадров по умолчанию.** У самой игры ограничение 30 кадров. По журналам игроков в 30 из
+> 64 сессий, где ограничение не было выбрано (37 игроков), игра стояла ровно на 30 кадрах, в том числе на видеокартах,
+> которые могут намного больше; при ограничении 60 — ни в одной из 107. Теперь невыбранное ограничение равно 60 (F10
+> показывает «default (60)»); выбранное в F10 или `LARP_FRAME_RATE` по-прежнему главнее. Замер на RTX 4060 без
+> выбранного ограничения: 30,0 → 34,0 кадра.
 
 > **0.48.6: три исправления larp против сброса видеокарты.** Память видеокарты освобождается только после снятия
 > охраняющих её блокировок (#6276), ожидание при выводе кадра касается только своей очереди, а не тех, чья работа ещё не
