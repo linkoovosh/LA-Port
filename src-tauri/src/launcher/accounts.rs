@@ -857,6 +857,15 @@ fn murchat_problem(error: &str) -> Option<String> {
         )
         .into(),
         "unknown_server" => msg_str!("MurCHAT does not know this server.").into(),
+        // A MurCHAT older than 1.5.2 has no game sign-in: the password's is used meanwhile.
+        "unknown_cmd" => msg_str!(
+            "This MurCHAT cannot sign in to games yet: update MurCHAT to 1.5.2 or newer. Until then, sign in with a password."
+        )
+        .into(),
+        "rate_limited" => msg_str!(
+            "MurCHAT gives at most 10 game sign-ins a minute: wait a minute, then press Play again."
+        )
+        .into(),
         "timeout" => msg_str!("MurCHAT did not answer in time.").into(),
         other => msg!("MurCHAT gave no sign-in: {why}", why = one_line(other, 60)),
     })
@@ -1285,6 +1294,10 @@ mod tests {
         assert!(murchat_problem("no_scope")
             .unwrap()
             .contains("allow LinkoArts Launcher"));
+        assert!(murchat_problem("unknown_cmd").unwrap().contains("1.5.2"));
+        assert!(murchat_problem("rate_limited")
+            .unwrap()
+            .contains("a minute"));
         assert!(murchat_problem("not_connected").is_none());
         assert!(murchat_problem("").is_none());
     }

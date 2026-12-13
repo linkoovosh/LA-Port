@@ -240,5 +240,7 @@
   "MurCHAT's server cannot be reached now: the sign-in with MurCHAT waits for it.": "Сервер MurCHAT сейчас недоступен: вход через MurCHAT подождёт его.",
   "MurCHAT does not know this server.": "MurCHAT не знает этот сервер.",
   "MurCHAT did not answer in time.": "MurCHAT не ответил вовремя.",
-  "MurCHAT gave no sign-in: {why}": "MurCHAT не дал вход: {why}"
+  "MurCHAT gave no sign-in: {why}": "MurCHAT не дал вход: {why}",
+  "This MurCHAT cannot sign in to games yet: update MurCHAT to 1.5.2 or newer. Until then, sign in with a password.": "Этот MurCHAT ещё не умеет входить в игры: обновите MurCHAT до 1.5.2 или новее. А пока войдите по паролю.",
+  "MurCHAT gives at most 10 game sign-ins a minute: wait a minute, then press Play again.": "MurCHAT даёт не больше 10 входов в игру в минуту: подождите минуту и снова нажмите «Играть»."
 }
