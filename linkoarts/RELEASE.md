@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.8: the `+0x2279daa` crash on 6-8 GB cards.** While the game holds itself to stream in the place around you,
+> the pool of streamed memory was held to what the card had free; with the card full nothing could come in and the
+> game broke off (`0x80000003 +0x2279daa`): all 14 such crashes in players' logs on 0.48.x were that. Now in that pause
+> the pool may always grow to the lowered budget and 256 MB past its use, into the PC's memory when the card is full:
+> a moment slower while the place loads, and no crash. `LARP_PAUSE_SPILL=0` brings back the old rule.
+
 > **0.48.7: no more 30 frames a second by default.** The game's own frame-rate cap is 30. In players' logs, 30 of 64
 > sessions where the cap was left unset (37 players) sat at exactly 30 frames a second, cards that make far more among
 > them; none of 107 sessions with the cap at 60 did. An unset cap is now 60 (F10 shows "default (60)"); a cap chosen
@@ -352,6 +358,12 @@
 ---
 
 ## Русский
+
+> **0.48.8: вылет `+0x2279daa` на картах 6-8 ГБ.** Пока игра останавливается, чтобы подгрузить место вокруг игрока,
+> пул подгрузки держался в пределах свободной памяти видеокарты; когда она была занята целиком, ничего не могло
+> подгрузиться, и игра падала (`0x80000003 +0x2279daa`) — так было во всех 14 таких вылетах в журналах игроков на 0.48.x.
+> Теперь в этой паузе пул всегда может вырасти до сниженного бюджета и на 256 МБ сверх занятого, при полной видеокарте —
+> в память ПК: место грузится чуть медленнее, но без вылета. `LARP_PAUSE_SPILL=0` возвращает старое правило.
 
 > **0.48.7: больше никаких 30 кадров по умолчанию.** У самой игры ограничение 30 кадров. По журналам игроков в 30 из
 > 64 сессий, где ограничение не было выбрано (37 игроков), игра стояла ровно на 30 кадрах, в том числе на видеокартах,
