@@ -244,6 +244,35 @@ static PAUSE_SAID: AtomicU8 = AtomicU8::new(0);
 const SAID_LENT: u8 = 1;
 const SAID_HELD: u8 = 2;
 const SAID_BLIND: u8 = 4;
+const SAID_SPILL: u8 = 8;
+
+/// LinkoArts: how far past its use the pool may always grow in the title's streaming pause,
+/// whatever the card's room ([`pause_spill`]).
+const PAUSE_SPILL: u64 = 256 << 20;
+
+/// LinkoArts: [`pause_spill`] on (`LARP_PAUSE_SPILL`, on unless an off word: `0` brings back the
+/// card's room alone). Off in tests: the pause's tests are of the card's room.
+fn spill_on() -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| larp_core::switch::asked("LARP_PAUSE_SPILL").unwrap_or(true))
+}
+
+/// LinkoArts: the least ceiling of the pool in the streaming pause, with `used` in use: the
+/// lowered budget, and [`PAUSE_SPILL`] past the use, at most the title's `own` (in 64 KiB; 0
+/// before the budget was lowered). The card's room alone held the pool where it stood once the
+/// card was full, and the title, waiting on streaming nothing could come in for, broke at
+/// `+0x2279daa`: every one of the 14 such crashes in players' logs on 0.48.x had its budget
+/// held in this pause (567-2416 MB, the card 6-8 GB and full). Past the card's room the system
+/// places the pool's memory in the PC's: slower while the point streams in, and no crash.
+fn pause_spill(used: u64, lowered: u64, own: u64, on: bool) -> u64 {
+    if own == 0 || lowered == 0 || !on {
+        return 0;
+    }
+    own.min(lowered.max(used.saturating_add(PAUSE_SPILL).saturating_add(0xFFFF))) & !0xFFFF
+}
 /// Whether a storage read the layer serves, not finished, writes `[at, at +
 /// len)` (`larp_hle` dstorage `destination_in_flight`).
 static IN_FLIGHT: OnceLock<fn(usize, usize) -> bool> = OnceLock::new();
@@ -796,8 +825,20 @@ impl Locked {
         let Some(room) = room else {
             return Pause::Blind;
         };
-        let ceiling = self.pause_ceiling(look, room);
+        let by_room = self.pause_ceiling(look, room);
         let used = self.used();
+        // LinkoArts: never so low that the pool cannot take what the pause waits for.
+        let ceiling = by_room.max(pause_spill(used, lowered, OWN.load(Relaxed), spill_on()));
+        if ceiling > by_room && used >= by_room && PAUSE_SAID.fetch_or(SAID_SPILL, Relaxed) & SAID_SPILL == 0 {
+            tracing::info!(
+                card_room_mb = mb(room),
+                "streamed memory: the title holds the game for the streaming around a point with the card full \
+                 ({} MB of the pool in use): the pool may grow to {} MB in this pause, past the card's room, into the \
+                 PC's memory (else the title breaks at +0x2279daa)",
+                mb(used),
+                mb(ceiling)
+            );
+        }
         // In 64 KiB, as every budget: the ceiling down to one, the use up.
         let held = (ceiling & !0xFFFF).max(used.saturating_add(0xFFFF) & !0xFFFF);
         if budget > held {
@@ -2295,6 +2336,23 @@ mod tests {
     }
 
     const MIB: u64 = 1 << 20;
+
+    /// LinkoArts: the pause's least ceiling, with the switch on: the lowered budget, or 256 MB
+    /// past the use, at most the title's own; nothing before a lowered budget.
+    #[test]
+    fn the_pause_lets_the_pool_past_a_full_card() {
+        // 567 MB in use with the card full (a 4060 Laptop on 0.48.7): up to the lowered 2400.
+        assert_eq!(pause_spill(567 * MIB, 2400 * MIB, 3977 * MIB, true), 2400 * MIB);
+        // At the lowered budget already: 256 MB past the use.
+        assert_eq!(pause_spill(2400 * MIB, 2400 * MIB, 3977 * MIB, true), 2656 * MIB);
+        // Never past the title's own.
+        assert_eq!(pause_spill(3900 * MIB, 2400 * MIB, 3977 * MIB, true), 3977 * MIB);
+        // In 64 KiB.
+        assert_eq!(pause_spill(2400 * MIB + 1, 2400 * MIB, 3977 * MIB, true) & 0xFFFF, 0);
+        // Nothing lowered, or the switch off: no floor.
+        assert_eq!(pause_spill(567 * MIB, 0, 3977 * MIB, true), 0);
+        assert_eq!(pause_spill(567 * MIB, 2400 * MIB, 3977 * MIB, false), 0);
+    }
 
     #[test]
     fn a_loan_fits_the_hand_out_and_a_step_up_to_the_ceiling() {
