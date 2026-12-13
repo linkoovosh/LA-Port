@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.10: Series X can be chosen in F10 again.** LinkoArts Launcher starts the build with `--console series-s`, and a
+> console on the command line greyed the F10 Console row out, so players could not switch to Series X. The row now
+> always switches; the choice is saved, and the launcher (0.7.10 and newer) starts the next run with it. Launcher 0.7.15
+> leaves `--console` out once F10 has a choice.
+
 > **0.48.9: no more `+0x2279daa` stop while a place streams in.** That crash is the game's own deadlock check: while it
 > holds itself to stream in the place around you it decides the streaming is stuck and stops (an `int3` followed only by a
 > return). 0.48.8 let the pool grow then, but a 6 GB card still stopped there with the pool growing. Now that one check is
@@ -364,6 +369,11 @@
 ---
 
 ## Русский
+
+> **0.48.10: Series X снова можно выбрать в F10.** Лаунчер LinkoArts запускает билд с `--console series-s`, а консоль
+> из командной строки делала строку «Консоль» в F10 серой, и переключиться на Series X было нельзя. Теперь строка
+> переключается всегда; выбор сохраняется, и лаунчер (0.7.10 и новее) запускает с ним следующую игру. Лаунчер 0.7.15
+> не передаёт `--console`, если в F10 уже есть выбор.
 
 > **0.48.9: больше нет остановки `+0x2279daa` во время подгрузки места.** Этот вылет — собственная проверка игры:
 > пока она подгружает место вокруг игрока, она решает, что подгрузка зависла, и останавливается. 0.48.8 разрешила пулу

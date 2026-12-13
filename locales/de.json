@@ -26,7 +26,7 @@
         "look.color.violet": "Violett",
         "look.color.wine": "Weinrot",
         "look.console.about": "Die Konsole, die der Titel sieht (Gerätetyp und Speicher): er wählt danach seine Einstellungen. Gilt ab dem nächsten Start; --console in der Befehlszeile hat Vorrang.",
-        "look.console.cli": "Durch --console in der Befehlszeile festgelegt: die Wahl im Menü wird nicht verwendet.",
+        "look.console.cli": "Dieser Start hat die Konsole durch --console in der Befehlszeile. Die Wahl wird trotzdem gespeichert: LinkoArts Launcher startet beim nächsten Mal damit (.cmd-Dateien mit --console nicht).",
         "look.console.label": "Konsole",
         "look.console.next": "Gilt ab dem nächsten Start.",
         "look.controls.mnk": "Tastatur & Maus",

@@ -26,7 +26,7 @@
         "look.color.violet": "紫罗兰",
         "look.color.wine": "酒红",
         "look.console.about": "游戏看到的主机（设备类型和内存）：游戏据此选择设置。下次启动时生效；命令行的 --console 优先。",
-        "look.console.cli": "已由命令行的 --console 固定：不使用菜单中的选择。",
+        "look.console.cli": "本次启动的主机由命令行的 --console 指定。选择仍会保存：LinkoArts Launcher 下次启动时会使用它（带 --console 的 .cmd 文件不会）。",
         "look.console.label": "主机",
         "look.console.next": "下次启动时生效。",
         "look.controls.mnk": "键盘和鼠标",

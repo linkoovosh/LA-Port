@@ -22,7 +22,7 @@
         "look.color.violet": "Violeta",
         "look.color.wine": "Vinho",
         "look.console.about": "O console que o jogo enxerga (tipo de dispositivo e memória): o jogo escolhe as configurações com base nele. Aplicado na próxima inicialização; --console na linha de comando tem prioridade.",
-        "look.console.cli": "Definido por --console na linha de comando: a escolha do menu não é usada.",
+        "look.console.cli": "Esta inicialização recebeu o console por --console na linha de comando. A escolha é salva mesmo assim: o LinkoArts Launcher a usará na próxima inicialização (arquivos .cmd com --console não).",
         "look.console.label": "Console",
         "look.console.next": "Aplicado na próxima inicialização.",
         "look.controls.mnk": "Teclado e mouse",

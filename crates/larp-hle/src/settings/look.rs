@@ -384,7 +384,9 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
         }
         Item::Start(i) if !super::extra::fixed(i) => Some((super::extra::STARTS[i].values.len(), super::extra::current(s, i))),
         Item::See => Some((menu::SEES.len(), menu::SEES.iter().position(|&v| v == menu::see(s)).unwrap_or(0))),
-        Item::Console if !menu::console_fixed() => Some((2, usize::from(menu::series_s(s)))),
+        // LinkoArts: changeable even when --console fixed this start: LinkoArts Launcher (0.7.10 and
+        // newer) starts the next one with the menu's choice.
+        Item::Console => Some((2, usize::from(menu::series_s(s)))),
         Item::KeyboardDriving => Some((2, usize::from(mouse::keyboard_driving_wanted()))),
         Item::KeyProfile => Some((
             mouse::Profile::ALL.len(),
@@ -629,12 +631,12 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 };
                 menu::set_see(s, to);
             }
-            Some(Item::Console) if menu::console_fixed() => {
-                s.menu.note = Some(t("look.console.cli").to_owned());
-            }
             Some(Item::Console) => {
                 if act & RESET == 0 || menu::series_s(s) {
                     menu::switch_console(s);
+                }
+                if menu::console_fixed() {
+                    s.menu.note = Some(t("look.console.cli").to_owned());
                 }
             }
             Some(Item::KeyboardDriving) => {
@@ -1403,14 +1405,14 @@ fn view(s: &mut State) -> View {
                 Item::Console => {
                     let chosen = menu::series_s(s);
                     let running = crate::console::current() == crate::console::Console::SeriesS;
-                    let pending = !menu::console_fixed() && chosen != running;
+                    let pending = chosen != running;
                     pending_any |= pending;
                     Line::Row {
                         label: t("look.console.label").to_owned(),
                         value: console_words[usize::from(chosen)].clone(),
                         values: console_words.to_vec(),
                         control: Control::Choice,
-                        dim: menu::console_fixed(),
+                        dim: false,
                         pending,
                     }
                 }

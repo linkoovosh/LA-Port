@@ -23,7 +23,7 @@
         "look.color.violet": "Menekşe",
         "look.color.wine": "Bordo",
         "look.console.about": "Oyunun gördüğü konsol (cihaz türü ve bellek): ayarlarını buna göre seçer. Bir sonraki başlatmada uygulanır; komut satırındaki --console önceliklidir.",
-        "look.console.cli": "Komut satırındaki --console ile sabitlendi: menü seçimi kullanılmaz.",
+        "look.console.cli": "Bu başlatma konsolu komut satırındaki --console ile aldı. Seçim yine de kaydedilir: LinkoArts Launcher bir sonraki başlatmada onu kullanır (--console içeren .cmd dosyaları kullanmaz).",
         "look.console.label": "Konsol",
         "look.console.next": "Bir sonraki başlatmada uygulanır.",
         "look.controls.mnk": "Klavye ve Fare",

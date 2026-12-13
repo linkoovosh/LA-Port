@@ -26,7 +26,7 @@
         "look.color.violet": "Violet",
         "look.color.wine": "Bordeaux",
         "look.console.about": "La console vue par le titre (type d’appareil et mémoire) : il choisit ses réglages selon elle. Pris au prochain démarrage ; --console en ligne de commande est prioritaire.",
-        "look.console.cli": "Fixée par --console en ligne de commande : le choix du menu n’est pas utilisé.",
+        "look.console.cli": "Ce lancement a reçu sa console par --console en ligne de commande. Le choix est tout de même enregistré : LinkoArts Launcher l’utilisera au prochain lancement (pas les fichiers .cmd avec --console).",
         "look.console.label": "Console",
         "look.console.next": "Pris en compte au prochain démarrage.",
         "look.controls.mnk": "Clavier et souris",

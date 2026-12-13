@@ -23,7 +23,7 @@
         "look.color.violet": "Violet",
         "look.color.wine": "Wine",
         "look.console.about": "The console the title sees (its device type and memory): it picks its settings by it. Taken at the next start; --console on the command line goes first.",
-        "look.console.cli": "Fixed by --console on the command line: the menu's choice is not used.",
+        "look.console.cli": "This start got its console from --console on the command line. The choice is still saved: LinkoArts Launcher starts with it next time (.cmd files with --console do not).",
         "look.console.label": "Console",
         "look.console.next": "Takes effect at the next start.",
         "look.controls.mnk": "Keyboard & Mouse",

@@ -25,7 +25,7 @@
         "look.color.violet": "紫羅蘭",
         "look.color.wine": "酒紅",
         "look.console.about": "遊戲看到的主機（裝置類型與記憶體）：遊戲據此選擇設定。下次啟動時生效；命令列的 --console 優先。",
-        "look.console.cli": "已由命令列的 --console 固定：不使用選單中的選擇。",
+        "look.console.cli": "本次啟動的主機由命令列的 --console 指定。選擇仍會儲存：LinkoArts Launcher 下次啟動時會使用它（帶 --console 的 .cmd 檔案不會）。",
         "look.console.label": "主機",
         "look.console.next": "下次啟動時生效。",
         "look.controls.mnk": "鍵盤與滑鼠",
