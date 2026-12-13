@@ -1,5 +1,12 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.4: frame generation follows the game.** 0.48.3 held frame generation to what a display shows with the game at
+> 30 real frames a second, but most players' games make 15-25: on 59-75 Hz displays it went from 3x to 2x for nothing (the
+> game made the same 16-21 frames either way, and a third fewer pictures were shown), which read as the update losing fps.
+> Now it starts from a game of 20 real frames (60-75 Hz: 3x) and follows what the game makes while playing, every 3 s:
+> one step down only when the game is held at the display's refresh, one step back up (to what was asked at most) when
+> there is room. Each step is in the log; `LARP_FG_ANY_RATE=1` still lifts it.
+
 > **0.48.3: mouse and keyboard.** With mouse and keyboard chosen, the game takes the mouse as soon as its window is the
 > active one (at the start, after Alt+Tab, after a click on the title bar), not only after a click inside it; never over
 > F10, the map or a key being rebound. The game's window is also brought to the front once when it first shows, so the
@@ -329,6 +336,13 @@
 ---
 
 ## Русский
+
+> **0.48.4: генерация кадров подстраивается под игру.** В 0.48.3 генерация ограничивалась так, будто игра даёт 30
+> настоящих кадров, а у большинства 15-25: на мониторах 59-75 Гц она без пользы снижалась с 3x до 2x (настоящих кадров
+> столько же, 16-21, а показанных на треть меньше) — это и выглядело как «после обновления упал FPS». Теперь генерация
+> начинает с расчёта на 20 настоящих кадров (60-75 Гц: 3x) и раз в 3 секунды подстраивается: на ступень ниже, только
+> если игра упёрлась в частоту монитора, и обратно (не выше выбранного), когда есть запас. Каждый шаг пишется в журнал;
+> `LARP_FG_ANY_RATE=1` по-прежнему снимает ограничение.
 
 > **0.48.3: мышь и клавиатура.** С выбранным управлением «мышь и клавиатура» игра захватывает мышь, как только её окно
 > становится активным (запуск, Alt+Tab, щелчок по заголовку), а не только после щелчка внутри окна; не над F10, картой
