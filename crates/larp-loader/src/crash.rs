@@ -380,6 +380,50 @@ fn sse4a(code: &[u8], xmm: &mut [M128A; 16]) -> Option<usize> {
     Some(len)
 }
 
+/// LinkoArts: the title's own streaming deadlock check breaks into the debugger and, past it,
+/// only returns: `int3` at +0x2279daa of image b99f876b74d4a77f, then `jmp` to the function's
+/// epilogue. It fires while the title holds the game for the streaming around a point and its
+/// pool was refused at the highest pressure with the requests unmoved since its last look
+/// (`crate`'s pager docs, larp#1147, #1523). Every `+0x2279daa` crash in players' logs is that
+/// break; with no debugger it ends the process. Here the thread steps over it and the check
+/// returns as if no debugger were there, so the title goes on waiting for the streaming, which
+/// the pager lets grow in that pause (0.48.8, `LARP_PAUSE_SPILL`); said at the 1st, 2nd, 4th,
+/// 8th... time. `LARP_STREAM_BREAK=1` leaves the break to end the run as before.
+///
+/// # Safety
+/// `info` is the exception being dispatched, non-null with its record and context.
+unsafe fn past_streaming_deadlock_break(info: *mut EXCEPTION_POINTERS) -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static STEPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // SAFETY: by the contract.
+    let (record, context) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    if record.ExceptionCode != EXCEPTION_BREAKPOINT || context.Rip as usize != record.ExceptionAddress as usize {
+        return false;
+    }
+    if *OFF.get_or_init(|| std::env::var("LARP_STREAM_BREAK").is_ok_and(|v| v.trim() == "1")) {
+        return false;
+    }
+    let Some((name, rva)) = module_and_offset(context.Rip as usize) else {
+        return false;
+    };
+    if rva != 0x2279daa || !name.to_ascii_lowercase().starts_with("larp-image-b99f876b74d4a77f") {
+        return false;
+    }
+    // SAFETY: the breakpoint's own byte, which the CPU just fetched.
+    if unsafe { *(context.Rip as *const u8) } != 0xCC {
+        return false;
+    }
+    context.Rip += 1;
+    let n = STEPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        println!(
+            "larp: the title's streaming deadlock check broke at {name}+0x2279daa ({n} so far): stepped over, the title \
+             goes on waiting for its streaming (LARP_STREAM_BREAK=1 ends the run there instead)"
+        );
+    }
+    true
+}
+
 unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     if info.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
@@ -401,6 +445,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     }
     // SAFETY: the system passes valid exception pointers.
     if unsafe { emulate_amd_only(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // SAFETY: as above.
+    if unsafe { past_streaming_deadlock_break(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
