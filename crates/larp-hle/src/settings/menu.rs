@@ -530,6 +530,27 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
+    // LinkoArts: a LinkoArts server's welcome page: opened by itself the first time its greeting
+    // waits, and shown again when what the server said changes (`super::welcome`).
+    if !classic(s) {
+        let open = s.menu.open;
+        match super::welcome::poll(s, now, open) {
+            super::welcome::Poll::Open => {
+                s.menu.open = true;
+                super::set_menu_open(true);
+                #[cfg(windows)]
+                mouse::on_settings_opened();
+                s.menu.swallow = None;
+                s.menu.held = held;
+                super::look::to_server_tab(s);
+                show(s);
+                return true;
+            }
+            super::welcome::Poll::Repaint => show(s),
+            super::welcome::Poll::Nothing => {}
+        }
+    }
+
     // LinkoArts: typing a lobby code in the new look takes the keyboard (the keys newly down);
     // a pad's B leaves it.
     if s.menu.open && !classic(s) && s.menu.look.typing.is_some() {

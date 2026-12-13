@@ -44,6 +44,8 @@ pub(super) struct Place {
     pub(super) join_pick: usize,
     /// LinkoArts: "New lobby": private (0) or public (1).
     pub(super) new_pick: usize,
+    /// LinkoArts: the LinkoArts server's welcome page (`super::welcome`).
+    pub(super) welcome: super::welcome::Page,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -104,6 +106,17 @@ pub(super) enum Item {
     KeyProfile,
     KeyBind(usize),
     KeyReset,
+    /// LinkoArts: the welcome page of a LinkoArts server (`super::welcome`): its message of the
+    /// day, a rule, the sign-in, the Mur-token balance, the character editor, saving the
+    /// character, «Играть»; and on the online tab, the page itself.
+    Motd,
+    Rule(usize),
+    SignIn,
+    Tokens,
+    Editor,
+    SaveCharacter,
+    Play,
+    ServerPage,
 }
 
 struct Section {
@@ -298,9 +311,14 @@ fn tabs(s: &State) -> Vec<Tab> {
         online.push(Section { title: title("Включить онлайн", "Turn online on"), items: setup });
     }
     let multi_on = mods.iter().any(|m| m.id == "kerosene-multi");
+    // LinkoArts: a LinkoArts server's welcome page, the first tab while the game is on one.
+    let account = if multi_on { super::welcome::account() } else { None };
     if multi_on {
         let lobby = menu::linkomods::lobby();
         let mut now = vec![Item::Lobby];
+        if account.is_some() {
+            now.push(Item::ServerPage);
+        }
         if lobby.as_ref().is_some_and(|l| l.state == "connected" || l.state == "connecting") {
             now.push(Item::LeaveLobby);
         }
@@ -334,6 +352,10 @@ fn tabs(s: &State) -> Vec<Tab> {
     }
     if !online.is_empty() {
         tabs.insert(1.min(tabs.len()), Tab { name: "look.tab.online", sections: online });
+    }
+    if let Some(a) = &account {
+        let sections = super::welcome::sections(a).into_iter().map(|(title, items)| Section { title, items }).collect();
+        tabs.insert(0, Tab { name: "look.tab.server", sections });
     }
     let at = if tabs.get(1).is_some_and(|t| t.name == "look.tab.online") { 2 } else { 1 };
     tabs.insert(at.min(tabs.len()), Tab { name: "Linkomods", sections: mod_sections });
@@ -486,7 +508,15 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         | Item::Member(_)
         | Item::InviteAll
         | Item::Offer(_)
-        | Item::Recommend => {}
+        | Item::Recommend
+        | Item::Motd
+        | Item::Rule(_)
+        | Item::SignIn
+        | Item::Tokens
+        | Item::Editor
+        | Item::SaveCharacter
+        | Item::Play
+        | Item::ServerPage => {}
     }
 }
 
@@ -838,6 +868,11 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     });
                 }
             }
+            Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage)) => {
+                if act & (CONFIRM | RIGHT) != 0 {
+                    super::welcome::act(s, item);
+                }
+            }
             Some(&Item::Opt(o)) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
                 None if act & RESET != 0 => menu::change(s, o, None),
@@ -990,6 +1025,7 @@ fn view(s: &mut State) -> View {
     let mods = menu::linkomods::mods();
     let (friends, lobby) = menu::linkomods::friends().unwrap_or_default();
     let party = menu::linkomods::lobby();
+    let account = party.as_ref().and_then(|p| p.account.clone()).unwrap_or_default();
     let offers = menu::linkomods::offers();
     // A friend already in the lobby: where they are there.
     let friend_text = |f: &menu::linkomods::Friend| -> String {
@@ -1357,6 +1393,10 @@ fn view(s: &mut State) -> View {
                         }
                     }
                 },
+                item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage) => {
+                    let (label, value, dim, pending) = super::welcome::row(item, &account, &s.menu.look.welcome).unwrap_or_default();
+                    Line::Row { label, value: value.clone(), values: vec![value], control: Control::Choice, dim, pending }
+                }
                 Item::Text => Line::Row {
                     label: t("look.text.label").to_owned(),
                     value: t(text_size(s).1).to_owned(),
@@ -1449,6 +1489,10 @@ fn view(s: &mut State) -> View {
         }
     }
     let (help_title, help_text, options, mut notes) = match list.get(at) {
+        Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage)) => {
+            let (title, text, notes) = super::welcome::help(item, &account).unwrap_or_default();
+            (title, text, Vec::new(), notes)
+        }
         Some(Item::Style) => (
             t("look.menu_style.label").to_owned(),
             t("look.menu_style.about").to_owned(),
@@ -1969,6 +2013,17 @@ pub(super) fn show(s: &mut State) -> bool {
     }
     larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint(&v, w, h)));
     true
+}
+
+/// LinkoArts: the LinkoArts server's welcome page, at its top.
+pub(super) fn to_server_tab(s: &mut State) {
+    let tabs = tabs(s);
+    if let Some(i) = tabs.iter().position(|t| t.name == "look.tab.server") {
+        s.menu.look.tab = i;
+        s.menu.look.row.resize(tabs.len(), 0);
+        s.menu.look.row[i] = 0;
+        s.menu.look.choosing = None;
+    }
 }
 
 /// Friends and server people playing now with an open lobby, friends first.
@@ -3584,6 +3639,85 @@ pub(super) mod tests {
             assert!(hits.iter().any(|(_, s)| matches!(s, Spot::Row(_))));
             assert!(hits.iter().any(|(_, s)| *s == Spot::Button('B')));
         }
+    }
+
+    /// LinkoArts: the welcome page of a LinkoArts server, as F10 draws it: a new player (the first
+    /// look free) and one with a character saved (a change bought first). Into `LARP_MENU_SHOT`.
+    #[test]
+    #[ignore = "writes pictures; run with LARP_MENU_SHOT"]
+    fn welcome_page_pictures() {
+        let Some(dir) = std::env::var_os("LARP_MENU_SHOT") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let _g = crate::settings::test_globals();
+        larp_core::i18n::set_language(Some("ru"));
+        let account = |edit: &str| menu::linkomods::Account {
+            server: "LinkoArts Online".into(),
+            motd: "Добро пожаловать на официальный сервер LinkoArts! Вайс-Сити ждёт: работа, машины и друзья. Вопросы — в канале #помощь в MurCHAT.".into(),
+            accounts: "required".into(),
+            welcome: true,
+            signed_in: "Linko".into(),
+            role: "player".into(),
+            mur_tokens: Some(120),
+            character: edit == "paid",
+            edit: edit.into(),
+            edit_price: Some(50),
+            rules: vec![
+                "Без читов и модов, которые дают преимущество".into(),
+                "Уважайте других игроков: без оскорблений".into(),
+                "Не убивайте без причины (DM)".into(),
+            ],
+            ..Default::default()
+        };
+        let page = super::super::welcome::Page::default();
+        let words = Words {
+            options: "Варианты".into(),
+            buttons: [('Y', "Сбросить вкладку"), ('X', "По умолчанию"), ('T', "Вкладка"), ('A', "Выбрать"), ('B', "Назад")]
+                .map(|(k, w)| (w.to_owned(), k)),
+            reset_title: String::new(),
+            reset_text: String::new(),
+            yes: String::new(),
+            no: String::new(),
+        };
+        for (name, edit, picked_item) in [("f10-server-novyi", "free", Item::Editor), ("f10-server-smena", "paid", Item::Editor), ("f10-server-pravila", "free", Item::Motd)] {
+            let a = account(edit);
+            let mut lines = Vec::new();
+            let mut picked = 0;
+            for (title, items) in super::super::welcome::sections(&a) {
+                lines.push(Line::Heading(title));
+                for item in items {
+                    if item == picked_item {
+                        picked = lines.len();
+                    }
+                    let (label, value, dim, pending) = super::super::welcome::row(item, &a, &page).unwrap();
+                    lines.push(Line::Row { label, value: value.clone(), values: vec![value], control: Control::Choice, dim, pending });
+                }
+            }
+            let (help_title, help_text, notes) = super::super::welcome::help(picked_item, &a).unwrap();
+            let v = View {
+                layout: ListLayout::new(&lines, picked, 0.0),
+                chinese: false,
+                title: "НАСТРОЙКИ LINKOARTS".into(),
+                tabs: ["Сервер", "Онлайн", "Linkomods", "Экран", "Управление", "Интерфейс"].map(String::from).to_vec(),
+                tab: 0,
+                lines,
+                picked,
+                help_title,
+                help_text,
+                options: Vec::new(),
+                choosing: None,
+                notes,
+                foot_note: None,
+                pad: false,
+                ask_reset: false,
+                see: 20,
+                text: 1.0,
+                words: words.clone(),
+                playtime: None,
+            };
+            let ((w, h, px), _) = paint_with_hits(&v, 1920, 1080).expect("painted");
+            std::fs::write(dir.join(format!("{name}.bmp")), bmp(w, h, &px)).unwrap();
+        }
+        larp_core::i18n::set_language(None);
     }
 
     #[test]

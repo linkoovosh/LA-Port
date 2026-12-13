@@ -261,6 +261,68 @@ pub(in crate::settings) struct Lobby {
     pub(in crate::settings) me: String,
     pub(in crate::settings) players: u32,
     pub(in crate::settings) members: Vec<Member>,
+    /// What came of F10's last order: `<id>:ok` or `<id>:error:<why>`.
+    pub(in crate::settings) command: String,
+    /// LinkoArts: what a LinkoArts server said of the account (the `[account]` section the
+    /// multiplayer writes from release 7 on); `None` for a server that greets nobody.
+    pub(in crate::settings) account: Option<Account>,
+}
+
+/// LinkoArts: a LinkoArts server's greeting, the sign-in, the Mur-token balance and the
+/// character, as the multiplayer writes them at the end of its status file:
+///
+/// ```ini
+/// [account]
+/// server = LinkoArts
+/// motd = Добро пожаловать
+/// accounts = required          ; off, optional, required
+/// welcome = 1                  ; 1: the welcome page is to open
+/// signed_in = Linko            ; empty: not signed in
+/// account_role = player
+/// money = 300
+/// mur_tokens = 120             ; empty: no MurCHAT
+/// need_login = 0
+/// auth_error =                 ; bad_login, banned, no_token…
+/// auth_message =
+/// character = 1                ; 1: a character is saved on the server
+/// edit = paid                  ; local, free, paid, bought
+/// edit_price = 50
+/// shop_answer = 1733850000123:buy:ok
+/// kicked =
+/// [rule]
+/// text = Без читов
+/// [shop]
+/// id = character_edit
+/// title = Смена внешности
+/// price = 50
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Account {
+    pub(in crate::settings) server: String,
+    pub(in crate::settings) motd: String,
+    pub(in crate::settings) accounts: String,
+    pub(in crate::settings) welcome: bool,
+    pub(in crate::settings) signed_in: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) money: Option<i64>,
+    pub(in crate::settings) mur_tokens: Option<i64>,
+    pub(in crate::settings) need_login: bool,
+    pub(in crate::settings) auth_error: String,
+    pub(in crate::settings) auth_message: String,
+    pub(in crate::settings) character: bool,
+    pub(in crate::settings) edit: String,
+    pub(in crate::settings) edit_price: Option<i64>,
+    pub(in crate::settings) shop_answer: String,
+    pub(in crate::settings) kicked: String,
+    pub(in crate::settings) rules: Vec<String>,
+    pub(in crate::settings) shop: Vec<ShopItem>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct ShopItem {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) price: i64,
 }
 
 pub(in crate::settings) fn lobby() -> Option<Lobby> {
@@ -274,36 +336,197 @@ pub(in crate::settings) fn lobby() -> Option<Lobby> {
 
 fn parse_lobby(text: &str) -> Lobby {
     let mut lobby = Lobby::default();
-    let mut in_player = false;
+    // The section a line is in: the lobby's keys first, then players, the account, its rules
+    // and its shop.
+    let mut section = "";
     for raw in text.lines() {
         let line = raw.trim();
-        if line == "[player]" {
-            lobby.members.push(Member::default());
-            in_player = true;
-            continue;
+        match line {
+            "[player]" => {
+                lobby.members.push(Member::default());
+                section = "player";
+                continue;
+            }
+            "[account]" => {
+                lobby.account.get_or_insert_with(Account::default);
+                section = "account";
+                continue;
+            }
+            "[rule]" => {
+                if let Some(a) = lobby.account.as_mut() {
+                    a.rules.push(String::new());
+                }
+                section = "rule";
+                continue;
+            }
+            "[shop]" => {
+                if let Some(a) = lobby.account.as_mut() {
+                    a.shop.push(ShopItem::default());
+                }
+                section = "shop";
+                continue;
+            }
+            _ if line.starts_with('[') => {
+                section = "other";
+                continue;
+            }
+            _ => {}
         }
         let Some((k, v)) = line.split_once('=') else { continue };
         let (k, v) = (k.trim(), v.trim().to_owned());
-        match (in_player, k) {
-            (true, "name") => {
+        let number = |v: &str| v.parse::<i64>().ok();
+        match (section, k) {
+            ("player", "name") => {
                 if let Some(m) = lobby.members.last_mut() {
                     m.name = v;
                 }
             }
-            (true, "state") => {
+            ("player", "state") => {
                 if let Some(m) = lobby.members.last_mut() {
                     m.state = v;
                 }
             }
-            (false, "state") => lobby.state = v,
-            (false, "code") => lobby.code = v,
-            (false, "me") => lobby.me = v,
-            (false, "players") => lobby.players = v.parse().unwrap_or(0),
+            ("", "state") => lobby.state = v,
+            ("", "code") => lobby.code = v,
+            ("", "me") => lobby.me = v,
+            ("", "players") => lobby.players = v.parse().unwrap_or(0),
+            ("", "command") => lobby.command = v,
+            ("account", _) => {
+                let Some(a) = lobby.account.as_mut() else { continue };
+                match k {
+                    "server" => a.server = v,
+                    "motd" => a.motd = v,
+                    "accounts" => a.accounts = v,
+                    "welcome" => a.welcome = v == "1",
+                    "signed_in" => a.signed_in = v,
+                    "account_role" => a.role = v,
+                    "money" => a.money = number(&v),
+                    "mur_tokens" => a.mur_tokens = number(&v),
+                    "need_login" => a.need_login = v == "1",
+                    "auth_error" => a.auth_error = v,
+                    "auth_message" => a.auth_message = v,
+                    "character" => a.character = v == "1",
+                    "edit" => a.edit = v,
+                    "edit_price" => a.edit_price = number(&v),
+                    "shop_answer" => a.shop_answer = v,
+                    "kicked" => a.kicked = v,
+                    _ => {}
+                }
+            }
+            ("rule", "text") => {
+                if let Some(r) = lobby.account.as_mut().and_then(|a| a.rules.last_mut()) {
+                    *r = v;
+                }
+            }
+            ("shop", _) => {
+                let Some(item) = lobby.account.as_mut().and_then(|a| a.shop.last_mut()) else { continue };
+                match k {
+                    "id" => item.id = v,
+                    "title" => item.title = v,
+                    "price" => item.price = number(&v).unwrap_or(0),
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
     lobby.members.retain(|m| !m.name.is_empty());
+    if let Some(a) = lobby.account.as_mut() {
+        a.rules.retain(|r| !r.is_empty());
+        a.shop.retain(|i| !i.id.is_empty());
+    }
     lobby
+}
+
+/// LinkoArts: the key Modmee's character editor opens on (`editor_key` in the runner's
+/// `plugins\modmee.ini`; LinkoArts Launcher sets Home while Kerosene, which online needs, is on).
+pub(in crate::settings) fn editor_key() -> String {
+    let file = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|bin| bin.join("plugins").join("modmee.ini")));
+    let text = file.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    ini_get(&text, "editor_key").filter(|k| !k.is_empty()).unwrap_or_else(|| "HOME".to_owned())
+}
+
+/// Whether Modmee's character editor is one of the mods LinkoArts Launcher switched on.
+pub(in crate::settings) fn editor_on() -> bool {
+    mods().iter().any(|m| m.id == "modmee")
+}
+
+/// The virtual key of a key's name as Modmee's ini names it (`HOME`, `F5`, `INSERT`…).
+pub(in crate::settings) fn key_vk(name: &str) -> Option<u16> {
+    let name = name.trim().to_ascii_uppercase();
+    let named = match name.as_str() {
+        "HOME" => 0x24,
+        "END" => 0x23,
+        "INSERT" | "INS" => 0x2D,
+        "DELETE" | "DEL" => 0x2E,
+        "PAGEUP" | "PGUP" | "PRIOR" => 0x21,
+        "PAGEDOWN" | "PGDN" | "NEXT" => 0x22,
+        "PAUSE" => 0x13,
+        "SCROLL" | "SCROLLLOCK" => 0x91,
+        _ => 0,
+    };
+    if named != 0 {
+        return Some(named);
+    }
+    if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u16>().ok())
+        && (1..=24).contains(&n)
+    {
+        return Some(0x70 + n - 1);
+    }
+    if let Some(hex) = name.strip_prefix("0X") {
+        return u16::from_str_radix(hex, 16).ok().filter(|&vk| vk > 0 && vk < 0xFF);
+    }
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphanumeric() => Some(c as u16),
+        _ => None,
+    }
+}
+
+/// Opens Modmee's editor: its key pressed a moment from now, once F10 is shut (a thread of its
+/// own, so the menu's poll is not held up).
+#[cfg(windows)]
+pub(in crate::settings) fn open_editor() -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput};
+    let key = editor_key();
+    let vk = key_vk(&key).ok_or_else(|| format!("modmee.ini: editor_key = {key}"))?;
+    // The navigation keys are extended keys: without the flag Home arrives as the keypad's 7.
+    let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let input = |up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: (if up { KEYEVENTF_KEYUP } else { 0 }) | (if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let size = std::mem::size_of::<INPUT>() as i32;
+        // SAFETY: one input, of its own size.
+        unsafe { SendInput(1, &input(false), size) };
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        // SAFETY: as above.
+        unsafe { SendInput(1, &input(true), size) };
+    });
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(in crate::settings) fn open_editor() -> Result<(), String> {
+    Err("Windows only".into())
+}
+
+/// The welcome page is to open by itself: a LinkoArts server greeted, its greeting not answered
+/// yet, and the page not opened for this server in this game already (`opened`, the server it
+/// was opened for).
+pub(in crate::settings) fn welcome_due(lobby: Option<&Lobby>, opened: &str) -> Option<String> {
+    let a = lobby?.account.as_ref()?;
+    (a.welcome && !a.server.is_empty() && a.server != opened).then(|| a.server.clone())
 }
 
 /// A lobby player's state in the menu's words.
@@ -963,6 +1186,46 @@ mod tests {
         assert_eq!(lobby.me, "Linko");
         assert_eq!(lobby.members.len(), 2);
         assert_eq!(lobby.members[1].state, "lost");
+    }
+
+    #[test]
+    fn a_linkoarts_servers_account_is_read_after_the_players() {
+        let text = "state=connected\nrole=client\ncode=ONLINE\nplayers=2\nme=Linko\n[player]\nname=Ann\nstate=playing\n\
+            [account]\nserver=LinkoArts\nmotd=Привет\naccounts=required\nwelcome=1\nsigned_in=Linko\naccount_role=player\n\
+            money=300\nmur_tokens=120\nneed_login=0\nauth_error=\nauth_message=\ncharacter=1\nedit=paid\nedit_price=50\n\
+            shop_answer=7:buy:ok\nkicked=\n[rule]\ntext=Без читов\n[rule]\ntext=\n[shop]\nid=character_edit\ntitle=Смена внешности\nprice=50\n";
+        let lobby = parse_lobby(text);
+        assert_eq!(lobby.members.len(), 1, "the account's keys are not a player's");
+        assert_eq!(lobby.members[0].state, "playing");
+        let a = lobby.account.clone().expect("an account");
+        assert_eq!((a.server.as_str(), a.welcome, a.signed_in.as_str()), ("LinkoArts", true, "Linko"));
+        assert_eq!((a.money, a.mur_tokens, a.edit_price), (Some(300), Some(120), Some(50)));
+        assert_eq!(a.edit, "paid");
+        assert!(a.character);
+        assert_eq!(a.rules, vec!["Без читов".to_owned()]);
+        assert_eq!(a.shop, vec![ShopItem { id: "character_edit".into(), title: "Смена внешности".into(), price: 50 }]);
+        assert_eq!(a.shop_answer, "7:buy:ok");
+        // Opened once per server: not again after the player shut it.
+        assert_eq!(welcome_due(Some(&lobby), "").as_deref(), Some("LinkoArts"));
+        assert_eq!(welcome_due(Some(&lobby), "LinkoArts"), None);
+        // An old multiplayer, or a server that greets nobody: no account, nothing opens.
+        let old = parse_lobby("state=connected\ncode=ABC123\n");
+        assert_eq!(old.account, None);
+        assert_eq!(welcome_due(Some(&old), ""), None);
+        // No MurCHAT: no balance.
+        let none = parse_lobby("[account]\nserver=Home\nmur_tokens=\nwelcome=0\n");
+        assert_eq!(none.account.unwrap().mur_tokens, None);
+    }
+
+    #[test]
+    fn modmees_key_names_become_virtual_keys() {
+        assert_eq!(key_vk("HOME"), Some(0x24));
+        assert_eq!(key_vk("home"), Some(0x24));
+        assert_eq!(key_vk("F5"), Some(0x74));
+        assert_eq!(key_vk("Insert"), Some(0x2D));
+        assert_eq!(key_vk("0x24"), Some(0x24));
+        assert_eq!(key_vk("K"), Some(0x4B));
+        assert_eq!(key_vk("nonsense"), None);
     }
 
     #[test]

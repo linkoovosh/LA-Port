@@ -25,6 +25,7 @@ mod menu;
 pub mod pause;
 pub mod recommend;
 mod share;
+mod welcome;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
