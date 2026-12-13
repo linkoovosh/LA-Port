@@ -1277,6 +1277,48 @@ pub(crate) fn play_args(game_dir: &Path) -> Result<Vec<std::ffi::OsString>, Stri
         .collect())
 }
 
+/// Before a start: the table's console (`--console series-s`) becomes the F10 menu's choice
+/// when the player has made none, so the start can leave the console to the menu
+/// (`with_console`) and the menu's Console row stays one the player can change. Says what it
+/// did; nothing when the menu already has a choice or the table names no console.
+pub(crate) fn keep_console_choice() -> Option<String> {
+    let file = larp_menu_style_file();
+    // An unreadable file is left alone: writing it would lose the player's other choices.
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    if menu_console(&text).is_some() {
+        return None;
+    }
+    let console = table_console(&manifest().ok()?.args)?;
+    let mut new = text.trim_start_matches('\u{feff}').to_owned();
+    if !new.is_empty() && !new.ends_with('\n') {
+        new.push('\n');
+    }
+    new.push_str(&format!("console = {console}\n"));
+    let written = file
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&file, new));
+    Some(match written {
+        Ok(()) => format!("The F10 menu's console is the build's default ({console}): it can be changed in F10 now."),
+        Err(e) => format!("The F10 menu's console was not written ({e}): the build's --console {console} stays."),
+    })
+}
+
+/// The console the table's arguments name (`--console series-s` or `--console=series-s`).
+fn table_console(args: &[String]) -> Option<String> {
+    args.iter().enumerate().find_map(|(i, arg)| {
+        if arg == "--console" {
+            args.get(i + 1).cloned()
+        } else {
+            arg.strip_prefix("--console=").map(str::to_owned)
+        }
+    })
+}
+
 /// The console the player chose in the F10 menu (`console = series-x` in `menu_style.ini`).
 fn menu_console(text: &str) -> Option<&'static str> {
     text.trim_start_matches('\u{feff}')
@@ -1294,24 +1336,24 @@ fn menu_console(text: &str) -> Option<&'static str> {
         })
 }
 
-/// The build's arguments with the player's console in place of the table's: the table says
-/// `--console series-s`, and a console on the command line wins over the F10 menu's, so a player
-/// who chose Series X there still got Series S (a player's question of 12 Dec 2026).
-fn with_console(mut args: Vec<String>, chosen: Option<&str>) -> Vec<String> {
-    let Some(chosen) = chosen else {
+/// The build's arguments with the console left to the F10 menu once the player has one there:
+/// a console on the command line wins over the menu's and greys its Console row out, so a
+/// player could neither start Series X (a player's question of 12 Dec 2026) nor choose it in
+/// F10 (13 Dec 2026). Without a choice in the menu the table's console stays.
+fn with_console(args: Vec<String>, chosen: Option<&str>) -> Vec<String> {
+    if chosen.is_none() {
         return args;
-    };
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == "--console" && i + 1 < args.len() {
-            args[i + 1] = chosen.to_owned();
-            i += 1;
-        } else if args[i].starts_with("--console=") {
-            args[i] = format!("--console={chosen}");
-        }
-        i += 1;
     }
-    args
+    let mut out = Vec::with_capacity(args.len());
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
+        if arg == "--console" {
+            it.next();
+        } else if !arg.starts_with("--console=") {
+            out.push(arg);
+        }
+    }
+    out
 }
 
 /// What a start would be, without starting anything: the runner, its arguments, its folder and
@@ -1927,13 +1969,14 @@ mod tests {
     fn the_f10_menus_console_takes_the_tables_place() {
         let table = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         let args = table(&["run", "{game}", "--console", "series-s", "--execute"]);
-        assert_eq!(
-            super::with_console(
-                args.clone(),
-                super::menu_console("prompts = live\nconsole = series-x\n")
-            ),
-            table(&["run", "{game}", "--console", "series-x", "--execute"])
-        );
+        // A choice in the menu: no console on the command line, so the build takes the menu's
+        // and its row stays changeable.
+        for menu in ["prompts = live\nconsole = series-x\n", "console = series-s"] {
+            assert_eq!(
+                super::with_console(args.clone(), super::menu_console(menu)),
+                table(&["run", "{game}", "--execute"])
+            );
+        }
         // No choice, or one the build does not know: the table's.
         assert_eq!(
             super::with_console(args.clone(), super::menu_console("prompts = live\n")),
@@ -1944,9 +1987,18 @@ mod tests {
             args
         );
         assert_eq!(
-            super::with_console(table(&["run", "--console=series-x"]), Some("series-s")),
-            table(&["run", "--console=series-s"])
+            super::with_console(
+                table(&["run", "--console=series-x", "--execute"]),
+                Some("series-s")
+            ),
+            table(&["run", "--execute"])
         );
+        assert_eq!(super::table_console(&args).as_deref(), Some("series-s"));
+        assert_eq!(
+            super::table_console(&table(&["run", "--console=series-x"])).as_deref(),
+            Some("series-x")
+        );
+        assert_eq!(super::table_console(&table(&["run", "--execute"])), None);
     }
 
     #[test]

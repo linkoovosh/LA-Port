@@ -4966,6 +4966,9 @@ fn play(
         // turned off come out.
         let notes = mods::deploy();
         job.lock().unwrap().log.extend(notes);
+        if let Some(note) = linko::keep_console_choice() {
+            job.lock().unwrap().log.push(note);
+        }
         let mut command = Command::new(&exe);
         command.args(linko::play_args(&l.game_dir)?);
         // The player's own: more `run` flags, and after `--` the game's.
