@@ -287,6 +287,7 @@ pub(in crate::settings) struct Lobby {
 /// character = 1                ; 1: a character is saved on the server
 /// edit = paid                  ; local, free, paid, bought
 /// edit_price = 50
+/// preview = 0                  ; 1: a new look is being seen before it is kept
 /// shop_answer = 1733850000123:buy:ok
 /// kicked =
 /// [rule]
@@ -314,6 +315,8 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) edit_price: Option<i64>,
     pub(in crate::settings) shop_answer: String,
     pub(in crate::settings) kicked: String,
+    /// A new look is being seen before it is kept (`preview = 1`).
+    pub(in crate::settings) preview: bool,
     pub(in crate::settings) rules: Vec<String>,
     pub(in crate::settings) shop: Vec<ShopItem>,
 }
@@ -410,6 +413,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "edit_price" => a.edit_price = number(&v),
                     "shop_answer" => a.shop_answer = v,
                     "kicked" => a.kicked = v,
+                    "preview" => a.preview = v == "1",
                     _ => {}
                 }
             }

@@ -115,6 +115,9 @@ pub(super) enum Item {
     Tokens,
     Editor,
     SaveCharacter,
+    /// While a new look is previewed: keep it (buy and save, save, or done) and «Отмена».
+    Keep,
+    Cancel,
     Play,
     ServerPage,
 }
@@ -520,6 +523,8 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         | Item::Tokens
         | Item::Editor
         | Item::SaveCharacter
+        | Item::Keep
+        | Item::Cancel
         | Item::Play
         | Item::ServerPage => {}
     }
@@ -873,7 +878,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     });
                 }
             }
-            Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage)) => {
+            Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage)) => {
                 if act & (CONFIRM | RIGHT) != 0 {
                     super::welcome::act(s, item);
                 }
@@ -1398,7 +1403,7 @@ fn view(s: &mut State) -> View {
                         }
                     }
                 },
-                item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage) => {
+                item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage) => {
                     let (label, value, dim, pending) = super::welcome::row(item, &account, &s.menu.look.welcome).unwrap_or_default();
                     Line::Row { label, value: value.clone(), values: vec![value], control: Control::Choice, dim, pending }
                 }
@@ -1494,7 +1499,7 @@ fn view(s: &mut State) -> View {
         }
     }
     let (help_title, help_text, options, mut notes) = match list.get(at) {
-        Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage)) => {
+        Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage)) => {
             let (title, text, notes) = super::welcome::help(item, &account).unwrap_or_default();
             (title, text, Vec::new(), notes)
         }
@@ -3683,8 +3688,13 @@ pub(super) mod tests {
             yes: String::new(),
             no: String::new(),
         };
-        for (name, edit, picked_item) in [("f10-server-novyi", "free", Item::Editor), ("f10-server-smena", "paid", Item::Editor), ("f10-server-pravila", "free", Item::Motd)] {
-            let a = account(edit);
+        for (name, edit, picked_item, preview) in [
+            ("f10-server-novyi", "free", Item::Editor, false),
+            ("f10-server-smena", "paid", Item::Editor, false),
+            ("f10-server-pravila", "free", Item::Motd, false),
+            ("f10-server-prosmotr", "paid", Item::Keep, true),
+        ] {
+            let a = menu::linkomods::Account { preview, ..account(edit) };
             let mut lines = Vec::new();
             let mut picked = 0;
             for (title, items) in super::super::welcome::sections(&a) {

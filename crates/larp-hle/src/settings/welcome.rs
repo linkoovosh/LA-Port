@@ -8,14 +8,19 @@
 //!
 //! * the greeting and the rules;
 //! * the sign-in and the Mur-token balance;
-//! * «Редактор персонажа»: opens Modmee's editor (its key pressed for the player); the first
-//!   look is free, a change after it is bought first: «Купить смену внешности — N токенов»;
-//! * «Сохранить персонажа»: the look the mod sends to the lobby, kept on the server;
+//! * «Редактор персонажа»: a preview of the new look starts (`editor_open`) and Modmee's editor
+//!   opens (its key pressed for the player). While the preview lasts the player stands still and
+//!   the others keep seeing the saved look; the section offers, once the player is back here:
+//!   - «Сохранить персонажа» (the first look, or one already paid for: free), or «Купить смену
+//!     внешности — N токенов» (`buy` with `save=1`: bought, then saved; nothing is taken before);
+//!   - «Готово» when nothing can be saved (not signed in): the look stays in this game;
+//!   - «Отмена» (`editor_cancel`): the saved look goes back on;
 //! * «Играть»: the greeting answered, the page shut.
 //!
 //! Every button is an order for the mod in `mods\Multi\command.ini` (`menu::linkomods::multi_command`):
-//! `login`, `buy` with `item`, `character_save`, `welcome_done`. What the server answered comes
-//! back in the status file (`shop_answer`, `command`) and is shown at the foot.
+//! `login`, `editor_open`, `editor_cancel`, `editor_close`, `buy` with `item` and `save`,
+//! `character_save`, `welcome_done`. What the server answered comes back in the status file
+//! (`shop_answer`, `command`) and is shown at the foot.
 
 use std::time::{Duration, Instant};
 
@@ -47,7 +52,8 @@ pub(super) struct Page {
     opened: String,
     /// The account as last seen, to repaint when it changes.
     seen: Option<Account>,
-    /// An order waiting for the server's answer: its id and what it was (`buy`, `character_save`).
+    /// An order waiting for the server's answer: its id and what it was (`buy_save`: bought, then
+    /// saved; `character_save`).
     asked: Option<(u64, &'static str)>,
 }
 
@@ -97,29 +103,42 @@ fn poll_with(s: &mut State, lobby: Option<&Lobby>, open: bool) -> Poll {
 /// What the server answered to the order waiting, in the player's words; the order is then
 /// no longer waiting.
 fn answer(lobby: Option<&Lobby>, asked: &mut Option<(u64, &'static str)>) -> Option<String> {
-    let (id, _) = (*asked)?;
+    let (id, what) = (*asked)?;
     let lobby = lobby?;
     let prefix = format!("{id}:");
+    let a = lobby.account.as_ref();
     // Refused by the mod at once (`command=<id>:error:<why>`).
     if let Some(why) = lobby.command.strip_prefix(&prefix).and_then(|r| r.strip_prefix("error:")) {
         *asked = None;
-        return Some(refusal(why));
+        return Some(refusal(why, a));
     }
-    let a = lobby.account.as_ref()?;
-    let rest = a.shop_answer.strip_prefix(&prefix)?;
-    *asked = None;
+    let rest = a?.shop_answer.strip_prefix(&prefix)?;
     let (op, outcome) = rest.split_once(':').unwrap_or((rest, ""));
+    // Bought to be saved: the save comes next, under the same id.
+    if (what, op, outcome) == ("buy_save", "buy", "ok") {
+        *asked = Some((id, "character_save"));
+        return Some(t("welcome.answer.bought").to_owned());
+    }
+    if op == "buy" && what == "character_save" {
+        return None; // the purchase's answer, seen already
+    }
+    *asked = None;
     Some(match (op, outcome) {
         ("buy", "ok") => t("welcome.answer.bought").to_owned(),
         ("character_save", "ok") => t("welcome.answer.saved").to_owned(),
-        (_, outcome) => refusal(outcome.strip_prefix("error:").unwrap_or(outcome)),
+        (_, outcome) => refusal(outcome.strip_prefix("error:").unwrap_or(outcome), a),
     })
 }
 
-/// Why an order was refused, in the player's words.
-fn refusal(why: &str) -> String {
+/// Why an order was refused, in the player's words (with the price and the balance when tokens
+/// were short).
+fn refusal(why: &str, a: Option<&Account>) -> String {
     match why {
-        "insufficient_tokens" => t("welcome.refused.insufficient_tokens").to_owned(),
+        "insufficient_tokens" => match a.and_then(|a| a.mur_tokens.map(|have| (price(a), have))) {
+            Some((cost, have)) if cost > 0 => tf("welcome.refused.short", &[&cost, &have]),
+            _ => t("welcome.refused.insufficient_tokens").to_owned(),
+        },
+        "limit" => t("welcome.refused.limit").to_owned(),
         "murchat_unavailable" => t("welcome.refused.murchat_unavailable").to_owned(),
         "not_connected" => t("welcome.refused.not_connected").to_owned(),
         "not_signed_in" => t("welcome.refused.not_signed_in").to_owned(),
@@ -143,7 +162,11 @@ pub(super) fn sections(a: &Account) -> Vec<(String, Vec<Item>)> {
         account.push(Item::Tokens);
     }
     out.push((t("welcome.section.account").to_owned(), account));
-    out.push((t("welcome.section.character").to_owned(), vec![Item::Editor, Item::SaveCharacter]));
+    if a.preview {
+        out.push((t("welcome.section.preview").to_owned(), vec![Item::Editor, Item::Keep, Item::Cancel]));
+    } else {
+        out.push((t("welcome.section.character").to_owned(), vec![Item::Editor, Item::SaveCharacter]));
+    }
     out.push((t("welcome.section.play").to_owned(), vec![Item::Play]));
     out
 }
@@ -189,8 +212,9 @@ pub(super) fn row(item: Item, a: &Account, page: &Page) -> Option<(String, Strin
         Item::Rule(i) => (format!("{}. {}", i + 1, a.rules.get(i)?), String::new(), false, false),
         Item::SignIn => (t("welcome.signin.label").to_owned(), signed_text(a), a.signed_in.is_empty(), false),
         Item::Tokens => (t("welcome.tokens.label").to_owned(), balance(a), a.mur_tokens.is_none(), false),
+        Item::Editor if a.preview => (t("welcome.editor.label").to_owned(), t("welcome.editor.again").to_owned(), false, false),
         Item::Editor => match a.edit.as_str() {
-            "paid" => (tf("welcome.editor.buy", &[&price(a)]), balance(a), false, waiting("buy")),
+            "paid" => (t("welcome.editor.change").to_owned(), tf("welcome.editor.change_value", &[&price(a)]), false, false),
             "bought" => (t("welcome.editor.label").to_owned(), t("welcome.editor.bought").to_owned(), false, false),
             "free" => (t("welcome.editor.label").to_owned(), t("welcome.editor.free").to_owned(), false, false),
             _ => (t("welcome.editor.label").to_owned(), t("welcome.editor.local").to_owned(), false, false),
@@ -204,6 +228,12 @@ pub(super) fn row(item: Item, a: &Account, page: &Page) -> Option<(String, Strin
             };
             (t("welcome.save.label").to_owned(), value.to_owned(), matches!(a.edit.as_str(), "paid" | "local" | ""), waiting("character_save"))
         }
+        Item::Keep => match a.edit.as_str() {
+            "paid" => (tf("welcome.editor.buy", &[&price(a)]), balance(a), false, waiting("buy_save") || waiting("character_save")),
+            "free" | "bought" => (t("welcome.save.label").to_owned(), t("welcome.save.ready").to_owned(), false, waiting("character_save")),
+            _ => (t("welcome.keep.done").to_owned(), t("welcome.keep.done_value").to_owned(), false, false),
+        },
+        Item::Cancel => (t("welcome.cancel.label").to_owned(), t("welcome.cancel.value").to_owned(), false, false),
         Item::Play => (t("welcome.play.label").to_owned(), t("welcome.play.value").to_owned(), false, false),
         Item::ServerPage => (
             t("welcome.page.label").to_owned(),
@@ -232,11 +262,20 @@ pub(super) fn help(item: Item, a: &Account) -> Option<(String, String, Vec<Strin
             if !linkomods::editor_on() {
                 notes.push(format!("\t{}", t("welcome.editor.no_modmee")));
             }
+            if a.preview {
+                return Some((t("welcome.section.preview").to_owned(), tf("welcome.preview.about", &[&key]), notes));
+            }
             if a.edit == "paid" {
-                return Some((tf("welcome.editor.buy", &[&price(a)]), tf("welcome.editor.buy_about", &[&price(a), &balance(a)]), notes));
+                return Some((t("welcome.editor.change").to_owned(), tf("welcome.editor.change_about", &[&price(a), &key]), notes));
             }
             (t("welcome.editor.label").to_owned(), tf("welcome.editor.about", &[&key]), notes)
         }
+        Item::Keep => match a.edit.as_str() {
+            "paid" => (tf("welcome.editor.buy", &[&price(a)]), tf("welcome.editor.buy_about", &[&price(a), &balance(a)]), Vec::new()),
+            "free" | "bought" => (t("welcome.save.label").to_owned(), t("welcome.save.about").to_owned(), Vec::new()),
+            _ => (t("welcome.keep.done").to_owned(), t("welcome.keep.done_about").to_owned(), Vec::new()),
+        },
+        Item::Cancel => (t("welcome.cancel.label").to_owned(), t("welcome.cancel.about").to_owned(), Vec::new()),
         Item::SaveCharacter => (t("welcome.save.label").to_owned(), t("welcome.save.about").to_owned(), Vec::new()),
         Item::Play => (t("welcome.play.label").to_owned(), t("welcome.play.about").to_owned(), Vec::new()),
         Item::ServerPage => (t("welcome.page.label").to_owned(), t("welcome.page.about").to_owned(), Vec::new()),
@@ -247,7 +286,10 @@ pub(super) fn help(item: Item, a: &Account) -> Option<(String, String, Vec<Strin
 /// Enter (or a click, or Right) on a row of the page. `true` when the row is one of the page's.
 pub(super) fn act(s: &mut State, item: Item) -> bool {
     let Some(a) = account() else {
-        return matches!(item, Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Play | Item::ServerPage);
+        return matches!(
+            item,
+            Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage
+        );
     };
     match item {
         Item::Motd | Item::Rule(_) | Item::Tokens => {}
@@ -259,27 +301,41 @@ pub(super) fn act(s: &mut State, item: Item) -> bool {
                 });
             }
         }
+        // The editor, free to open whatever the look costs: nothing is paid before it is seen.
         Item::Editor => {
-            if a.edit == "paid" {
-                if s.menu.look.welcome.asked.is_some() {
-                    s.menu.note = Some(t("welcome.refused.busy").to_owned());
-                    return true;
-                }
-                s.menu.note = Some(match linkomods::multi_command("buy", &[("item", CHARACTER_EDIT)]) {
-                    Ok(id) => {
-                        s.menu.look.welcome.asked = Some((id, "buy"));
-                        t("welcome.editor.buying").to_owned()
-                    }
-                    Err(e) => e,
-                });
-            } else if !linkomods::editor_on() {
+            if !linkomods::editor_on() {
                 s.menu.note = Some(t("welcome.editor.no_modmee").to_owned());
+            } else if let Err(e) = linkomods::multi_command("editor_open", &[]).and_then(|_| linkomods::open_editor()) {
+                s.menu.note = Some(e);
             } else {
-                match linkomods::open_editor() {
-                    Ok(()) => super::menu::close(s),
-                    Err(e) => s.menu.note = Some(e),
-                }
+                super::menu::close(s);
             }
+        }
+        Item::Keep => {
+            if s.menu.look.welcome.asked.is_some() {
+                s.menu.note = Some(t("welcome.refused.busy").to_owned());
+                return true;
+            }
+            let (command, keys, what, note): (&str, &[(&str, &str)], &'static str, &str) = match a.edit.as_str() {
+                "paid" => ("buy", &[("item", CHARACTER_EDIT), ("save", "1")], "buy_save", "welcome.editor.buying"),
+                "free" | "bought" => ("character_save", &[], "character_save", "welcome.save.saving"),
+                _ => ("editor_close", &[], "", "welcome.keep.closed"),
+            };
+            s.menu.note = Some(match linkomods::multi_command(command, keys) {
+                Ok(id) => {
+                    if !what.is_empty() {
+                        s.menu.look.welcome.asked = Some((id, what));
+                    }
+                    t(note).to_owned()
+                }
+                Err(e) => e,
+            });
+        }
+        Item::Cancel => {
+            s.menu.note = Some(match linkomods::multi_command("editor_cancel", &[]) {
+                Ok(_) => t("welcome.cancel.done").to_owned(),
+                Err(e) => e,
+            });
         }
         Item::SaveCharacter => {
             s.menu.note = Some(match a.edit.as_str() {
@@ -353,13 +409,26 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_look_is_bought_and_its_price_is_on_the_button() {
+    fn a_change_of_look_is_seen_first_then_bought_with_its_price_on_the_button() {
         let _g = crate::settings::test_globals();
         let free = row(Item::Editor, &account("free"), &Page::default()).unwrap();
         let paid = row(Item::Editor, &account("paid"), &Page::default()).unwrap();
         assert_ne!(free.0, paid.0);
-        assert!(paid.0.contains("50"), "{}", paid.0);
-        assert!(paid.1.contains("120"), "the balance beside it: {}", paid.1);
+        assert!(paid.1.contains("50"), "the price, paid after the preview: {}", paid.1);
+        // In the preview: keep it (buy, with the price and the balance beside it) or cancel.
+        let seeing = |edit: &str| Account { preview: true, ..account(edit) };
+        assert_eq!(
+            sections_items(&seeing("paid")),
+            [Item::Motd, Item::Rule(0), Item::Rule(1), Item::SignIn, Item::Tokens, Item::Editor, Item::Keep, Item::Cancel, Item::Play]
+        );
+        let buy = row(Item::Keep, &seeing("paid"), &Page::default()).unwrap();
+        assert!(buy.0.contains("50"), "{}", buy.0);
+        assert!(buy.1.contains("120"), "the balance beside it: {}", buy.1);
+        assert_eq!(row(Item::Keep, &seeing("free"), &Page::default()).unwrap().0, t("welcome.save.label"));
+        assert_eq!(row(Item::Keep, &seeing("local"), &Page::default()).unwrap().0, t("welcome.keep.done"));
+        for item in [Item::Editor, Item::Keep, Item::Cancel] {
+            assert!(help(item, &seeing("paid")).is_some(), "{item:?}");
+        }
         // Saving: open while free or bought, shut while a change is to be paid for.
         assert!(!row(Item::SaveCharacter, &account("free"), &Page::default()).unwrap().2);
         assert!(row(Item::SaveCharacter, &account("paid"), &Page::default()).unwrap().2);
@@ -373,11 +442,25 @@ mod tests {
             account: Some(Account { shop_answer: answer.into(), ..account("paid") }),
             ..Lobby::default()
         };
-        let mut asked = Some((7, "buy"));
+        let mut asked = Some((7, "buy_save"));
         assert_eq!(answer(Some(&lobby("7:ok", "6:buy:ok")), &mut asked), None, "an older answer");
         assert!(asked.is_some());
-        let got = answer(Some(&lobby("7:ok", "7:buy:error:insufficient_tokens")), &mut asked);
-        assert_eq!(got.as_deref(), Some(t("welcome.refused.insufficient_tokens")));
+        // Not enough tokens: the price and the balance are said.
+        let short = Lobby {
+            command: "7:ok".into(),
+            account: Some(Account { shop_answer: "7:buy:error:insufficient_tokens".into(), mur_tokens: Some(20), ..account("paid") }),
+            ..Lobby::default()
+        };
+        assert_eq!(answer(Some(&short), &mut asked), Some(tf("welcome.refused.short", &[&50, &20])));
+        assert!(asked.is_none());
+        let mut asked = Some((5, "buy_save"));
+        assert_eq!(answer(Some(&lobby("5:ok", "5:buy:error:limit")), &mut asked).as_deref(), Some(t("welcome.refused.limit")));
+        // Bought, then saved under the same id: both are said, once each.
+        let mut asked = Some((6, "buy_save"));
+        assert_eq!(answer(Some(&lobby("6:ok", "6:buy:ok")), &mut asked).as_deref(), Some(t("welcome.answer.bought")));
+        assert_eq!(asked, Some((6, "character_save")));
+        assert_eq!(answer(Some(&lobby("6:ok", "6:buy:ok")), &mut asked), None);
+        assert_eq!(answer(Some(&lobby("6:ok", "6:character_save:ok")), &mut asked).as_deref(), Some(t("welcome.answer.saved")));
         assert!(asked.is_none());
         let mut asked = Some((8, "character_save"));
         assert_eq!(answer(Some(&lobby("8:error:pay_first", "")), &mut asked).as_deref(), Some(t("welcome.refused.pay_first")));
