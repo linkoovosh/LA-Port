@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { useT } from "@/i18n"
 import { run } from "@/lib/store"
 import type { HostView, ModsView } from "@/lib/types"
+import { AccountPanel } from "./account-panel"
 
 /** A lobby code: 6 letters and digits. */
 const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6)
@@ -69,6 +70,14 @@ export function ServerPanel({ mods, onChange }: { mods: ModsView; onChange: (vie
           )}
         </Row>
       </Group>
+
+      {mods.multi.account_server && (
+        <Group title={t("mods.account.title")} description={t("mods.account.description")}>
+          <div className="px-4 py-3">
+            <AccountPanel address={mods.multi.account_server} />
+          </div>
+        </Group>
+      )}
 
       <Group title={t("mods.server.hostTitle")} description={t("mods.server.hostDescription")}>
         <Row label={t("mods.server.run")} hint={host?.running ? t("mods.server.running", { players: host.players, max: host.max, port: String(host.port) }) : t("mods.server.runHint")}>

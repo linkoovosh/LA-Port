@@ -515,6 +515,33 @@ export interface OnlineServer {
   online: boolean
   players: number | null
   max: number | null
+  /** Who the player is signed in as there, and the Mur-token balance (`null`: not signed in). */
+  account?: { name: string; mur_tokens: number | null } | null
+}
+
+/** A LinkoArts server's account panel (src-tauri/src/launcher/accounts.rs `view`). */
+export interface OnlineAccountView {
+  address: string
+  official: boolean
+  own: boolean
+  /** The server is being asked (a sign-in or a refresh): ask again shortly. */
+  busy: boolean
+  /** Why the last sign-in or refresh failed, for the player. */
+  error: string | null
+  reachable: boolean | null
+  /** The server's `welcome`, as last seen (`null`: not seen yet). */
+  server: { name: string; motd: string; rules: string[]; accounts: "off" | "optional" | "required" } | null
+  account: {
+    name: string
+    role: "player" | "admin"
+    /** `password`: this launcher's form; `game`: the mod signed in (MurCHAT's token or its own). */
+    via: "password" | "game" | ""
+    /** A 30-day token is kept for it. */
+    token: boolean
+    mur_tokens: number | null
+    money: number | null
+  } | null
+  murchat: { used: boolean; connected: boolean; problem: string | null }
 }
 
 /** LinkoArts Online's own server on this PC (src-tauri/src/launcher/host.rs). */
@@ -532,7 +559,7 @@ export interface HostView {
 export interface ModsView {
   mods: ModView[]
   build_installed: boolean
-  multi: { enabled: boolean; lobby_code: string; name: string; public_lobby?: boolean; server?: string; status: MultiStatus | null }
+  multi: { enabled: boolean; lobby_code: string; name: string; public_lobby?: boolean; server?: string; account_server?: string | null; status: MultiStatus | null }
   murchat: MurchatView
 }
 
@@ -682,6 +709,9 @@ export type Action =
   | { type: "online_servers" }
   | { type: "add_online_server"; name: string; address: string; code: string }
   | { type: "remove_online_server"; address: string }
+  | { type: "online_account"; address: string; refresh?: boolean }
+  | { type: "online_sign_in"; address: string; name: string; password: string; register: boolean }
+  | { type: "online_sign_out"; address: string }
   | {
       type: "murchat"
       what: "connect" | "disconnect" | "nick" | "invite" | "clear_party" | "report_send" | "report_drop" | "reports_ask" | "reports_always" | "reports_never" | "session_send" | "session_drop" | "sessions_ask" | "sessions_always" | "sessions_never" | "reports_delete" | "simulate_crash" | "join_yes" | "join_no" | "online" | "online_prepare" | "join_friend"

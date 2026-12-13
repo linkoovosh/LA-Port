@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+pub(crate) mod accounts;
 mod actions;
 pub(crate) mod cleanup;
 pub(crate) mod crash;
@@ -4974,6 +4975,10 @@ fn play(
         job.lock().unwrap().log.extend(notes);
         let notes = mods::deploy();
         job.lock().unwrap().log.extend(notes);
+        // The sign-in for the online server the mod joins (MurCHAT's one-time token for the
+        // official server, the kept token of a password account); nothing for any other.
+        let notes = accounts::before_play();
+        job.lock().unwrap().log.extend(notes);
         if let Some(note) = linko::keep_console_choice() {
             job.lock().unwrap().log.push(note);
         }
@@ -5065,6 +5070,8 @@ fn play(
     if ours {
         // The player's changes to the mods' settings files, kept for the next update.
         mods::harvest();
+        // MurCHAT's one-time token goes out of the mod's settings.
+        accounts::after_play();
     }
     // The player's Stop is not a crash: nothing is reported for it.
     let stopped = {

@@ -236,6 +236,8 @@ pub(crate) fn servers() -> Value {
                 "online": status.is_some(),
                 "players": status.map(|s| s.0),
                 "max": status.map(|s| s.1),
+                // Who the player is signed in as there, and the Mur-token balance.
+                "account": if own { Value::Null } else { super::accounts::summary(&s.address) },
             })
         })
         .collect();

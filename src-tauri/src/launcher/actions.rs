@@ -216,6 +216,26 @@ pub(crate) enum Action {
     RemoveOnlineServer {
         address: String,
     },
+    /// A server's account panel: who the player is there, the balance, the server's greeting
+    /// (`refresh`: asked again of the server, in the background).
+    OnlineAccount {
+        address: String,
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// Signs in to a server with a name and a password (`register`: a new account). The
+    /// password goes only to that server; it is never kept or logged.
+    OnlineSignIn {
+        address: String,
+        name: String,
+        password: String,
+        #[serde(default)]
+        register: bool,
+    },
+    /// Forgets the token kept for a server.
+    OnlineSignOut {
+        address: String,
+    },
     InstallTools,
     SetGameDir {
         path: String,
@@ -926,6 +946,16 @@ impl App {
                 super::host::remove(&address)?;
                 super::host::servers()
             }
+            Action::OnlineAccount { address, refresh } => {
+                super::accounts::account(&address, refresh)?
+            }
+            Action::OnlineSignIn {
+                address,
+                name,
+                password,
+                register,
+            } => super::accounts::sign_in(&address, &name, &password, register)?,
+            Action::OnlineSignOut { address } => super::accounts::sign_out(&address)?,
             Action::Murchat { what, on, ids } => {
                 super::murchat::act(&what, on, &ids)?;
                 super::mods::view()

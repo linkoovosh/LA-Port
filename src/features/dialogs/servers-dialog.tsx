@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Globe, Plus, RefreshCw, Server, Trash2, User, Users } from "lucide-react"
+import { Globe, Plus, RefreshCw, Server, Trash2, User, UserRound, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -8,6 +8,7 @@ import { useT } from "@/i18n"
 import { run } from "@/lib/store"
 import type { ModsView, OnlineServer } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { AccountPanel } from "@/features/mods/account-panel"
 
 /**
  * At Play with online on: where to play. The LinkoArts servers (this PC's own while it runs, then
@@ -21,6 +22,13 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState({ name: "", address: "", code: "" })
   const [busy, setBusy] = useState(false)
+  // The server whose account panel is open.
+  const [open, setOpen] = useState<string | null>(null)
+  // The list again without the spinner (a sign-in or out changed a row's account).
+  const reload = useCallback(async () => {
+    const servers = await run<{ servers: OnlineServer[] }>({ type: "online_servers" })
+    if (servers) setList(servers.servers)
+  }, [])
   const load = useCallback(async () => {
     setList(null)
     const [servers, view] = await Promise.all([run<{ servers: OnlineServer[] }>({ type: "online_servers" }), run<ModsView>({ type: "mods" })])
@@ -84,7 +92,8 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
           </div>
         ) : (
           list.map((s) => (
-            <div key={s.address} className={cn("flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2.5", (s.own || s.official) && "border-accent/50")}>
+            <div key={s.address} className={cn("rounded-lg border border-line bg-fill-1", (s.own || s.official) && "border-accent/50")}>
+            <div className="flex items-center gap-3 px-3 py-2.5">
               <Server className={cn("size-5 shrink-0", s.online ? "text-ok" : "text-fg-4")} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium text-fg">{s.own ? t("linko.servers.own") : s.name}</p>
@@ -92,6 +101,12 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                   {s.address}
                   {s.code ? ` · ${s.code}` : ""}
                 </p>
+                {s.account && (
+                  <p className="truncate text-caption text-accent">
+                    {t("mods.account.signedIn", { name: s.account.name })}
+                    {s.account.mur_tokens != null ? ` · ${t("mods.account.balance", { tokens: String(s.account.mur_tokens) })}` : ""}
+                  </p>
+                )}
               </div>
               <span className={cn("inline-flex shrink-0 items-center gap-1 text-caption", s.online ? "text-fg-2" : "text-fg-4")}>
                 <Users className="size-3.5" />
@@ -100,11 +115,22 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
               <Button size="sm" variant="primary" disabled={busy || !s.online} onClick={() => void go({ server: s.address, code: s.code, online: true })}>
                 {t("linko.servers.join")}
               </Button>
+              {!s.own && (
+                <Button size="sm" variant={open === s.address ? "secondary" : "ghost"} disabled={!s.online && open !== s.address} onClick={() => setOpen(open === s.address ? null : s.address)}>
+                  <UserRound /> {open === s.address ? t("mods.account.hide") : t("mods.account.show")}
+                </Button>
+              )}
               {!s.own && !s.official && (
                 <Button size="icon-sm" variant="ghost" className="text-fg-3 hover:text-bad" title={t("linko.servers.remove")} aria-label={t("linko.servers.remove")} onClick={() => void remove(s.address)}>
                   <Trash2 />
                 </Button>
               )}
+            </div>
+            {open === s.address && (
+              <div className="border-t border-line px-3 py-3">
+                <AccountPanel address={s.address} onChange={() => void reload()} />
+              </div>
+            )}
             </div>
           ))
         )}

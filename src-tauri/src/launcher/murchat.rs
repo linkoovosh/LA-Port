@@ -127,6 +127,11 @@ struct Link {
     joins: BTreeMap<String, String>,
     /// Who asked to join this player's lobby last, and the answer (`let in` / `no lobby`).
     asked_in: Option<(String, bool)>,
+    /// MurCHAT's answer to `linkoarts.game_token`, once it came: the token's data, or the error
+    /// (`not_signed_in`, `no_scope`, `unknown_server`, `unavailable`). Taken by [`game_token`].
+    game_token: Option<Result<Value, String>>,
+    /// Why the last game token was not given (empty when it was, or none was asked).
+    game_problem: String,
 }
 
 static LINK: Mutex<Option<Link>> = Mutex::new(None);
@@ -374,7 +379,7 @@ fn forget_key() {
 }
 
 #[cfg(windows)]
-mod dpapi {
+pub(crate) mod dpapi {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
@@ -422,22 +427,22 @@ mod dpapi {
         Some(out)
     }
 
-    pub(super) fn seal(data: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn seal(data: &[u8]) -> Option<Vec<u8>> {
         call(data, true)
     }
 
-    pub(super) fn open(data: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn open(data: &[u8]) -> Option<Vec<u8>> {
         call(data, false)
     }
 }
 
 #[cfg(not(windows))]
-mod dpapi {
+pub(crate) mod dpapi {
     // MurCHAT's channel is Windows' only: nothing is kept elsewhere.
-    pub(super) fn seal(_: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn seal(_: &[u8]) -> Option<Vec<u8>> {
         None
     }
-    pub(super) fn open(_: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn open(_: &[u8]) -> Option<Vec<u8>> {
         None
     }
 }
@@ -716,7 +721,9 @@ fn hello(link: &mut Link) {
         "app": "linkoarts",
         "name": crate::brand::NAME,
         "version": env!("CARGO_PKG_VERSION"),
-        "scopes": ["identity", "friends", "presence", "invites", "reports"],
+        // `game`: signing in to LinkoArts Online's servers with the MurCHAT account (a MurCHAT
+        // that does not know it leaves it out; one that does asks the player once).
+        "scopes": ["identity", "friends", "presence", "invites", "reports", "game"],
         "scheme": SCHEME,
     });
     match load_key() {
@@ -857,6 +864,10 @@ fn take_line(link: &mut Link, line: &str) {
         if cmd == "report.send" {
             link.report_state = format!("failed:{error}");
         }
+        if cmd == "linkoarts.game_token" {
+            link.game_problem = error.clone();
+            link.game_token = Some(Err(error.clone()));
+        }
         if let Some(id) = cmd.strip_prefix("avatar.get:") {
             link.avatar_asked.remove(id);
         }
@@ -873,6 +884,11 @@ fn take_line(link: &mut Link, line: &str) {
     }
     match cmd.as_str() {
         "report.send" => link.report_state = "sent".into(),
+        // (The token itself is never logged.)
+        "linkoarts.game_token" => {
+            link.game_problem.clear();
+            link.game_token = Some(Ok(data.clone()));
+        }
         "invite.pick" => {
             for id in data["sent"]
                 .as_array()
@@ -2191,6 +2207,71 @@ pub(crate) fn view() -> Value {
     })
 }
 
+/// A one-time token from MurCHAT for signing in to the LinkoArts Online server `server`
+/// (`official`) with the MurCHAT account, and how long it lives, in seconds.
+pub(crate) struct GameToken {
+    pub token: String,
+    pub server: String,
+    pub expires_in: u64,
+}
+
+impl std::fmt::Debug for GameToken {
+    // (Never the token itself, in a log or a test's failure.)
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GameToken({}, {} s)", self.server, self.expires_in)
+    }
+}
+
+/// The game token's answer as MurCHAT gives it (`{ token, server, expires_in }`).
+fn game_token_of(data: &Value, asked: &str) -> Result<GameToken, String> {
+    let token = data["token"].as_str().unwrap_or_default().trim();
+    if token.is_empty() || token.len() > 4096 || token.chars().any(char::is_whitespace) {
+        return Err("bad_answer".into());
+    }
+    let server = data["server"].as_str().unwrap_or(asked);
+    if server != asked {
+        return Err("unknown_server".into());
+    }
+    Ok(GameToken {
+        token: token.to_owned(),
+        server: server.to_owned(),
+        expires_in: data["expires_in"].as_u64().unwrap_or(600).clamp(1, 3600),
+    })
+}
+
+/// Asks the MurCHAT app on this PC for a game token for `server` (`linkoarts.game_token`) and
+/// waits up to `wait` for it. Errors: `not_connected` (no link to MurCHAT now), MurCHAT's own
+/// (`not_signed_in`, `no_scope`: the player has not allowed `game`, `unknown_server`,
+/// `unavailable`), `timeout`.
+pub(crate) fn game_token(server: &str, wait: Duration) -> Result<GameToken, String> {
+    let asked = with(|l| {
+        if l.state != "on" {
+            return false;
+        }
+        l.game_token = None;
+        send(l, "linkoarts.game_token", json!({ "server": server }));
+        true
+    });
+    if !asked {
+        return Err("not_connected".into());
+    }
+    let until = Instant::now() + wait;
+    while Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+        if let Some(answer) = with(|l| l.game_token.take()) {
+            return answer.and_then(|data| game_token_of(&data, server));
+        }
+    }
+    with(|l| l.game_problem = "timeout".into());
+    Err("timeout".into())
+}
+
+/// Whether the launcher is linked with MurCHAT now, and why the last game token was refused
+/// (empty when it was not).
+pub(crate) fn game_link() -> (bool, String) {
+    with(|l| (l.state == "on", l.game_problem.clone()))
+}
+
 /// The player's buttons: `connect`, `disconnect`, `nick` (on/off), `invite` (friends), and the
 /// answer to an invite (`join_yes`, `join_no`).
 pub(crate) fn act(what: &str, on: bool, ids: &[String]) -> Result<(), String> {
@@ -2427,6 +2508,53 @@ mod tests {
         assert_eq!(nick("", "Вася 🎮 Пупкин", "1"), "Vasya_Pupkin");
         assert_eq!(nick("", "Ъ", "0042"), "player0042");
         assert_eq!(nick("", "Очень длинное имя игрока", "1").len(), 20);
+    }
+
+    #[test]
+    fn a_game_token_is_asked_for_a_server_and_its_answer_or_refusal_kept() {
+        let mut l = Link {
+            state: "on",
+            ..Link::default()
+        };
+        send(
+            &mut l,
+            "linkoarts.game_token",
+            json!({ "server": "official" }),
+        );
+        assert!(l.out[0].contains(r#""cmd":"linkoarts.game_token""#));
+        assert!(l.out[0].contains(r#""server":"official""#));
+        let id = l.next_id;
+        take_line(
+            &mut l,
+            &format!(
+                r#"{{"id":{id},"ok":true,"data":{{"token":"abc.def","server":"official","expires_in":600}}}}"#
+            ),
+        );
+        let data = l.game_token.take().unwrap().unwrap();
+        let token = game_token_of(&data, "official").unwrap();
+        assert_eq!((token.token.as_str(), token.expires_in), ("abc.def", 600));
+        // Never the token in a log line.
+        assert!(!format!("{token:?}").contains("abc.def"));
+        // A token for another server is not taken; nor an empty one.
+        assert!(game_token_of(&json!({ "token": "x", "server": "other" }), "official").is_err());
+        assert!(game_token_of(&json!({ "token": "", "server": "official" }), "official").is_err());
+        // The permission not given: the window says what to do.
+        send(
+            &mut l,
+            "linkoarts.game_token",
+            json!({ "server": "official" }),
+        );
+        let id = l.next_id;
+        take_line(
+            &mut l,
+            &format!(r#"{{"id":{id},"ok":false,"error":"no_scope"}}"#),
+        );
+        assert_eq!(l.game_token.take(), Some(Err("no_scope".to_owned())));
+        assert_eq!(l.game_problem, "no_scope");
+        // The scope is asked for in hello.
+        l.out.clear();
+        hello(&mut l);
+        assert!(l.out[0].contains(r#""game""#));
     }
 
     #[test]

@@ -10,7 +10,29 @@ import { PORTWATCH_SAMPLE } from "./portwatch-sample"
 
 /** The host panel's server, in the browser preview. */
 let mockHost = { running: false, port: 7790, code: null as string | null, players: 0, max: 30, local: ["192.168.1.40"], log: [] as string[] }
-import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
+/** Accounts on LinkoArts servers, in the browser preview (`?account=1`: signed in on the official one). */
+const mockAccounts: Record<string, { name: string; via: "password" | "game"; mur_tokens: number | null }> = new URLSearchParams(location.search).has("account")
+  ? { "https://linkoarst-murchat.ru/linkoarts/online": { name: "Linko", via: "game", mur_tokens: 120 } }
+  : {}
+function mockAccount(address: string): OnlineAccountView {
+  const official = address === "https://linkoarst-murchat.ru/linkoarts/online"
+  const own = address.startsWith("127.0.0.1:")
+  const a = mockAccounts[address]
+  return {
+    address,
+    official,
+    own,
+    busy: false,
+    error: null,
+    reachable: true,
+    server: own
+      ? { name: "LinkoArts", motd: "", rules: [], accounts: "off" }
+      : { name: official ? "LinkoArts · MurCHAT" : "LinkoArts RP", motd: "Добро пожаловать на LinkoArts Online!\nСохраняйте персонажа в редакторе — он останется на сервере.", rules: ["Без читов", "Уважайте других игроков"], accounts: official ? "optional" : "required" },
+    account: a ? { name: a.name, role: "player", via: a.via, token: a.via === "password", mur_tokens: a.mur_tokens, money: 250 } : null,
+    murchat: { used: official, connected: true, problem: null },
+  }
+}
+import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
 // A picture for the preview's MurCHAT people (a violet paw, as MurCHAT's).
@@ -155,7 +177,7 @@ const state = {
     online: params.has("murchat") && !params.has("onlineoff"),
     online_job: "",
   } as ModsView["murchat"],
-  multi: { enabled: params.has("mods"), lobby_code: "", name: promo ? "Igrok" : "Linko", status: params.has("mods") ? { state: "connected", role: "host", node: "ROCKNITE EU-FR 1", code: "K7Q2ZP", players: 3, ping: 41, note: "Multi: lobby K7Q2ZP" } : null } as ModsView["multi"],
+  multi: { enabled: params.has("mods"), lobby_code: "", name: promo ? "Igrok" : "Linko", status: params.has("mods") ? { state: "connected", role: "host", node: "ROCKNITE EU-FR 1", code: "K7Q2ZP", players: 3, ping: 41, note: "Multi: lobby K7Q2ZP" } : null, account_server: params.has("account") ? "https://linkoarst-murchat.ru/linkoarts/online" : null } as ModsView["multi"],
   wanted: null as string | null,
   args: null as string | null,
   switches: null as string | null,
@@ -469,10 +491,20 @@ async function act(a: Action): Promise<unknown> {
                 { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
                 { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
               ]),
-        ],
+        ].map((s) => ({ ...s, account: mockAccounts[s.address] ? { name: mockAccounts[s.address].name, mur_tokens: mockAccounts[s.address].mur_tokens } : null })),
       }
     case "set_multi_server":
+      state.multi = { ...state.multi, account_server: a.server || null }
       return modsView()
+    case "online_account":
+      return mockAccount(a.address)
+    case "online_sign_in":
+      if (a.password === "wrong") throw new Error("Неверное имя или пароль.")
+      mockAccounts[a.address] = { name: a.name, via: "password", mur_tokens: null }
+      return mockAccount(a.address)
+    case "online_sign_out":
+      delete mockAccounts[a.address]
+      return mockAccount(a.address)
     case "portwatch_mods":
       return { mods: PORTWATCH_SAMPLE, busy: false, error: null, updated: "2026-12-12T16:00:00Z" }
     case "mods":

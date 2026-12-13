@@ -2243,6 +2243,7 @@ version = "0.7.16"
 dependencies = [
  "ring",
  "ron",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -2253,6 +2254,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "ureq",
  "url",
+ "webpki-roots 0.26.11",
  "window-vibrancy 0.6.0",
  "windows-sys 0.59.0",
  "zip",

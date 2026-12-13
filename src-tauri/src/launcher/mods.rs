@@ -1757,6 +1757,138 @@ fn write_multi(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The LinkoArts server the online mod joins (as [`server_address`] writes it), from its
+/// `nodes_url`; none for ROCKNITE's shared servers.
+pub(crate) fn current_server() -> Option<String> {
+    server_of_nodes(ini_lines(&multi_settings_text()).get("nodes_url")?)
+}
+
+fn server_of_nodes(nodes_url: &str) -> Option<String> {
+    let url = nodes_url.trim();
+    if url.is_empty() || url == ROCKNITE_NODES {
+        return None;
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return None;
+    }
+    server_address(url)
+}
+
+/// The sign-in the online mod gets for a start: the 30-day `token` of a server's account with
+/// the server it is for, and MurCHAT's one-time `mur_token` with the server it is for
+/// (`official`). What is none is taken out.
+#[derive(Default)]
+pub(crate) struct SignIn {
+    pub token: Option<(String, String)>,
+    pub mur: Option<(String, String)>,
+}
+
+/// The sign-in's keys of the online mod's settings.
+const SIGN_IN_KEYS: [&str; 4] = ["token", "token_server", "mur_token", "mur_token_server"];
+
+/// `text` (the online mod's settings) with `sign`'s keys set; a key to empty that the file does
+/// not have stays out.
+fn with_sign_in(text: &str, sign: &SignIn) -> String {
+    let (token, token_server) = sign.token.clone().unwrap_or_default();
+    let (mur, mur_server) = sign.mur.clone().unwrap_or_default();
+    let lines = ini_lines(text);
+    let mut text = text.to_owned();
+    for (key, value) in SIGN_IN_KEYS
+        .into_iter()
+        .zip([token, token_server, mur, mur_server])
+    {
+        // (A value with a line break would make a key of its own.)
+        let value: String = value.chars().filter(|c| !c.is_control()).collect();
+        if !value.is_empty() || lines.get(key).is_some_and(|v| !v.is_empty()) {
+            text = ini_put(&text, key, &value);
+        }
+    }
+    text
+}
+
+/// `text` without MurCHAT's token: all of it, or only when it is still `only` (a newer one, of
+/// another start, stays).
+fn without_mur_token(text: &str, only: Option<&str>) -> Option<String> {
+    let lines = ini_lines(text);
+    let now = lines
+        .get("mur_token")
+        .map(String::as_str)
+        .unwrap_or_default();
+    if now.is_empty() || only.is_some_and(|t| t != now) {
+        return None;
+    }
+    Some(ini_put(
+        &ini_put(text, "mur_token", ""),
+        "mur_token_server",
+        "",
+    ))
+}
+
+/// Writes the sign-in for the next start into the online mod's settings (when it is installed).
+pub(crate) fn write_sign_in(sign: &SignIn) -> Result<(), String> {
+    if !installed(MULTI) {
+        return Ok(());
+    }
+    let text = multi_settings_text();
+    let new = with_sign_in(&text, sign);
+    if new == text {
+        return Ok(());
+    }
+    write_multi(&new)
+}
+
+/// Takes MurCHAT's one-time token out of the online mod's settings (see [`without_mur_token`]).
+pub(crate) fn clear_mur_token(only: Option<&str>) {
+    if !installed(MULTI) {
+        return;
+    }
+    // Both copies: the game's, and the launcher's (which the game's may have been copied to).
+    for path in [
+        target(MULTI_SETTINGS),
+        Some(files_dir(MULTI).join(MULTI_SETTINGS)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Some(new) = without_mur_token(&text, only) {
+                let _ = std::fs::write(&path, new);
+            }
+        }
+    }
+}
+
+/// The `[account]` lines of the online mod's status (who it signed in as, the balance, the
+/// server's greeting) while the game runs.
+pub(crate) fn multi_account_status() -> Option<BTreeMap<String, String>> {
+    multi_lobby()?;
+    multi_account_status_any_age()
+}
+
+/// The same, however old the status is (after the game closed).
+pub(crate) fn multi_account_status_any_age() -> Option<BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(target(MULTI_STATUS)?).ok()?;
+    Some(account_section(&text)).filter(|m| !m.is_empty())
+}
+
+/// The keys of the status's `[account]` section only (its `[rule]` and `[shop]` sections have
+/// keys of the same names).
+fn account_section(text: &str) -> BTreeMap<String, String> {
+    let mut inside = false;
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            inside = line == "[account]";
+            continue;
+        }
+        if let (true, Some((k, v))) = (inside, line.split_once('=')) {
+            out.insert(k.trim().to_owned(), v.trim().to_owned());
+        }
+    }
+    out
+}
+
 /// Where the multiplayer stands, for an invite taken in MurCHAT: `ready` (it and what it needs
 /// are installed), `busy` (being installed), `missing`, or why its install failed.
 pub(crate) fn online_state() -> &'static str {
@@ -1991,6 +2123,8 @@ fn multi_view() -> Value {
             .filter(|u| u.as_str() != ROCKNITE_NODES && u.starts_with("http://"))
             .and_then(|u| server_address(u))
             .unwrap_or_default(),
+        // The LinkoArts server the mod joins, an https one too (its account panel).
+        "account_server": settings.get("nodes_url").and_then(|u| server_of_nodes(u)),
         // A public lobby picked in the game (F10 Party): it has no code.
         "public_lobby": settings.get("lobby_room").is_some_and(|v| !v.is_empty())
             || settings.get("lobby_public").is_some_and(|v| v == "1"),
@@ -2404,6 +2538,82 @@ mod tests {
             valid_code("ABC234") && valid_code("") && !valid_code("ABC23") && !valid_code("ABC 34")
         );
         assert!(valid_name("Linko_1") && !valid_name("a") && !valid_name("bad name"));
+    }
+
+    #[test]
+    fn the_sign_in_goes_into_the_settings_and_out_again() {
+        let text = "# c\nenabled=1\nnodes_url=https://linkoarst-murchat.ru/linkoarts/online/nodes.json\nname=me\n";
+        let sign = SignIn {
+            token: Some((
+                "t-30".into(),
+                "https://linkoarst-murchat.ru/linkoarts/online".into(),
+            )),
+            mur: Some(("m.1".into(), "official".into())),
+        };
+        let with = with_sign_in(text, &sign);
+        assert_eq!(
+            with,
+            "# c\nenabled=1\nnodes_url=https://linkoarst-murchat.ru/linkoarts/online/nodes.json\nname=me\n\
+             token=t-30\ntoken_server=https://linkoarst-murchat.ru/linkoarts/online\nmur_token=m.1\nmur_token_server=official\n"
+        );
+        // Again with the same: nothing changes; a new token takes the old one's line.
+        assert_eq!(with_sign_in(&with, &sign), with);
+        // A start with nothing to sign in with takes every key out (to empty), the rest kept.
+        let none = with_sign_in(&with, &SignIn::default());
+        assert_eq!(
+            none,
+            "# c\nenabled=1\nnodes_url=https://linkoarst-murchat.ru/linkoarts/online/nodes.json\nname=me\n\
+             token=\ntoken_server=\nmur_token=\nmur_token_server=\n"
+        );
+        // A file without them gets none.
+        assert_eq!(with_sign_in(text, &SignIn::default()), text);
+        // A line break in a value never makes a key of its own.
+        let odd = SignIn {
+            token: Some(("a\nenabled=0".into(), "x:1".into())),
+            mur: None,
+        };
+        assert!(with_sign_in(text, &odd).contains("token=aenabled=0\n"));
+        assert!(!with_sign_in(text, &odd).contains("\nenabled=0"));
+    }
+
+    #[test]
+    fn murchats_token_is_taken_out_after_the_start_and_only_its_own() {
+        let text = "enabled=1\ntoken=t-30\nmur_token=m.1\nmur_token_server=official\n";
+        let out = without_mur_token(text, None).unwrap();
+        assert_eq!(
+            out,
+            "enabled=1\ntoken=t-30\nmur_token=\nmur_token_server=\n"
+        );
+        assert_eq!(
+            without_mur_token(text, Some("m.1")).as_deref(),
+            Some(out.as_str())
+        );
+        // A newer start's token stays; nothing to take, nothing written.
+        assert_eq!(without_mur_token(text, Some("m.0")), None);
+        assert_eq!(without_mur_token(&out, None), None);
+    }
+
+    #[test]
+    fn the_server_the_mod_joins_is_read_from_its_nodes_address() {
+        assert_eq!(
+            server_of_nodes("https://linkoarst-murchat.ru/linkoarts/online/nodes.json").as_deref(),
+            Some(super::super::host::OFFICIAL_ADDRESS)
+        );
+        assert_eq!(
+            server_of_nodes("http://95.12.34.56:7790/nodes.json").as_deref(),
+            Some("95.12.34.56:7790")
+        );
+        assert_eq!(server_of_nodes(ROCKNITE_NODES), None);
+        assert_eq!(server_of_nodes(""), None);
+    }
+
+    #[test]
+    fn only_the_status_account_section_is_read() {
+        let status = "state=connected\n[account]\nserver=LinkoArts\nsigned_in=Linko_1\nmur_tokens=120\n[rule]\ntext=Не читерить\n[shop]\nid=character_edit\nprice=50\n";
+        let a = account_section(status);
+        assert_eq!(a.get("signed_in").map(String::as_str), Some("Linko_1"));
+        assert_eq!(a.get("mur_tokens").map(String::as_str), Some("120"));
+        assert!(!a.contains_key("state") && !a.contains_key("price") && !a.contains_key("text"));
     }
 
     #[test]
