@@ -2102,6 +2102,7 @@ mod tests {
             budget: FULL.as_ptr() as usize,
             starved: 0,
             peak: 0,
+            pause: 0,
             categories: 0,
         }));
         let bytes = vec![0x11u8; 2 * PAGE];
