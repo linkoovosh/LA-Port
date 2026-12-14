@@ -254,5 +254,6 @@
   "The server's RP pack is of another version than the server says.": "Версия РП-пака сервера не та, что называет сервер.",
   "The server's RP pack names folders the launcher does not fill.": "РП-пак сервера называет папки, которые лаунчер не заполняет.",
   "The server's RP pack could not be put in the build: {error}": "РП-пак сервера не удалось положить в билд: {error}",
-  "{error} The game is not started on this server; single player is not affected.": "{error} Игра на этом сервере не запущена; одиночная игра не затронута."
+  "{error} The game is not started on this server; single player is not affected.": "{error} Игра на этом сервере не запущена; одиночная игра не затронута.",
+  "The MurCHAT server stayed busy: try again in a few minutes.": "Сервер MurCHAT занят: попробуйте через несколько минут."
 }

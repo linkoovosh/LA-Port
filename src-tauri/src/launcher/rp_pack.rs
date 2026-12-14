@@ -39,9 +39,19 @@ pub(crate) const DATA_EXTENSIONS: &[&str] = &[
     "dds", "ogg", "wav", "mp3", "ttf", "otf",
 ];
 
-/// The largest pack, as the server allows it, and what one may unpack to.
-const MAX_SIZE: u64 = 4 << 30;
+/// The largest pack: the MurCHAT mirror serves packs up to 100 MB.
+const MAX_SIZE: u64 = 100 << 20;
+/// What one may unpack to, and how many files.
+const MAX_UNPACKED: u64 = 4 << 30;
 const MAX_ENTRIES: usize = 20_000;
+
+/// How long a busy MurCHAT server (503) is waited for in all, in its seconds: as the mirror's.
+const MOST_WAIT_SECONDS: u32 = 15 * 60;
+/// A second of waiting (a hundredth of one in the tests).
+#[cfg(not(test))]
+const SECOND: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const SECOND: Duration = Duration::from_millis(10);
 
 /// The installed pack's own mark beside its `pack.json`: the SHA-256 of the ZIP it came from.
 const MARK: &str = ".pack-sha256";
@@ -183,10 +193,40 @@ fn download_into(
         .timeout_read(Duration::from_secs(60))
         .user_agent(crate::brand::USER_AGENT)
         .build();
-    let response = agent
-        .get(&pack.url)
-        .call()
-        .map_err(|error| msg!("The server's RP pack could not be downloaded: {error}"))?;
+    // The MurCHAT server serves two downloads at a time: a 503 waits the turn its Retry-After says.
+    let started = std::time::Instant::now();
+    let response = loop {
+        if stopped() {
+            return Err("stopped".into());
+        }
+        match agent.get(&pack.url).call() {
+            Ok(response) => break response,
+            Err(ureq::Error::Status(503, response)) => {
+                let wait = response
+                    .header("Retry-After")
+                    .and_then(|v| v.trim().parse::<u32>().ok())
+                    .unwrap_or(15)
+                    .clamp(1, 60);
+                if started.elapsed() + SECOND * wait > SECOND * MOST_WAIT_SECONDS {
+                    return Err(msg_str!(
+                        "The MurCHAT server stayed busy: try again in a few minutes."
+                    )
+                    .into());
+                }
+                for _ in 0..wait {
+                    if stopped() {
+                        return Err("stopped".into());
+                    }
+                    std::thread::sleep(SECOND);
+                }
+            }
+            Err(error) => {
+                return Err(msg!(
+                    "The server's RP pack could not be downloaded: {error}"
+                ))
+            }
+        }
+    };
     let mut file = std::fs::File::create(part)
         .map_err(|error| msg!("The server's RP pack could not be kept: {error}"))?;
     let mut reader = response.into_reader().take(pack.size + 1);
@@ -278,7 +318,7 @@ fn plan(zip: &mut zip::ZipArchive<std::fs::File>, pack: &Pack) -> Result<Planned
             continue;
         }
         total = total.saturating_add(entry.size());
-        if total > MAX_SIZE {
+        if total > MAX_UNPACKED {
             return Err(msg_str!("The server's RP pack unpacks to more than it may.").into());
         }
         if name == "pack.json" {
@@ -746,6 +786,66 @@ mod tests {
         (url, hits)
     }
 
+    /// A server on this PC that is busy (503, Retry-After: 2) for its first `busy` connections,
+    /// then answers with `body`; counts the connections.
+    fn serve_busy(
+        body: Vec<u8>,
+        busy: usize,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://127.0.0.1:{}/pack.zip",
+            listener.local_addr().unwrap().port()
+        );
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let n = count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                if n < busy {
+                    let _ = stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+        (url, hits)
+    }
+
+    #[test]
+    fn a_busy_server_is_waited_for_as_its_retry_after_says() {
+        let (pair, public) = keys();
+        let bytes = good_zip(3);
+        let (url, hits) = serve_busy(bytes.clone(), 2);
+        let pack = pack_of_bytes(&pair, &bytes, 3, &url);
+        let (base, cache, package) = folders("busy");
+        let started = std::time::Instant::now();
+        run(&pack, &public, &cache, &package).unwrap();
+        // Two turns of 2 "seconds" waited, then the pack.
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert!(started.elapsed() >= SECOND * 4);
+        assert!(installed(&package, &pack));
+        // A server busy for longer than the whole wait: a clear refusal, nothing put in.
+        std::fs::remove_dir_all(package.join("mods/Multi/rp")).unwrap();
+        std::fs::remove_dir_all(&cache).unwrap();
+        let (url, _) = serve_busy(bytes.clone(), usize::MAX);
+        let pack = pack_of_bytes(&pair, &bytes, 3, &url);
+        assert_eq!(
+            run(&pack, &public, &cache, &package).unwrap_err(),
+            "The MurCHAT server stayed busy: try again in a few minutes."
+        );
+        assert!(!package.join("mods/Multi/rp").exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
     /// A folder of its own for each test, with `cache` and `package` in it.
     fn folders(name: &str) -> (PathBuf, PathBuf, PathBuf) {
         let base = std::env::temp_dir().join(format!("linko-rp-{name}-{}", std::process::id()));
@@ -1016,6 +1116,8 @@ mod tests {
             ("sha256", json!("ab")),
             ("size", json!(0)),
             ("size", json!(5u64 << 30)),
+            // The MurCHAT mirror serves packs up to 100 MB.
+            ("size", json!((100u64 << 20) + 1)),
             ("sig", json!("AAAA")),
         ] {
             let mut v = good.clone();
