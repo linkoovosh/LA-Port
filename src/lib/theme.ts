@@ -5,7 +5,7 @@ import { t } from "@/i18n"
  * The launcher's look. The choice is kept in the browser's local storage, so it needs no settings
  * change in the backend. Every colour lives in src/styles.css under a `data-theme` attribute.
  */
-export const THEMES = [{ id: "dark" }, { id: "light" }, { id: "calm" }] as const
+export const THEMES = [{ id: "dark" }, { id: "light" }, { id: "calm" }, { id: "winter" }] as const
 
 export type Theme = (typeof THEMES)[number]["id"] | "paws"
 

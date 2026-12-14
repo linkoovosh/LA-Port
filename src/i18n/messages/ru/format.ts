@@ -34,6 +34,7 @@ export default {
     light: "Светлая",
     calm: "Спокойная",
     paws: "Лапки",
+    winter: "Зима",
   },
   /** Варианты сортировки списка проектов (SORTS в src/lib/compat.ts). */
   sort: {

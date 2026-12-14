@@ -76,4 +76,12 @@ export default {
     failed: "Could not update to {tag}",
     page: "Download page",
   },
+  /** The winter look, on by itself from 1 December to 14 January (src/lib/winter.ts). */
+  winter: {
+    on: "Winter is here",
+    onHint: "The launcher put on its winter look: snow, a garland and a tree. Keep it, or go back to {look}; on 15 January {look} comes back by itself. Settings → Appearance changes it any time.",
+    keep: "Keep",
+    back: "Go back",
+    over: "Winter is over: {look} is back.",
+  },
 } as const

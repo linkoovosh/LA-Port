@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { Toaster } from "sonner"
 import { Sidebar } from "@/components/shell/sidebar"
 import { WindowControls } from "@/components/shell/window-controls"
+import { WinterGarland, WinterHost } from "@/components/shell/winter"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Dialogs } from "@/features/dialogs/dialogs"
 import { useT } from "@/i18n"
@@ -34,6 +35,7 @@ export function App() {
       <div className="flex h-full">
         <Sidebar />
         <main className="relative min-w-0 flex-1">
+          <WinterGarland />
           {/* The top of the window drags it; the controls sit over the art. WebView2 (Windows)
               moves the window from the `drag` class; WebKitGTK and WKWebView ignore it, so Tauri
               drags from data-tauri-drag-region there. */}
@@ -44,6 +46,7 @@ export function App() {
           {!ready ? view === "library" && <LibrarySkeleton /> : view === "library" ? <LibraryView /> : view === "mods" ? <ModsView /> : view === "online" ? <OnlineView /> : <SettingsView />}
         </main>
       </div>
+      <WinterHost />
       <Dialogs />
       <MurchatJoin />
       <MurchatReportAsk />

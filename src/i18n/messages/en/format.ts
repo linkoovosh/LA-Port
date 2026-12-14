@@ -34,6 +34,7 @@ export default {
     light: "Light",
     calm: "Calm",
     paws: "Paws",
+    winter: "Winter",
   },
   /** The project list's orders (SORTS in src/lib/compat.ts). */
   sort: {

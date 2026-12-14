@@ -19,6 +19,7 @@ import { openUrl, pickFile, pickFolder } from "@/lib/api"
 import { useDraft } from "@/lib/hooks"
 import { validProxy } from "@/lib/proxy"
 import { pawsUnlocked, setTheme, THEMES, type Theme, themeLabel, useTheme } from "@/lib/theme"
+import { playerChoseLook, setWinterMotion, useWinterMotion } from "@/lib/winter"
 import { run, useStore } from "@/lib/store"
 import type { StorageView } from "@/lib/types"
 
@@ -29,6 +30,7 @@ export function SettingsView() {
   const setScreenshot = useStore((s) => s.setScreenshot)
   const s = snap.settings
   const theme = useTheme()
+  const winterMotion = useWinterMotion()
   const looks = [
     ...THEMES.map((look) => ({ value: look.id as string, label: themeLabel(look.id) })),
     ...(pawsUnlocked() || theme === "paws" ? [{ value: "paws", label: themeLabel("paws") }] : []),
@@ -138,8 +140,13 @@ export function SettingsView() {
         <Section id="launcher" title={t("settings.sections.launcher")} description={t("settings.sections.launcherHint")}>
           <Group title={t("settings.appearance.title")} description={t("settings.appearance.description")}>
             <Row label={t("settings.appearance.look")} hint={t("settings.appearance.lookHint")}>
-              <Segmented label={t("settings.appearance.look")} size="sm" value={theme} options={looks} onChange={(v) => setTheme(v as Theme)} />
+              <Segmented label={t("settings.appearance.look")} size="sm" value={theme} options={looks} onChange={(v) => { playerChoseLook(v); setTheme(v as Theme) }} />
             </Row>
+            {theme === "winter" && (
+              <Row label={t("settings.appearance.winterMotion")} hint={t("settings.appearance.winterMotionHint")}>
+                <Switch checked={winterMotion} onCheckedChange={setWinterMotion} aria-label={t("settings.appearance.winterMotion")} />
+              </Row>
+            )}
             <LanguageRow />
           </Group>
           <Group title={t("settings.privacy.title")}>

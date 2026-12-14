@@ -31,7 +31,7 @@ export function Sidebar() {
   const screenshot = useStore((s) => s.screenshot)
   const open = useStore((s) => s.open)
   return (
-    <aside className="flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar">
+    <aside className="snow-cap flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar">
       <div data-tauri-drag-region="deep" className={cn("drag flex shrink-0 items-center px-4", mac ? "h-[78px] items-end pb-3" : "h-12")}>
         <Brand />
       </div>

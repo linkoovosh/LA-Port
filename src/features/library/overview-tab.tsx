@@ -26,7 +26,7 @@ export function OverviewTab({ project: p }: { project: Project }) {
     <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-8">
         {p.update && (
-          <div className="min-w-0 rounded-lg border border-warn/25 bg-warn/8 px-4 py-3">
+          <div className="snow-cap min-w-0 rounded-lg border border-warn/25 bg-warn/8 px-4 py-3">
             <div className="flex items-start gap-4">
               <RefreshCw className="mt-1 size-4 shrink-0 text-warn" aria-hidden />
               <div className="flex min-w-0 flex-1 flex-wrap items-start gap-3">

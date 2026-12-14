@@ -28,6 +28,8 @@ export default {
     description: "Dark is the default. Light and calm are flat, with no glow. The look is remembered on this PC.",
     look: "Look",
     lookHint: "Applies at once.",
+    winterMotion: "Snow and lights",
+    winterMotionHint: "Falling snow and blinking lights. They always stop while the game runs, so the launcher takes no frames from it.",
   },
   language: {
     label: "Language",

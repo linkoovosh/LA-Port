@@ -14,7 +14,7 @@ export function Group({ title, description, children, className, action }: { tit
           {action}
         </div>
       )}
-      <div className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-fill-1">{children}</div>
+      <div className="snow-cap divide-y divide-line overflow-hidden rounded-lg border border-line bg-fill-1">{children}</div>
     </section>
   )
 }
