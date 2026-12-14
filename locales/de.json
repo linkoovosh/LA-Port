@@ -889,6 +889,12 @@
         "welcome.tokens.about": "MurCHAT-Token: ein Guthaben in MurCHAT und im Spiel. Gekauft werden sie in MurCHAT; abgebucht nur vom MurCHAT-Server, wenn du hier etwas kaufst.",
         "welcome.tokens.label": "Mur-Token",
         "welcome.tokens.none": "keine: ohne MurCHAT angemeldet",
-        "welcome.tokens.value": "Guthaben: {0}"
+        "welcome.tokens.value": "Guthaben: {0}",
+        "greet.forbidden.advice": "Schließen Sie das Spiel und drücken Sie im Launcher «Spielen»: er bietet an, diese Dateien zu entfernen. Cheats und Trainer sind auf unseren Servern verboten.",
+        "greet.forbidden.none": "Der Server nannte keine Dateien.",
+        "greet.forbidden.ok": "Verstanden",
+        "greet.forbidden.step": "Serverbeitritt",
+        "greet.forbidden.title": "Nicht zugelassen: unerlaubte Mods",
+        "welcome.auth.forbidden_mods": "wegen unerlaubter Mods nicht zugelassen: {0}"
     }
 }

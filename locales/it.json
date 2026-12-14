@@ -886,6 +886,12 @@
         "welcome.tokens.about": "Token di MurCHAT: un solo saldo in MurCHAT e nel gioco. Si comprano in MurCHAT; solo il server di MurCHAT li scala quando compri qui.",
         "welcome.tokens.label": "Token Mur",
         "welcome.tokens.none": "nessuno: accesso senza MurCHAT",
-        "welcome.tokens.value": "saldo: {0}"
+        "welcome.tokens.value": "saldo: {0}",
+        "greet.forbidden.advice": "Chiudi il gioco e premi «Gioca» nel launcher: proporrà di rimuovere questi file. Trucchi e trainer sono vietati sui nostri server.",
+        "greet.forbidden.none": "Il server non ha indicato i file.",
+        "greet.forbidden.ok": "Capito",
+        "greet.forbidden.step": "Accesso al server",
+        "greet.forbidden.title": "Accesso negato: mod non consentite",
+        "welcome.auth.forbidden_mods": "accesso negato per mod non consentite: {0}"
     }
 }

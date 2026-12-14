@@ -885,6 +885,12 @@
         "welcome.tokens.about": "Tokens do MurCHAT: um saldo no MurCHAT e no jogo. São comprados no MurCHAT; só o servidor do MurCHAT os desconta quando você compra algo aqui.",
         "welcome.tokens.label": "Tokens Mur",
         "welcome.tokens.none": "nenhum: entrou sem MurCHAT",
-        "welcome.tokens.value": "saldo: {0}"
+        "welcome.tokens.value": "saldo: {0}",
+        "greet.forbidden.advice": "Feche o jogo e aperte «Jogar» no launcher: ele vai oferecer remover esses arquivos. Trapaças e trainers são proibidos nos nossos servidores.",
+        "greet.forbidden.none": "O servidor não informou os arquivos.",
+        "greet.forbidden.ok": "Entendi",
+        "greet.forbidden.step": "Entrada no servidor",
+        "greet.forbidden.title": "Entrada negada: mods não permitidos",
+        "welcome.auth.forbidden_mods": "entrada negada por mods não permitidos: {0}"
     }
 }

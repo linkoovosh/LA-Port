@@ -42,7 +42,13 @@ pub(super) enum Poll {
     Repaint,
     /// The welcome window is to open by itself (`look::greet`).
     Open,
+    /// The server refused this game for files it does not allow (`auth_error = forbidden_mods`):
+    /// the welcome window opens on what they are and what to do.
+    Forbidden,
 }
+
+/// The server's refusal for mods it does not allow (world-sync 1220c36).
+pub(super) const FORBIDDEN_MODS: &str = "forbidden_mods";
 
 /// What this page keeps between polls.
 #[derive(Debug, Default)]
@@ -59,6 +65,8 @@ pub(super) struct Page {
     /// An order waiting for the server's answer: its id and what it was (`buy_save`: bought, then
     /// saved; `character_save`).
     asked: Option<(u64, &'static str)>,
+    /// The forbidden files' refusal shown already (its message), so it opens once for it.
+    forbidden_seen: Option<String>,
 }
 
 fn t(key: &str) -> &str {
@@ -122,6 +130,16 @@ fn poll_with(s: &mut State, lobby: Option<&Lobby>, open: bool) -> Poll {
 fn poll_at(s: &mut State, lobby: Option<&Lobby>, open: bool, now: Instant) -> Poll {
     let page = &mut s.menu.look.welcome;
     let account = lobby.and_then(|l| l.account.clone());
+    // Refused for files the server does not allow: said at once, whatever the lobby's state (the
+    // server lets the game in nowhere), once for each refusal.
+    if let Some(a) = account.as_ref().filter(|a| a.auth_error == FORBIDDEN_MODS)
+        && page.forbidden_seen.as_deref() != Some(a.auth_message.as_str())
+        && !open
+    {
+        page.forbidden_seen = Some(a.auth_message.clone());
+        page.seen = account.clone();
+        return Poll::Forbidden;
+    }
     let mut changed = account != page.seen;
     if let Some(note) = answer(lobby, &mut page.asked) {
         s.menu.note = Some(note);
@@ -238,6 +256,7 @@ pub(super) fn signed_text(a: &Account) -> String {
         "banned" => tf("welcome.auth.banned", &[&a.auth_message]),
         "bad_login" => t("welcome.auth.bad_login").to_owned(),
         "murchat_unavailable" => t("welcome.auth.murchat_unavailable").to_owned(),
+        FORBIDDEN_MODS => tf("welcome.auth.forbidden_mods", &[&a.auth_message]),
         "no_token" | "" => t("welcome.auth.no_token").to_owned(),
         other => tf("welcome.auth.failed", &[&other]),
     }
@@ -520,6 +539,25 @@ mod tests {
     }
 
     #[test]
+    fn refused_for_forbidden_files_the_window_says_which_once_in_any_state() {
+        let mut s = state();
+        let now = Instant::now();
+        let refused = |message: &str| Lobby {
+            state: "error".into(),
+            account: Some(Account { auth_error: FORBIDDEN_MODS.into(), auth_message: message.into(), signed_in: String::new(), ..account("free") }),
+            ..Lobby::default()
+        };
+        let first = refused("Отключите на нашем сервере: cptntrainer.dll");
+        assert_eq!(poll_at(&mut s, Some(&first), false, now), Poll::Forbidden, "not connected: said all the same");
+        assert_eq!(poll_at(&mut s, Some(&first), false, now), Poll::Nothing, "once for this refusal");
+        assert_eq!(poll_at(&mut s, Some(&refused("Отключите: other.asi")), true, now), Poll::Repaint, "not over a menu open");
+        assert_eq!(poll_at(&mut s, Some(&refused("Отключите: other.asi")), false, now), Poll::Forbidden, "another refusal: again");
+        // The window's face: the server's words and the advice.
+        super::super::look::greet::open(&mut s, super::super::look::greet::Step::Forbidden);
+        assert!(super::super::look::greet::paints(&s, &first));
+    }
+
+    #[test]
     fn the_window_opens_in_the_world_until_next_and_the_page_repaints_on_a_change() {
         let mut s = state();
         let lobby = |a: Account, in_world: bool| Lobby { state: "connected".into(), in_world: Some(in_world), account: Some(a), ..Lobby::default() };
@@ -553,6 +591,9 @@ mod tests {
         let _g = crate::settings::test_globals();
         let mut a = Account { signed_in: String::new(), auth_error: "banned".into(), auth_message: "до 20.12".into(), ..account("local") };
         assert!(signed_text(&a).contains("до 20.12"));
+        a.auth_error = FORBIDDEN_MODS.into();
+        a.auth_message = "Отключите на нашем сервере: cptntrainer.dll".into();
+        assert_eq!(signed_text(&a), tf("welcome.auth.forbidden_mods", &[&a.auth_message]));
         a.auth_error = "no_token".into();
         assert_eq!(signed_text(&a), t("welcome.auth.no_token"));
         a.accounts = "off".into();

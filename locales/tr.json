@@ -886,6 +886,12 @@
         "welcome.tokens.about": "MurCHAT jetonları: MurCHAT'te ve oyunda tek bakiye. MurCHAT'ten alınır; burada bir şey aldığında yalnızca MurCHAT sunucusu düşer.",
         "welcome.tokens.label": "Mur jetonları",
         "welcome.tokens.none": "yok: MurCHAT olmadan giriş",
-        "welcome.tokens.value": "bakiye: {0}"
+        "welcome.tokens.value": "bakiye: {0}",
+        "greet.forbidden.advice": "Oyunu kapatın ve başlatıcıda «Oyna»ya basın: bu dosyaları kaldırmayı önerecek. Hile ve trainer sunucularımızda yasaktır.",
+        "greet.forbidden.none": "Sunucu dosyaları belirtmedi.",
+        "greet.forbidden.ok": "Anladım",
+        "greet.forbidden.step": "Sunucuya giriş",
+        "greet.forbidden.title": "Giriş yok: izin verilmeyen modlar",
+        "welcome.auth.forbidden_mods": "izin verilmeyen modlar yüzünden giriş yok: {0}"
     }
 }

@@ -883,6 +883,12 @@
     "welcome.tokens.about": "Токены MurCHAT: один баланс и в MurCHAT, и в игре. Покупаются в MurCHAT; списывает их только сервер MurCHAT, когда вы что-то покупаете здесь.",
     "welcome.tokens.label": "Mur-токены",
     "welcome.tokens.none": "нет: вход без MurCHAT",
-    "welcome.tokens.value": "баланс: {0}"
+    "welcome.tokens.value": "баланс: {0}",
+    "greet.forbidden.advice": "Закройте игру и нажмите «Играть» в лаунчере — он предложит убрать эти файлы. Читы и трейнеры на наших серверах запрещены.",
+    "greet.forbidden.none": "Сервер не назвал файлы.",
+    "greet.forbidden.ok": "Понятно",
+    "greet.forbidden.step": "Вход на сервер",
+    "greet.forbidden.title": "Сервер не пустил: посторонние моды",
+    "welcome.auth.forbidden_mods": "сервер не пустил из-за посторонних модов: {0}"
   }
 }

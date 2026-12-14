@@ -547,6 +547,11 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                 open_ours(s, held);
                 return true;
             }
+            super::welcome::Poll::Forbidden => {
+                super::look::greet::open(s, super::look::greet::Step::Forbidden);
+                open_ours(s, held);
+                return true;
+            }
             super::welcome::Poll::Repaint => show(s),
             super::welcome::Poll::Nothing => {}
         }

@@ -8,6 +8,10 @@
 //!   (`super::super::welcome::start_editor` says why when it cannot), «Позже» shuts the window.
 //! * While a new look is being seen, Home opens the third face of the window: keep it (free, or
 //!   bought with its price on the button), the editor again, or «Отмена».
+//! * Refused for files the server does not allow (`auth_error = forbidden_mods`, the mod's
+//!   `auth_message` names them): which they are, large, and what to do («Закройте игру и нажмите
+//!   „Играть“ в лаунчере — он предложит убрать эти файлы»). It opens by itself, in any state of
+//!   the lobby, once for each refusal.
 //!
 //! The window opens by itself once the player is in the world (`in_world` of the online mod's
 //! status: past the loading screen, the ped settled), with no other menu open, and again at each
@@ -26,6 +30,7 @@ pub(in crate::settings) enum Step {
     Hello,
     Look,
     Keep,
+    Forbidden,
 }
 
 /// What the window keeps while it is open.
@@ -55,7 +60,7 @@ fn buttons(step: Step, a: &Account) -> Vec<Button> {
         Step::Hello => vec![Button::Next],
         Step::Look => vec![Button::Later, Button::Yes],
         Step::Keep if a.preview => vec![Button::Cancel, Button::Editor, Button::Keep],
-        Step::Keep => vec![Button::Close],
+        Step::Keep | Step::Forbidden => vec![Button::Close],
     }
 }
 
@@ -103,7 +108,7 @@ fn act_with(s: &mut State, act: u32, a: &Account) {
             // Only «Далее» answers the greeting.
             Step::Hello => {}
             Step::Look => press(s, Button::Later, a),
-            Step::Keep => super::super::menu::close(s),
+            Step::Keep | Step::Forbidden => super::super::menu::close(s),
         }
     }
 }
@@ -208,6 +213,8 @@ struct GView {
     edit: String,
     price: i64,
     preview: bool,
+    /// The server's words on the files it does not allow.
+    forbidden: String,
     buttons: Vec<Button>,
     focus: usize,
     note: Option<String>,
@@ -230,12 +237,20 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
         edit: a.edit.clone(),
         price: a.edit_price.or_else(|| a.price("character_edit")).unwrap_or(0),
         preview: a.preview,
+        forbidden: a.auth_message.clone(),
         focus: g.focus.min(list.len().saturating_sub(1)),
         buttons: list,
         note: s.menu.note.clone(),
         waiting: s.menu.look.welcome.waiting(),
         text: text_size(s).2,
     }
+}
+
+/// Whether the window paints as it stands over `lobby` (tests).
+#[cfg(test)]
+pub(in crate::settings) fn paints(s: &State, lobby: &Lobby) -> bool {
+    let a = lobby.account.clone().unwrap_or_default();
+    paint(&view(s, lobby, &a), 1920, 1080).is_some()
 }
 
 /// Shows the window as it stands.
@@ -257,6 +272,7 @@ fn button_label(b: Button, v: &GView) -> String {
         Button::Yes => t("greet.yes").to_owned(),
         Button::Cancel => t("greet.keep.cancel").to_owned(),
         Button::Editor => t("greet.keep.editor").to_owned(),
+        Button::Close if v.step == Step::Forbidden => t("greet.forbidden.ok").to_owned(),
         Button::Close => t("greet.close").to_owned(),
         Button::Keep if v.waiting => t("greet.keep.waiting").to_owned(),
         Button::Keep => match v.edit.as_str() {
@@ -289,6 +305,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     }
     let (ww, wh) = match v.step {
         Step::Hello => (960.0, if v.f5_locked { 660.0 } else { 620.0 }),
+        Step::Forbidden => (900.0, 560.0),
         _ => (720.0, 420.0),
     };
     let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
@@ -303,6 +320,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         Step::Hello => t("greet.step1"),
         Step::Look => t("greet.step2"),
         Step::Keep => t("greet.keep.step"),
+        Step::Forbidden => t("greet.forbidden.step"),
     };
     if v.step == Step::Hello {
         // The brand, and how many play.
@@ -325,7 +343,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     } else {
         c.text(left, y0 + geo.s(56.0), step, caption, DIM);
     }
-    if v.step != Step::Keep {
+    if !matches!(v.step, Step::Keep | Step::Forbidden) {
         let bar = |c: &mut Canvas, x: f32, on: bool| c.capsule(x, y0 + geo.s(54.0), geo.s(40.0), geo.s(6.0), if on { ACCENT } else { FILL3 });
         bar(&mut c, right - geo.s(88.0), true);
         bar(&mut c, right - geo.s(40.0), v.step == Step::Look);
@@ -451,6 +469,24 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                     super::icons::draw(&mut c, "gem", sx + geo.s(7.0), mid + geo.s(13.0), geo.s(14.0), ACCENT_FG);
                     c.text(sx + geo.s(20.0), mid + geo.s(13.0), &tokens_text(n), sf, DIM);
                 }
+            }
+        }
+        Step::Forbidden => {
+            c.text(left, y0 + geo.s(110.0), t("greet.forbidden.title"), (TITLE_FACE, geo.px(36.0), 600), FG);
+            // The server's words in a red card, large: which files.
+            let (cy0, cy1) = (y0 + geo.s(150.0), y0 + geo.s(330.0));
+            c.round_rect(left, cy0, right, cy1, geo.s(16.0), BAD, 0.14);
+            c.round_outline(left, cy0, right, cy1, geo.s(16.0), geo.s(1.5), BAD, 0.6);
+            let big = (HEAD_FACE, geo.px(26.0), 600);
+            let words = if v.forbidden.is_empty() { t("greet.forbidden.none") } else { v.forbidden.as_str() };
+            for (j, line) in c.wrap(words, big, right - left - geo.s(48.0)).into_iter().take(4).enumerate() {
+                c.text(left + geo.s(24.0), cy0 + geo.s(40.0) + geo.s(36.0) * j as f32, &line, big, (0xFF, 0xB4, 0xB8));
+            }
+            // What to do.
+            let mut y = cy1 + geo.s(44.0);
+            for line in c.wrap(t("greet.forbidden.advice"), small, right - left).into_iter().take(3) {
+                c.text(left, y, &line, small, (0xC3, 0xC2, 0xC6));
+                y += geo.s(30.0);
             }
         }
         Step::Look | Step::Keep => {
@@ -587,7 +623,7 @@ mod tests {
         let _g = crate::settings::test_globals();
         let l = lobby(Some(true), true);
         let a = l.account.clone().unwrap();
-        for (step, preview) in [(Step::Hello, false), (Step::Look, false), (Step::Keep, true), (Step::Keep, false)] {
+        for (step, preview) in [(Step::Hello, false), (Step::Look, false), (Step::Keep, true), (Step::Keep, false), (Step::Forbidden, false)] {
             let a = Account { preview, ..a.clone() };
             let list = buttons(step, &a);
             let v = GView {
@@ -602,6 +638,7 @@ mod tests {
                 edit: a.edit.clone(),
                 price: 50,
                 preview,
+                forbidden: "Отключите на нашем сервере: cptntrainer.dll, vicemenu.asi".into(),
                 focus: list.len() - 1,
                 buttons: list.clone(),
                 note: Some("Сохранено".into()),
@@ -626,7 +663,7 @@ mod tests {
         larp_core::i18n::set_language(Some("ru"));
         let l = lobby(Some(true), true);
         for (name, step, preview, edit) in
-            [("greet-1", Step::Hello, false, "paid"), ("greet-2-free", Step::Look, false, "free"), ("greet-2-paid", Step::Look, false, "paid"), ("greet-keep", Step::Keep, true, "paid")]
+            [("greet-1", Step::Hello, false, "paid"), ("greet-2-free", Step::Look, false, "free"), ("greet-2-paid", Step::Look, false, "paid"), ("greet-keep", Step::Keep, true, "paid"), ("greet-forbidden", Step::Forbidden, false, "paid")]
         {
             let a = Account { preview, edit: edit.into(), ..l.account.clone().unwrap() };
             let list = buttons(step, &a);
@@ -642,6 +679,7 @@ mod tests {
                 edit: a.edit.clone(),
                 price: 50,
                 preview,
+                forbidden: "Отключите на нашем сервере: cptntrainer.dll, vicemenu.asi".into(),
                 focus: list.len() - 1,
                 buttons: list,
                 note: None,

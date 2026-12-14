@@ -889,6 +889,12 @@
         "welcome.tokens.about": "Jetons MurCHAT : un seul solde dans MurCHAT et dans le jeu. Ils s’achètent dans MurCHAT ; seul le serveur MurCHAT les débite quand tu achètes ici.",
         "welcome.tokens.label": "Jetons Mur",
         "welcome.tokens.none": "aucun : connecté sans MurCHAT",
-        "welcome.tokens.value": "solde : {0}"
+        "welcome.tokens.value": "solde : {0}",
+        "greet.forbidden.advice": "Fermez le jeu et appuyez sur «Jouer» dans le lanceur : il proposera de retirer ces fichiers. Triches et trainers sont interdits sur nos serveurs.",
+        "greet.forbidden.none": "Le serveur n'a pas nommé les fichiers.",
+        "greet.forbidden.ok": "Compris",
+        "greet.forbidden.step": "Connexion au serveur",
+        "greet.forbidden.title": "Accès refusé : mods non autorisés",
+        "welcome.auth.forbidden_mods": "refusé pour des mods non autorisés : {0}"
     }
 }

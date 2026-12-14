@@ -886,6 +886,12 @@
         "welcome.tokens.about": "MurCHAT's tokens: one balance in MurCHAT and in the game. They are bought in MurCHAT; only MurCHAT's server takes them, when you buy something here.",
         "welcome.tokens.label": "Mur tokens",
         "welcome.tokens.none": "none: signed in without MurCHAT",
-        "welcome.tokens.value": "balance: {0}"
+        "welcome.tokens.value": "balance: {0}",
+        "greet.forbidden.advice": "Close the game and press «Play» in the launcher: it will offer to remove these files. Cheats and trainers are not allowed on our servers.",
+        "greet.forbidden.none": "The server named no files.",
+        "greet.forbidden.ok": "Got it",
+        "greet.forbidden.step": "Joining the server",
+        "greet.forbidden.title": "Not let in: mods this server does not allow",
+        "welcome.auth.forbidden_mods": "not let in for mods the server does not allow: {0}"
     }
 }

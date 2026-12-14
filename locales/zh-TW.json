@@ -888,6 +888,12 @@
         "welcome.tokens.about": "MurCHAT 代幣：MurCHAT 與遊戲共用一個餘額。在 MurCHAT 購買；你在此購買時只由 MurCHAT 伺服器扣除。",
         "welcome.tokens.label": "Mur 代幣",
         "welcome.tokens.none": "無：未透過 MurCHAT 登入",
-        "welcome.tokens.value": "餘額：{0}"
+        "welcome.tokens.value": "餘額：{0}",
+        "greet.forbidden.advice": "請關閉遊戲並在啟動器中點擊「開始遊戲」：它會提示移除這些檔案。我們的伺服器禁止作弊和修改器。",
+        "greet.forbidden.none": "伺服器未列出檔案。",
+        "greet.forbidden.ok": "知道了",
+        "greet.forbidden.step": "進入伺服器",
+        "greet.forbidden.title": "無法進入：有伺服器不允許的模組",
+        "welcome.auth.forbidden_mods": "因不允許的模組無法進入：{0}"
     }
 }
