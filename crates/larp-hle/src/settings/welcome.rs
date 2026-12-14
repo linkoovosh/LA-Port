@@ -3,8 +3,8 @@
 //! The online mod (Kerosene Multi, LinkoArts' release) writes what the server said at the end of
 //! `mods\Multi\status.ini` (`menu::linkomods::Account`): its name, the message of the day, the
 //! rules, who this player is signed in as, the Mur-token balance and what the character editor
-//! costs. The page opens by itself the first time a server's greeting is waiting (once per
-//! server in a game), and is a tab while the game is on such a server:
+//! costs. It is a tab while the game is on such a server; the greeting itself opens in a window
+//! of its own (`look::greet`) once the player is in the world:
 //!
 //! * the greeting and the rules;
 //! * the sign-in and the Mur-token balance;
@@ -40,7 +40,7 @@ pub(super) enum Poll {
     Nothing,
     /// The menu is open and what it shows changed.
     Repaint,
-    /// The welcome page is to open by itself.
+    /// The welcome window is to open by itself (`look::greet`).
     Open,
 }
 
@@ -48,8 +48,12 @@ pub(super) enum Poll {
 #[derive(Debug, Default)]
 pub(super) struct Page {
     at: Option<Instant>,
-    /// The server the page opened by itself for, in this game.
-    opened: String,
+    /// Since when the greeting has waited (`welcome = 1`), for a mod that does not say when the
+    /// player is in the world.
+    since: Option<Instant>,
+    /// When «Далее» was pressed: the mod's status says so a second later, the window is not
+    /// opened again meanwhile.
+    pub(super) answered: Option<Instant>,
     /// The account as last seen, to repaint when it changes.
     seen: Option<Account>,
     /// An order waiting for the server's answer: its id and what it was (`buy_save`: bought, then
@@ -65,6 +69,32 @@ fn tf(key: &str, args: &[&dyn std::fmt::Display]) -> String {
     larp_core::i18n::format(key, args)
 }
 
+impl Page {
+    /// An order is waiting for the server's answer.
+    pub(super) fn waiting(&self) -> bool {
+        self.asked.is_some()
+    }
+}
+
+/// Opens the character editor with its preview: the preview first (`editor_open`: the player
+/// held still, out of a car, the others seeing the saved look), then Modmee's key pressed once
+/// the menu is shut.  Every way it can fail is said: Modmee not switched on (LinkoArts Launcher
+/// is asked to switch it on), its key not one that can be pressed, the mod not answering; the
+/// preview is ended again when the key cannot be pressed.
+pub(super) fn start_editor() -> Result<(), String> {
+    if !linkomods::editor_on() {
+        // LinkoArts Launcher gets it and switches it on; the game takes it at its next start.
+        let _ = linkomods::ask_enable("modmee");
+        return Err(t("welcome.editor.enabling").to_owned());
+    }
+    linkomods::multi_command("editor_open", &[])?;
+    if let Err(e) = linkomods::open_editor() {
+        let _ = linkomods::multi_command("editor_close", &[]);
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// The account the status file has now.
 pub(super) fn account() -> Option<Account> {
     linkomods::lobby().and_then(|l| l.account)
@@ -78,12 +108,17 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     }
     s.menu.look.welcome.at = Some(now);
     let lobby = linkomods::lobby();
-    // The «Home — меню» hint, while on a LinkoArts server.
+    // The player menu's purchase waiting for the server, and the «Home — меню» hint.
+    super::look::player::poll(s, lobby.as_ref(), now);
     super::look::player::hint(s, lobby.as_ref());
     poll_with(s, lobby.as_ref(), open)
 }
 
 fn poll_with(s: &mut State, lobby: Option<&Lobby>, open: bool) -> Poll {
+    poll_at(s, lobby, open, Instant::now())
+}
+
+fn poll_at(s: &mut State, lobby: Option<&Lobby>, open: bool, now: Instant) -> Poll {
     let page = &mut s.menu.look.welcome;
     let account = lobby.and_then(|l| l.account.clone());
     let mut changed = account != page.seen;
@@ -92,11 +127,13 @@ fn poll_with(s: &mut State, lobby: Option<&Lobby>, open: bool) -> Poll {
         changed = true;
     }
     let page = &mut s.menu.look.welcome;
+    let waits = account.as_ref().is_some_and(|a| a.welcome);
+    page.since = if waits { Some(page.since.unwrap_or(now)) } else { None };
+    let waited = page.since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
     page.seen = account;
-    if !open
-        && let Some(server) = linkomods::welcome_due(lobby, &page.opened)
-    {
-        page.opened = server;
+    // Shut by F10 or by leaving the server while it was up: open again when it is due.
+    let answered = page.answered.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(10));
+    if !answered && super::look::greet::due(lobby, open, waited) {
         return Poll::Open;
     }
     if changed && open { Poll::Repaint } else { Poll::Nothing }
@@ -308,15 +345,10 @@ pub(super) fn act(s: &mut State, item: Item) -> bool {
             }
         }
         // The editor, free to open whatever the look costs: nothing is paid before it is seen.
-        Item::Editor => {
-            if !linkomods::editor_on() {
-                s.menu.note = Some(t("welcome.editor.no_modmee").to_owned());
-            } else if let Err(e) = linkomods::multi_command("editor_open", &[]).and_then(|_| linkomods::open_editor()) {
-                s.menu.note = Some(e);
-            } else {
-                super::menu::close(s);
-            }
-        }
+        Item::Editor => match start_editor() {
+            Ok(()) => super::menu::close(s),
+            Err(e) => s.menu.note = Some(e),
+        },
         Item::Keep => {
             if s.menu.look.welcome.asked.is_some() {
                 s.menu.note = Some(t("welcome.refused.busy").to_owned());
@@ -487,20 +519,25 @@ mod tests {
     }
 
     #[test]
-    fn the_page_opens_by_itself_once_per_server_and_repaints_on_a_change() {
+    fn the_window_opens_in_the_world_until_next_and_the_page_repaints_on_a_change() {
         let mut s = state();
-        let lobby = |a: Account| Lobby { account: Some(a), ..Lobby::default() };
-        let greeted = lobby(account("free"));
-        assert_eq!(poll_with(&mut s, Some(&greeted), false), Poll::Open);
-        // Shut by the player without «Играть»: not opened again for this server.
-        assert_eq!(poll_with(&mut s, Some(&greeted), false), Poll::Nothing);
+        let lobby = |a: Account, in_world: bool| Lobby { state: "connected".into(), in_world: Some(in_world), account: Some(a), ..Lobby::default() };
+        let now = Instant::now();
+        // On the loading screen: not yet; in the world: open.
+        assert_eq!(poll_at(&mut s, Some(&lobby(account("free"), false)), false, now), Poll::Nothing);
+        assert_eq!(poll_at(&mut s, Some(&lobby(account("free"), true)), false, now), Poll::Open);
+        // Shut without «Далее» (F10, the server left): open again.
+        assert_eq!(poll_at(&mut s, Some(&lobby(account("free"), true)), false, now), Poll::Open);
+        // «Далее»: not again while the mod has not said so yet, nor once it has.
+        s.menu.look.welcome.answered = Some(now);
+        assert_eq!(poll_at(&mut s, Some(&lobby(account("free"), true)), false, now), Poll::Nothing);
+        let answered = Account { welcome: false, ..account("free") };
+        assert_eq!(poll_at(&mut s, Some(&lobby(answered, true)), false, now + Duration::from_secs(20)), Poll::Nothing);
         // Open, and the balance changes: shown again.
-        let richer = lobby(Account { mur_tokens: Some(70), ..account("free") });
-        assert_eq!(poll_with(&mut s, Some(&richer), true), Poll::Repaint);
-        assert_eq!(poll_with(&mut s, Some(&richer), true), Poll::Nothing);
-        // Another server greets: its page opens.
-        let other = lobby(Account { server: "Другой".into(), ..account("free") });
-        assert_eq!(poll_with(&mut s, Some(&other), false), Poll::Open);
+        let richer = lobby(Account { welcome: false, mur_tokens: Some(70), ..account("free") }, true);
+        assert_eq!(poll_at(&mut s, Some(&richer), true, now), Poll::Repaint);
+        assert_eq!(poll_at(&mut s, Some(&richer), true, now), Poll::Nothing);
+        let lobby = |a: Account| lobby(Account { welcome: false, ..a }, true);
         // An answer to an order is put at the foot.
         s.menu.look.welcome.asked = Some((5, "character_save"));
         let saved = lobby(Account { shop_answer: "5:character_save:ok".into(), ..account("free") });

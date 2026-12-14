@@ -533,20 +533,15 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
-    // LinkoArts: a LinkoArts server's welcome page: opened by itself the first time its greeting
-    // waits, and shown again when what the server said changes (`super::welcome`).
+    // LinkoArts: a LinkoArts server's welcome window: opened by itself once the player is in the
+    // world while its greeting waits, and shown again when what the server said changes
+    // (`super::welcome`, `super::look::greet`).
     if !classic(s) {
         let open = s.menu.open;
         match super::welcome::poll(s, now, open) {
             super::welcome::Poll::Open => {
-                s.menu.open = true;
-                super::set_menu_open(true);
-                #[cfg(windows)]
-                mouse::on_settings_opened();
-                s.menu.swallow = None;
-                s.menu.held = held;
-                super::look::to_server_tab(s);
-                show(s);
+                super::look::greet::open(s, super::look::greet::Step::Hello);
+                open_ours(s, held);
                 return true;
             }
             super::welcome::Poll::Repaint => show(s),
@@ -555,23 +550,44 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     }
 
     // LinkoArts: Home opens the player menu on a LinkoArts server (and shuts it); F10's own
-    // menu is left alone. In solo play and on a host's own server Home is not ours.
+    // menu is left alone. In solo play and on a host's own server Home is not ours. While a new
+    // look is being seen Home opens the window that keeps it.
     if raw_vks.contains(&HOME_VK) && !before.contains(&HOME_VK) && !linkomods::editor_key_just_sent() {
+        if s.menu.look.greet.open {
+            // The greeting is answered only with «Далее».
+            if s.menu.look.greet.step != super::look::greet::Step::Hello {
+                close(s);
+            }
+            s.menu.held = held;
+            return true;
+        }
         if s.menu.look.player.open {
             close(s);
             s.menu.held = held;
             return true;
         }
-        if !s.menu.open && !classic(s) && super::look::player::available(linkomods::lobby().as_ref()) {
-            super::look::player::open(s);
-            s.menu.open = true;
-            super::set_menu_open(true);
-            #[cfg(windows)]
-            mouse::on_settings_opened();
-            s.menu.swallow = None;
-            s.menu.held = held;
-            show(s);
+        let lobby = linkomods::lobby();
+        if !s.menu.open && !classic(s) && super::look::player::available(lobby.as_ref()) {
+            if lobby.as_ref().and_then(|l| l.account.as_ref()).is_some_and(|a| a.preview) {
+                super::look::greet::open(s, super::look::greet::Step::Keep);
+            } else {
+                super::look::player::open(s);
+            }
+            open_ours(s, held);
             return true;
+        }
+    }
+
+    // LinkoArts: the player menu's own keys (its search, Tab, Page Up and Down, Backspace), and
+    // «Готово» after a purchase shutting it.
+    if s.menu.look.player.open && super::look::player::tick(s, now) {
+        s.menu.held = held;
+        return true;
+    }
+    if s.menu.look.player.open && !classic(s) {
+        let fresh: Vec<u8> = raw_vks.iter().copied().filter(|vk| !before.contains(vk)).collect();
+        if !fresh.is_empty() && super::look::player::keys(s, &fresh) {
+            show(s);
         }
     }
 
@@ -660,9 +676,22 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     true
 }
 
+/// LinkoArts: the menu opened as one of ours (the welcome window, the player menu), the press
+/// that opened it not taken for one in it.
+fn open_ours(s: &mut State, held: u32) {
+    s.menu.open = true;
+    super::set_menu_open(true);
+    #[cfg(windows)]
+    mouse::on_settings_opened();
+    s.menu.swallow = None;
+    s.menu.held = held;
+    show(s);
+}
+
 pub(super) fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.look.player.open = false;
+    s.menu.look.greet.open = false;
     s.menu.review = None;
     s.menu.look.choosing = None;
     super::set_menu_open(false);
@@ -694,7 +723,11 @@ fn keep_cursor_in_view(s: &mut State) {
 }
 
 fn act_on(s: &mut State, act: u32) {
-    // LinkoArts: the player menu (Home) takes the press while it is open.
+    // LinkoArts: the welcome window, then the player menu (Home), take the press while open.
+    if s.menu.look.greet.open {
+        super::look::greet::act_on(s, act);
+        return;
+    }
     if s.menu.look.player.open {
         super::look::player::act_on(s, act);
         return;
@@ -1428,6 +1461,9 @@ fn show(s: &mut State) {
     s.menu.playtime = crate::playtime::minutes(Instant::now());
     if s.menu.review.is_some() {
         super::recommend::show(s);
+        return;
+    }
+    if s.menu.look.greet.open && super::look::greet::show(s) {
         return;
     }
     if s.menu.look.player.open && super::look::player::show(s) {

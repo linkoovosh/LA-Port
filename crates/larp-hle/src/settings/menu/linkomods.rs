@@ -266,6 +266,9 @@ pub(in crate::settings) struct Lobby {
     /// LinkoArts: what a LinkoArts server said of the account (the `[account]` section the
     /// multiplayer writes from release 7 on); `None` for a server that greets nobody.
     pub(in crate::settings) account: Option<Account>,
+    /// LinkoArts: the player is in the world, past the loading screen (`in_world`, release 9 on);
+    /// `None` from a mod that does not say.
+    pub(in crate::settings) in_world: Option<bool>,
 }
 
 /// LinkoArts: a LinkoArts server's greeting, the sign-in, the Mur-token balance and the
@@ -319,8 +322,32 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) kicked: String,
     /// A new look is being seen before it is kept (`preview = 1`).
     pub(in crate::settings) preview: bool,
+    /// The parts of Kerosene's F5 the server turns off (`locks = god,teleport`).
+    pub(in crate::settings) locks: Vec<String>,
+    /// An admin asked for «режим админа» (`admin_mode = 1`).
+    pub(in crate::settings) admin_mode: bool,
+    /// A mark stands on the map (`waypoint = 1`).
+    pub(in crate::settings) waypoint: bool,
+    /// The last purchase done in the world: its grant id, item, choice, state (`pending`,
+    /// `done`, `failed`) and why it failed.
+    pub(in crate::settings) grant: String,
+    pub(in crate::settings) grant_item: String,
+    pub(in crate::settings) grant_arg: String,
+    pub(in crate::settings) grant_state: String,
+    pub(in crate::settings) grant_reason: String,
     pub(in crate::settings) rules: Vec<String>,
     pub(in crate::settings) shop: Vec<ShopItem>,
+}
+
+impl Account {
+    /// What the server's shop asks for `item`, if it sells it.
+    pub(in crate::settings) fn price(&self, item: &str) -> Option<i64> {
+        self.shop.iter().find(|i| i.id == item).map(|i| i.price)
+    }
+
+    pub(in crate::settings) fn admin(&self) -> bool {
+        self.role == "admin"
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -396,6 +423,7 @@ fn parse_lobby(text: &str) -> Lobby {
             ("", "me") => lobby.me = v,
             ("", "players") => lobby.players = v.parse().unwrap_or(0),
             ("", "command") => lobby.command = v,
+            ("", "in_world") => lobby.in_world = Some(v == "1"),
             ("account", _) => {
                 let Some(a) = lobby.account.as_mut() else { continue };
                 match k {
@@ -417,6 +445,14 @@ fn parse_lobby(text: &str) -> Lobby {
                     "shop_message" => a.shop_message = v,
                     "kicked" => a.kicked = v,
                     "preview" => a.preview = v == "1",
+                    "locks" => a.locks = v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect(),
+                    "admin_mode" => a.admin_mode = v == "1",
+                    "waypoint" => a.waypoint = v == "1",
+                    "grant" => a.grant = v,
+                    "grant_item" => a.grant_item = v,
+                    "grant_arg" => a.grant_arg = v,
+                    "grant_state" => a.grant_state = v,
+                    "grant_reason" => a.grant_reason = v,
                     _ => {}
                 }
             }
@@ -503,25 +539,53 @@ pub(in crate::settings) fn editor_key_just_sent() -> bool {
     now_ms().saturating_sub(EDITOR_PRESSED.load(std::sync::atomic::Ordering::Relaxed)) < 1500
 }
 
+/// How long after the menu shuts the editor's key is pressed at the soonest: the online mod
+/// reads its orders about four times a second and takes the player out of a car first.
+const EDITOR_AFTER: std::time::Duration = std::time::Duration::from_millis(700);
+
 /// Opens Modmee's editor: its key pressed a moment from now, once F10 is shut (a thread of its
-/// own, so the menu's poll is not held up).
+/// own, so the menu's poll is not held up).  `Err` with a reason in the player's words when it
+/// cannot be: Modmee not switched on, or its key not one that can be pressed.
+///
+/// Made so it is not lost: the press waits until the keys and buttons that shut the menu are let
+/// go (a press while Enter is still down is swallowed with it), and it goes as the key's scan code
+/// with its virtual key, as a keyboard sends it, so a mod that reads raw input sees it too.
 #[cfg(windows)]
 pub(in crate::settings) fn open_editor() -> Result<(), String> {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MapVirtualKeyW,
+        SendInput,
+    };
+    if !editor_on() {
+        return Err(larp_core::i18n::text("welcome.editor.no_modmee").to_owned());
+    }
     let key = editor_key();
-    let vk = key_vk(&key).ok_or_else(|| format!("modmee.ini: editor_key = {key}"))?;
+    let vk = key_vk(&key).ok_or_else(|| larp_core::i18n::format("welcome.editor.bad_key", &[&key]))?;
     // The navigation keys are extended keys: without the flag Home arrives as the keypad's 7.
     let extended = matches!(vk, 0x21..=0x28 | 0x2D | 0x2E);
-    EDITOR_PRESSED.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: a plain query.
+    let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
+    EDITOR_PRESSED.store(now_ms() + EDITOR_AFTER.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(EDITOR_AFTER);
+        // Enter, Space, the mouse's buttons, Home: let go first (two seconds at most).
+        let down = |k: i32| (unsafe { GetAsyncKeyState(k) } as u16) & 0x8000 != 0;
+        for _ in 0..40 {
+            if ![0x0D, 0x20, 0x01, 0x02, 0x24, i32::from(vk)].into_iter().any(down) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        EDITOR_PRESSED.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
         let input = |up: bool| INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
-                    wVk: vk,
-                    wScan: 0,
-                    dwFlags: (if up { KEYEVENTF_KEYUP } else { 0 }) | (if extended { KEYEVENTF_EXTENDEDKEY } else { 0 }),
+                    wVk: if scan != 0 { 0 } else { vk },
+                    wScan: scan,
+                    dwFlags: (if up { KEYEVENTF_KEYUP } else { 0 })
+                        | (if extended { KEYEVENTF_EXTENDEDKEY } else { 0 })
+                        | (if scan != 0 { KEYEVENTF_SCANCODE } else { 0 }),
                     time: 0,
                     dwExtraInfo: 0,
                 },
@@ -542,14 +606,6 @@ pub(in crate::settings) fn open_editor() -> Result<(), String> {
     Err("Windows only".into())
 }
 
-/// The welcome page is to open by itself: a LinkoArts server greeted, its greeting not answered
-/// yet, and the page not opened for this server in this game already (`opened`, the server it
-/// was opened for).
-pub(in crate::settings) fn welcome_due(lobby: Option<&Lobby>, opened: &str) -> Option<String> {
-    let a = lobby?.account.as_ref()?;
-    (a.welcome && !a.server.is_empty() && a.server != opened).then(|| a.server.clone())
-}
-
 /// A lobby player's state in the menu's words.
 pub(in crate::settings) fn member_state(state: &str) -> &'static str {
     match (state, russian()) {
@@ -564,6 +620,75 @@ pub(in crate::settings) fn member_state(state: &str) -> &'static str {
         (_, true) => "в лобби",
         (_, false) => "in the lobby",
     }
+}
+
+/// LinkoArts: what a LinkoArts server sells in the Home menu (`mods\Multi\perks.ini`, written by
+/// the online mod's makers; the server checks every purchase against the same file):
+///
+/// ```ini
+/// [car]          ; cars, motorbikes, boats: spawn_car
+/// banshee = Banshee | Спортивные
+/// [air]          ; helicopters and planes: spawn_air
+/// buzzard = Buzzard | Вертолёты
+/// [place]        ; teleport_place
+/// airport = Аэропорт | x, y, z, heading
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Perks {
+    pub(in crate::settings) car: Vec<Perk>,
+    pub(in crate::settings) air: Vec<Perk>,
+    pub(in crate::settings) place: Vec<Perk>,
+}
+
+/// One thing of [`Perks`]: its id (the model, the place), its name, its group (none for a place
+/// unless the file gives a third part).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Perk {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) category: String,
+}
+
+pub(in crate::settings) fn perks() -> Perks {
+    let path = manifest_path().map(|p| p.with_file_name("Multi").join("perks.ini"));
+    parse_perks(&path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default())
+}
+
+pub(in crate::settings) fn parse_perks(text: &str) -> Perks {
+    let mut perks = Perks::default();
+    let mut section = "";
+    for raw in text.lines() {
+        let line = raw.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = match line.split(']').next().unwrap_or_default().trim_start_matches('[').trim() {
+                "car" => "car",
+                "air" => "air",
+                "place" => "place",
+                _ => "",
+            };
+            continue;
+        }
+        let Some((id, rest)) = line.split_once('=') else { continue };
+        let id = id.trim();
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)) {
+            continue;
+        }
+        let parts: Vec<&str> = rest.split('|').map(str::trim).collect();
+        let title = parts.first().copied().filter(|t| !t.is_empty()).unwrap_or(id).to_owned();
+        // A place's second part is where it is; its group, if any, comes third.
+        let category = if section == "place" { parts.get(2) } else { parts.get(1) }.copied().unwrap_or_default().to_owned();
+        let perk = Perk { id: id.to_owned(), title, category };
+        match section {
+            "car" => perks.car.push(perk),
+            "air" => perks.air.push(perk),
+            "place" => perks.place.push(perk),
+            _ => {}
+        }
+    }
+    perks
 }
 
 /// A mod F10 can ask LinkoArts Launcher to get and switch on (`mods\linkomods-offer.ini`):
@@ -1226,16 +1351,36 @@ mod tests {
         assert_eq!(a.rules, vec!["Без читов".to_owned()]);
         assert_eq!(a.shop, vec![ShopItem { id: "character_edit".into(), title: "Смена внешности".into(), price: 50 }]);
         assert_eq!(a.shop_answer, "7:buy:ok");
-        // Opened once per server: not again after the player shut it.
-        assert_eq!(welcome_due(Some(&lobby), "").as_deref(), Some("LinkoArts"));
-        assert_eq!(welcome_due(Some(&lobby), "LinkoArts"), None);
-        // An old multiplayer, or a server that greets nobody: no account, nothing opens.
+        assert_eq!(lobby.in_world, None, "a mod that does not say");
+        // An old multiplayer, or a server that greets nobody: no account.
         let old = parse_lobby("state=connected\ncode=ABC123\n");
         assert_eq!(old.account, None);
-        assert_eq!(welcome_due(Some(&old), ""), None);
+        // Stage 2: the player in the world, the locks, the admin mode, the map's mark, the grant.
+        let two = parse_lobby(
+            "state=connected\nin_world=1\n[account]\naccount_role=admin\nlocks=god, teleport\nadmin_mode=1\nwaypoint=1\n\
+             grant=g7\ngrant_item=spawn_car\ngrant_arg=banshee\ngrant_state=failed\ngrant_reason=no_room\n",
+        );
+        assert_eq!(two.in_world, Some(true));
+        let a = two.account.unwrap();
+        assert!(a.admin() && a.admin_mode && a.waypoint);
+        assert_eq!(a.locks, ["god", "teleport"]);
+        assert_eq!((a.grant.as_str(), a.grant_item.as_str(), a.grant_arg.as_str()), ("g7", "spawn_car", "banshee"));
+        assert_eq!((a.grant_state.as_str(), a.grant_reason.as_str()), ("failed", "no_room"));
         // No MurCHAT: no balance.
         let none = parse_lobby("[account]\nserver=Home\nmur_tokens=\nwelcome=0\n");
         assert_eq!(none.account.unwrap().mur_tokens, None);
+    }
+
+    #[test]
+    fn the_servers_list_of_things_for_sale_is_read() {
+        let p = parse_perks(
+            "; header\n[car]          ; cars\nbanshee = Banshee | Спортивные\n; comet = Comet | Спортивные\nbad id = X | Y\n\
+             [air]\nbuzzard = Buzzard | Вертолёты\n[place]\nairport = Аэропорт | 1.0, 2.0, 0.0, 90\nbeach = Пляж | 1, 2, 3, 0 | Пляжи\n[other]\nx = y\n",
+        );
+        assert_eq!(p.car, [Perk { id: "banshee".into(), title: "Banshee".into(), category: "Спортивные".into() }]);
+        assert_eq!(p.air.len(), 1);
+        assert_eq!(p.place[0], Perk { id: "airport".into(), title: "Аэропорт".into(), category: String::new() }, "the place's second part is where it is");
+        assert_eq!(p.place[1].category, "Пляжи");
     }
 
     #[test]

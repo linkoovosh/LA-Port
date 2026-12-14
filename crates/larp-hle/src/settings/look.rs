@@ -26,6 +26,9 @@ use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, 
 /// LinkoArts: the player menu of a LinkoArts server, on Home.
 pub(super) mod player;
 
+/// LinkoArts: a LinkoArts server's welcome window, and the window that keeps a new look.
+pub(super) mod greet;
+
 /// Where the cursor is in the new look.
 #[derive(Default)]
 pub(super) struct Place {
@@ -51,6 +54,8 @@ pub(super) struct Place {
     pub(super) welcome: super::welcome::Page,
     /// LinkoArts: the player menu on Home ([`player`]).
     pub(super) player: player::Menu,
+    /// LinkoArts: the welcome window ([`greet`]).
+    pub(super) greet: greet::Greet,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2329,6 +2334,9 @@ fn pick_row(s: &mut State, r: usize) -> bool {
 
 /// Takes `ev` in the new look. Whether the picture changed.
 pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
+    if s.menu.look.greet.open {
+        return greet::mouse(s, ev);
+    }
     if s.menu.look.player.open {
         return player::mouse(s, ev);
     }
@@ -2429,6 +2437,25 @@ const PINK: Rgb = (0x8B, 0x6C, 0xFF);
 const DIM: Rgb = (0x9A, 0x96, 0xAE);
 /// The ground of a dialog over the menu.
 const DIALOG: Rgb = (0x14, 0x11, 0x1E);
+
+// LinkoArts Online (stage 2): LinkoArts Launcher's own tokens (`LinkoArts-Online-дизайн.md`,
+// 2.0): one violet accent for the main action, the pick and the focus; green, amber and red
+// only for states.
+const GROUND: Rgb = (0x0C, 0x0B, 0x10);
+const GLASS: Rgb = (0x1C, 0x1A, 0x22);
+const RAISED: Rgb = (0x24, 0x21, 0x2C);
+const FG: Rgb = (0xF4, 0xF3, 0xF6);
+const ACCENT: Rgb = (0x6F, 0x4F, 0xF0);
+const ACCENT_HOVER: Rgb = (0x7F, 0x61, 0xF7);
+const ACCENT_FG: Rgb = (0xB8, 0xA8, 0xFF);
+const FOCUS: Rgb = (0xA5, 0x91, 0xFF);
+const OK: Rgb = (0x3C, 0xCF, 0x8E);
+const WARN: Rgb = (0xF4, 0xB1, 0x3E);
+const BAD: Rgb = (0xFF, 0x63, 0x69);
+/// `fg` at 36 %: what cannot be chosen.
+const FG4: Rgb = (0x5E, 0x5C, 0x66);
+/// White at 11 % on the glass: a secondary button, a chip.
+const FILL3: Rgb = (0x37, 0x35, 0x3D);
 
 const TITLE_FACE: &str = "Segoe UI Semibold";
 const HEAD_FACE: &str = "Segoe UI Semibold";
@@ -2704,6 +2731,33 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    /// A box with rounded corners, `a` of `rgb`.
+    #[allow(clippy::too_many_arguments)]
+    fn round_rect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, rgb: Rgb, a: f32) {
+        let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (hx, hy) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+        let r = r.min(hx).min(hy);
+        self.shape((x0, y0, x1, y1), rgb, a, true, |px, py| {
+            let qx = (px - cx).abs() - (hx - r);
+            let qy = (py - cy).abs() - (hy - r);
+            (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r
+        });
+    }
+
+    /// The outline of [`Canvas::round_rect`], `t` thick.
+    #[allow(clippy::too_many_arguments)]
+    fn round_outline(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, t: f32, rgb: Rgb, a: f32) {
+        let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (hx, hy) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+        let r = r.min(hx).min(hy);
+        self.shape((x0, y0, x1, y1), rgb, a, true, |px, py| {
+            let qx = (px - cx).abs() - (hx - r);
+            let qy = (py - cy).abs() - (hy - r);
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            d.abs() - t / 2.0
+        });
     }
 
     fn capsule(&mut self, x: f32, y: f32, w: f32, h: f32, rgb: Rgb) {

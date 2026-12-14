@@ -1,64 +1,155 @@
-//! LinkoArts: the player menu of a LinkoArts server, on Home (the mockup's "variant A").
+//! LinkoArts: the player menu of a LinkoArts server, on Home (`LinkoArts-Online-дизайн.md`, 2.2).
 //!
 //! While the game is on a LinkoArts server that keeps accounts (the online mod's `[account]` in
 //! `mods\Multi\status.ini`, `accounts` not `off`), Home opens a panel on the left, drawn like the
-//! new F10 (the same canvas, fonts and colours): at the top the player's initials, name, the
-//! server with how many play, and two chips, «Mur-токены N» and «$ N»; then the rows:
+//! new F10 (the same canvas and fonts, LinkoArts Launcher's colours): at the top the player's
+//! initials, name, the server with how many play, and the chips «◆ N токенов» and «$ N»; then the
+//! sections, the most used first:
 //!
-//! * «Персонаж»: the character editor with its preview and purchase (`super::super::welcome`);
-//! * «Магазин»: what the server sells;
-//! * «Игроки онлайн»;
-//! * «Правила сервера»: the message of the day and the rules;
-//! * «Пожаловаться»: a player, then why (`report` for the mod: `player`, `text`);
-//! * «Настройки»: F10's own menu;
-//! * «Выйти с сервера» (`leave`).
+//! 1. «Транспорт»: a car, motorbike or boat (5 ◆) or a helicopter or plane (10 ◆), from the
+//!    server's list (`mods\Multi\perks.ini`), by kind and group, with a search;
+//! 2. «Телепорт»: the map's mark (15 ◆) or a place of the list (5 ◆);
+//! 3. «Персонаж»: the character editor with its preview and purchase (`super::super::welcome`);
+//! 4. «Баланс»: the tokens, where to top them up, what was bought in this game;
+//! 5. «Игроки онлайн», 6. «Правила сервера», 7. «Пожаловаться», 8. «Настройки» (F10's own menu),
+//! 9. «Режим админа» (an admin's only: F5's locks lifted for them), «Выйти с сервера».
 //!
-//! Mouse and keyboard; Esc goes back a page and shuts it from the first, Home shuts it. In solo
-//! play and on a host's own server (no accounts) Home is left alone. A small «Home — меню» sits in
-//! the bottom left corner while the game is on such a server ([`hint`]).
+//! Every price is on its row before it is chosen; a purchase is confirmed in a window with the
+//! balance after it, waits for the server, and says plainly why it was refused (tokens not
+//! taken). The order is the online mod's: check here, `buy` with `item` and `arg`, and only the
+//! server's `ok` with a `grant` makes the car or the trip (`crate::shop` of the mod, world-sync).
+//!
+//! Mouse and keyboard; Esc goes back a page (and clears the search first), Home shuts it, 1–9
+//! open a section, letters type into the search. In solo play and on a host's own server (no
+//! accounts) Home is left alone. A small «Home — меню» sits in the bottom left corner while the
+//! game is on such a server ([`hint`]); it also says what came of a purchase once the menu is shut.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use super::super::menu::linkomods::{self, Account, Lobby};
+use super::super::menu::linkomods::{self, Account, Lobby, Perk, Perks};
 use super::super::welcome;
+use super::greet::tokens_text;
 use super::*;
+
+/// The shop's items for things done in the world (the online mod's `crate::shop`).
+const SPAWN_CAR: &str = "spawn_car";
+const SPAWN_AIR: &str = "spawn_air";
+const TELEPORT_PLACE: &str = "teleport_place";
+const TELEPORT_WAYPOINT: &str = "teleport_waypoint";
+
+/// The most a purchase may cost to be bought without asking, when the player said so.
+const NO_ASK_UP_TO: i64 = 5;
+
+/// How long the server is waited for, and how long «Готово» stays before the menu shuts.
+const ANSWER_WAIT: Duration = Duration::from_secs(10);
+const DONE_FOR: Duration = Duration::from_millis(600);
+
+/// How long a word about a purchase stays in the corner once the menu is shut.
+const EVENT_FOR: Duration = Duration::from_secs(6);
 
 /// The pages of the menu.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::settings) enum Page {
     #[default]
     Main,
+    Transport,
+    Teleport,
     Character,
-    Shop,
+    Balance,
     Players,
     Rules,
     ReportWho,
     ReportWhy,
 }
 
-/// What the menu keeps while it is open.
+/// A purchase being confirmed, then waited for.
+#[derive(Debug, Clone, PartialEq)]
+struct Buy {
+    item: &'static str,
+    arg: String,
+    title: String,
+    /// The group and what will happen («Спортивные · появится перед вами»).
+    detail: String,
+    price: i64,
+    state: BuyState,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum BuyState {
+    Ask,
+    Waiting { id: u64, since: Instant },
+    Done { at: Instant },
+    /// Why not, and whether it was for want of tokens («Пополнить» beside «Понятно»).
+    Refused { why: String, short: bool },
+}
+
+/// A window over the panel.
+#[derive(Debug, Clone, PartialEq)]
+enum Dialog {
+    Buy(Buy),
+    Leave,
+    Admin,
+}
+
+/// One purchase of this game, for the balance page and «Повторить».
+#[derive(Debug, Clone, PartialEq)]
+struct Bought {
+    item: &'static str,
+    arg: String,
+    title: String,
+    price: i64,
+    at: String,
+}
+
+/// What the menu keeps while it is open (and some of it for the whole game).
 #[derive(Debug, Default)]
 pub(in crate::settings) struct Menu {
     pub(in crate::settings) open: bool,
     pub(in crate::settings) page: Page,
     row: usize,
+    /// The first row shown (a long list scrolls).
+    top: usize,
     /// Who is being reported.
     who: Option<String>,
+    /// What is typed into the search of «Транспорт» or «Телепорт».
+    search: String,
+    /// «Транспорт»: the air (helicopters and planes) instead of the ground.
+    air: bool,
+    /// «Транспорт», «Телепорт»: the group shown, by its place among the groups.
+    group: usize,
+    dialog: Option<Dialog>,
+    /// The button of the dialog the keyboard is on (the last is the main one).
+    focus: usize,
+    /// «Не спрашивать до конца игры (до 5 ◆)».
+    no_ask: bool,
+    /// What was bought in this game, the newest last.
+    bought: Vec<Bought>,
+    /// The server's list, read when the menu opens.
+    perks: Perks,
     /// The hint shown, by what it says (empty: none).
     hint: String,
+    /// A word about a purchase for the corner, and since when.
+    event: Option<(String, Instant)>,
+    /// The last grant seen in the status (`<id>:<state>`), to say once when one fails.
+    grant_seen: String,
 }
 
 /// What a row does.
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Go(Page),
-    Back,
+    /// A thing of the server's list to buy (or the same again: «Повторить»).
+    Perk { item: &'static str, arg: String, title: String, group: String },
+    /// A trip to the map's mark.
+    Waypoint,
     /// A row of the welcome page's character section.
     Welcome(Item),
-    Buy(String),
     Player(String),
     Reason(&'static str),
+    Refill,
     Settings,
+    Admin,
     Leave,
     /// Text only.
     Info,
@@ -71,10 +162,18 @@ struct Row {
     kind: Kind,
     dim: bool,
     pending: bool,
+    /// The price on its chip.
+    price: Option<i64>,
+    /// Why it cannot be had now, under the label (red).
+    reason: Option<String>,
+    /// A line above the row (the main page's second group).
+    rule_above: bool,
+    /// «Режим админа»: on or off.
+    toggle: Option<bool>,
 }
 
 fn row(label: impl Into<String>, value: impl Into<String>, kind: Kind) -> Row {
-    Row { label: label.into(), value: value.into(), kind, dim: false, pending: false }
+    Row { label: label.into(), value: value.into(), kind, dim: false, pending: false, price: None, reason: None, rule_above: false, toggle: None }
 }
 
 /// The reasons a player is reported for: their text key, and what the server is told.
@@ -93,42 +192,146 @@ pub(in crate::settings) fn available(lobby: Option<&Lobby>) -> bool {
         .is_some_and(|a| !a.accounts.is_empty() && a.accounts != "off")
 }
 
-/// The rows of `page`.
-fn rows(page: Page, lobby: &Lobby, a: &Account, who: Option<&str>) -> Vec<Row> {
-    let back = || row(t("player.back"), "", Kind::Back);
+/// A text as the search compares it: lower case, «ё» as «е».
+fn folded(text: &str) -> String {
+    text.to_lowercase().replace('ё', "е")
+}
+
+/// The groups of `list`, in the file's order.
+fn groups(list: &[Perk]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in list {
+        if !p.category.is_empty() && !out.contains(&p.category) {
+            out.push(p.category.clone());
+        }
+    }
+    out
+}
+
+/// The list of «Транспорт» (by its kind) or «Телепорт», as the search and the group pick it.
+fn shown<'a>(list: &'a [Perk], search: &str, group: Option<&str>) -> Vec<&'a Perk> {
+    let want = folded(search.trim());
+    list.iter()
+        .filter(|p| {
+            if want.is_empty() {
+                group.is_none_or(|g| p.category == g)
+            } else {
+                folded(&p.title).contains(&want) || folded(&p.category).contains(&want) || p.id.contains(&want)
+            }
+        })
+        .collect()
+}
+
+/// The price chip's row for `item`, and why it cannot be had (tokens short, not sold).
+fn priced(mut r: Row, a: &Account, item: &str) -> Row {
+    match a.price(item) {
+        Some(p) => {
+            r.price = Some(p);
+            if let Some(have) = a.mur_tokens
+                && have < p
+            {
+                r.dim = true;
+                r.reason = Some(larp_core::i18n::format("player.short", &[&(p - have)]));
+            }
+        }
+        None => {
+            r.dim = true;
+            r.reason = Some(t("player.not_sold").to_owned());
+        }
+    }
+    r
+}
+
+/// The rows of the menu as it stands.
+fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
     let others: Vec<&linkomods::Member> = lobby.members.iter().filter(|m| m.name != lobby.me).collect();
-    match page {
-        Page::Main => vec![
-            row(t("player.character"), "", Kind::Go(Page::Character)),
-            row(t("player.shop"), "", Kind::Go(Page::Shop)),
-            row(t("player.players"), lobby.players.max(1).to_string(), Kind::Go(Page::Players)),
-            row(t("player.rules"), "", Kind::Go(Page::Rules)),
-            row(t("player.report"), "", Kind::Go(Page::ReportWho)),
-            row(t("player.settings"), "F10", Kind::Settings),
-            row(t("player.leave"), "", Kind::Leave),
-        ],
-        Page::Character => {
-            let mut out = vec![back()];
-            let items = if a.preview { [Item::Editor, Item::Keep, Item::Cancel].to_vec() } else { [Item::Editor, Item::SaveCharacter].to_vec() };
-            for item in items {
-                if let Some((label, value, dim, pending)) = welcome::row(item, a, &welcome::Page::default()) {
-                    out.push(Row { label, value, kind: Kind::Welcome(item), dim, pending });
-                }
+    let from = |items: &[&str]| items.iter().filter_map(|i| a.price(i)).min();
+    let from_text = |items: &[&str]| from(items).map_or_else(|| t("player.not_sold").to_owned(), |p| larp_core::i18n::format("player.from", &[&p]));
+    match m.page {
+        Page::Main => {
+            let mut out = vec![
+                Row { dim: from(&[SPAWN_CAR, SPAWN_AIR]).is_none(), ..row(t("player.transport"), from_text(&[SPAWN_CAR, SPAWN_AIR]), Kind::Go(Page::Transport)) },
+                Row {
+                    dim: from(&[TELEPORT_PLACE, TELEPORT_WAYPOINT]).is_none(),
+                    ..row(t("player.teleport"), from_text(&[TELEPORT_PLACE, TELEPORT_WAYPOINT]), Kind::Go(Page::Teleport))
+                },
+                row(t("player.character"), t("player.character.value"), Kind::Go(Page::Character)),
+                row(t("player.balance"), a.mur_tokens.map_or_else(|| "—".to_owned(), |n| format!("{n} ◆")), Kind::Go(Page::Balance)),
+                Row { rule_above: true, ..row(t("player.players"), lobby.players.max(1).to_string(), Kind::Go(Page::Players)) },
+                row(t("player.rules"), "", Kind::Go(Page::Rules)),
+                row(t("player.report"), "", Kind::Go(Page::ReportWho)),
+                row(t("player.settings"), "F10", Kind::Settings),
+            ];
+            if a.admin() {
+                out.push(Row { toggle: Some(a.admin_mode), ..row(t("player.admin"), "", Kind::Admin) });
+            }
+            out.push(row(t("player.leave"), "", Kind::Leave));
+            out
+        }
+        Page::Transport => {
+            let (list, item) = if m.air { (&m.perks.air, SPAWN_AIR) } else { (&m.perks.car, SPAWN_CAR) };
+            let mut out = Vec::new();
+            if let Some(b) = m.bought.iter().rev().find(|b| b.item == item) {
+                let label = larp_core::i18n::format("player.again", &[&b.title]);
+                out.push(priced(row(label, "", Kind::Perk { item, arg: b.arg.clone(), title: b.title.clone(), group: String::new() }), a, item));
+            }
+            let groups = groups(list);
+            let group = groups.get(m.group.min(groups.len().saturating_sub(1))).map(String::as_str);
+            for p in shown(list, &m.search, group) {
+                out.push(priced(row(p.title.clone(), "", Kind::Perk { item, arg: p.id.clone(), title: p.title.clone(), group: p.category.clone() }), a, item));
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t(if m.search.is_empty() { "player.list.empty" } else { "player.list.nothing" }), "", Kind::Info) });
             }
             out
         }
-        Page::Shop => {
-            let mut out = vec![back()];
-            for item in &a.shop {
-                out.push(row(item.title.clone(), larp_core::i18n::format("player.shop.price", &[&item.price]), Kind::Buy(item.id.clone())));
+        Page::Teleport => {
+            let mut out = Vec::new();
+            let mut mark = priced(row(t("player.waypoint"), "", Kind::Waypoint), a, TELEPORT_WAYPOINT);
+            if mark.reason.is_none() && !a.waypoint {
+                mark.dim = true;
+                mark.reason = Some(t("player.refused.no_waypoint").to_owned());
             }
-            if a.shop.is_empty() {
-                out.push(Row { dim: true, ..row(t("player.shop.none"), "", Kind::Info) });
+            out.push(mark);
+            if let Some(b) = m.bought.iter().rev().find(|b| b.item == TELEPORT_PLACE) {
+                let label = larp_core::i18n::format("player.again", &[&b.title]);
+                out.push(priced(row(label, "", Kind::Perk { item: TELEPORT_PLACE, arg: b.arg.clone(), title: b.title.clone(), group: String::new() }), a, TELEPORT_PLACE));
+            }
+            let groups = groups(&m.perks.place);
+            let group = groups.get(m.group.min(groups.len().saturating_sub(1))).map(String::as_str);
+            for p in shown(&m.perks.place, &m.search, group) {
+                out.push(priced(
+                    row(p.title.clone(), "", Kind::Perk { item: TELEPORT_PLACE, arg: p.id.clone(), title: p.title.clone(), group: p.category.clone() }),
+                    a,
+                    TELEPORT_PLACE,
+                ));
+            }
+            if !m.search.is_empty() && out.len() == 1 {
+                out.push(Row { dim: true, ..row(t("player.list.nothing"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::Character => {
+            let items = if a.preview { [Item::Editor, Item::Keep, Item::Cancel].to_vec() } else { [Item::Editor, Item::SaveCharacter].to_vec() };
+            items
+                .into_iter()
+                .filter_map(|item| welcome::row(item, a, &welcome::Page::default()).map(|(label, value, dim, pending)| Row { dim, pending, ..row(label, value, Kind::Welcome(item)) }))
+                .collect()
+        }
+        Page::Balance => {
+            let mut out = vec![row(t("player.refill"), t("player.refill.value"), Kind::Refill)];
+            let mut first = true;
+            for b in m.bought.iter().rev().take(10) {
+                out.push(Row { rule_above: first, ..row(format!("{} · {} ◆", b.title, b.price), b.at.clone(), Kind::Info) });
+                first = false;
+            }
+            if m.bought.is_empty() {
+                out.push(Row { dim: true, rule_above: true, ..row(t("player.bought.none"), "", Kind::Info) });
             }
             out
         }
         Page::Players => {
-            let mut out = vec![back()];
+            let mut out = Vec::new();
             let me = if lobby.me.is_empty() { a.signed_in.clone() } else { lobby.me.clone() };
             out.push(row(me, t("player.players.you"), Kind::Info));
             for m in &others {
@@ -141,35 +344,30 @@ fn rows(page: Page, lobby: &Lobby, a: &Account, who: Option<&str>) -> Vec<Row> {
             out
         }
         Page::Rules => {
-            let mut out = vec![back()];
+            let mut out = Vec::new();
             if !a.motd.is_empty() {
                 out.push(row(a.motd.clone(), "", Kind::Info));
             }
             for (i, r) in a.rules.iter().enumerate() {
                 out.push(row(format!("{}. {r}", i + 1), "", Kind::Info));
             }
-            if a.motd.is_empty() && a.rules.is_empty() {
+            if out.is_empty() {
                 out.push(Row { dim: true, ..row(t("player.rules.none"), "", Kind::Info) });
             }
             out
         }
         Page::ReportWho => {
-            let mut out = vec![back()];
-            for m in others.iter().filter(|m| m.state != "left") {
-                out.push(row(m.name.clone(), t("player.report.pick"), Kind::Player(m.name.clone())));
-            }
-            if out.len() == 1 {
+            let mut out: Vec<Row> = others
+                .iter()
+                .filter(|m| m.state != "left")
+                .map(|m| row(m.name.clone(), t("player.report.pick"), Kind::Player(m.name.clone())))
+                .collect();
+            if out.is_empty() {
                 out.push(Row { dim: true, ..row(t("player.report.nobody"), "", Kind::Info) });
             }
             out
         }
-        Page::ReportWhy => {
-            let mut out = vec![back()];
-            for (key, _) in REASONS {
-                out.push(row(t(key), who.unwrap_or_default().to_owned(), Kind::Reason(key)));
-            }
-            out
-        }
+        Page::ReportWhy => REASONS.iter().map(|(key, _)| row(t(key), m.who.clone().unwrap_or_default(), Kind::Reason(key))).collect(),
     }
 }
 
@@ -177,31 +375,69 @@ fn rows(page: Page, lobby: &Lobby, a: &Account, who: Option<&str>) -> Vec<Row> {
 fn title(page: Page) -> &'static str {
     t(match page {
         Page::Main => "player.title",
+        Page::Transport => "player.transport",
+        Page::Teleport => "player.teleport",
         Page::Character => "player.character",
-        Page::Shop => "player.shop",
+        Page::Balance => "player.balance",
         Page::Players => "player.players",
         Page::Rules => "player.rules",
         Page::ReportWho | Page::ReportWhy => "player.report",
     })
 }
 
-/// Opens the menu at its first page.
-pub(in crate::settings) fn open(s: &mut State) {
-    s.menu.look.player = Menu { open: true, hint: std::mem::take(&mut s.menu.look.player.hint), ..Menu::default() };
+/// The keys at the foot of the page.
+fn foot(m: &Menu) -> &'static str {
+    t(match (&m.dialog, m.page) {
+        (Some(Dialog::Buy(b)), _) if b.state == BuyState::Ask => "player.foot.buy",
+        (Some(_), _) => "player.foot.ask",
+        (None, Page::Main) => "player.foot.main",
+        (None, Page::Transport) => "player.foot.transport",
+        (None, Page::Teleport) => "player.foot.teleport",
+        (None, _) => "player.foot",
+    })
 }
 
-/// One step back: the page before, or the menu shut from the first.
+/// Opens the menu at its first page (what was bought in this game is kept).
+pub(in crate::settings) fn open(s: &mut State) {
+    let old = std::mem::take(&mut s.menu.look.player);
+    s.menu.look.player = Menu {
+        open: true,
+        perks: linkomods::perks(),
+        hint: old.hint,
+        bought: old.bought,
+        no_ask: old.no_ask,
+        air: old.air,
+        event: old.event,
+        grant_seen: old.grant_seen,
+        ..Menu::default()
+    };
+}
+
+fn go(m: &mut Menu, page: Page) {
+    m.page = page;
+    m.row = 0;
+    m.top = 0;
+    m.search.clear();
+    m.group = 0;
+}
+
+/// One step back: the search cleared, the page before, or the menu shut from the first.
 fn back(s: &mut State) {
     let m = &mut s.menu.look.player;
-    m.row = 0;
-    m.page = match m.page {
-        Page::Main => {
-            super::super::menu::close(s);
-            return;
+    if !m.search.is_empty() {
+        m.search.clear();
+        m.row = 0;
+        m.top = 0;
+        return;
+    }
+    match m.page {
+        Page::Main => super::super::menu::close(s),
+        Page::ReportWhy => {
+            m.page = Page::ReportWho;
+            m.row = 0;
         }
-        Page::ReportWhy => Page::ReportWho,
-        _ => Page::Main,
-    };
+        _ => go(m, Page::Main),
+    }
 }
 
 /// The menu's share of a press.
@@ -212,76 +448,458 @@ pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
 }
 
 fn act_with(s: &mut State, act: u32, lobby: &Lobby, a: &Account) {
+    if s.menu.look.player.dialog.is_some() {
+        dialog_act(s, act, a);
+        return;
+    }
     let m = &s.menu.look.player;
-    let list = rows(m.page, lobby, a, m.who.as_deref());
+    let list = rows(m, lobby, a);
     let n = list.len().max(1);
     let at = m.row.min(n - 1);
+    let has_groups = matches!(m.page, Page::Transport | Page::Teleport) && m.search.is_empty() && group_count(m) > 1;
     s.menu.note = None;
     if act & UP != 0 {
         s.menu.look.player.row = (at + n - 1) % n;
     } else if act & DOWN != 0 {
         s.menu.look.player.row = (at + 1) % n;
+    } else if act & (LEFT | RIGHT) != 0 && has_groups {
+        let m = &mut s.menu.look.player;
+        let g = group_count(m);
+        m.group = if act & LEFT != 0 { (m.group + g - 1) % g } else { (m.group + 1) % g };
+        m.row = 0;
+        m.top = 0;
     } else if act & (BACK | LEFT) != 0 {
         back(s);
     } else if act & (CONFIRM | RIGHT) != 0
         && let Some(r) = list.get(at)
     {
+        choose(s, r.kind.clone(), a);
+    }
+}
+
+fn group_count(m: &Menu) -> usize {
+    match m.page {
+        Page::Transport => groups(if m.air { &m.perks.air } else { &m.perks.car }).len(),
+        Page::Teleport => groups(&m.perks.place).len(),
+        _ => 0,
+    }
+}
+
+/// Enter on a row.
+fn choose(s: &mut State, kind: Kind, a: &Account) {
+    let m = &mut s.menu.look.player;
+    match kind {
+        Kind::Go(page) => go(m, page),
+        Kind::Welcome(item) => {
+            welcome::act(s, item);
+        }
+        Kind::Perk { item, arg, title, group } => {
+            let effect = t(match item {
+                SPAWN_CAR => "player.effect.car",
+                SPAWN_AIR => "player.effect.air",
+                _ => "player.effect.place",
+            });
+            let detail = if group.is_empty() { effect.to_owned() } else { format!("{group} · {effect}") };
+            ask_buy(s, item, arg, title, detail, a);
+        }
+        Kind::Waypoint => {
+            if !a.waypoint {
+                s.menu.note = Some(t("player.refused.no_waypoint").to_owned());
+                return;
+            }
+            ask_buy(s, TELEPORT_WAYPOINT, String::new(), t("player.waypoint").to_owned(), t("player.effect.waypoint").to_owned(), a);
+        }
+        Kind::Player(name) => {
+            m.who = Some(name);
+            m.page = Page::ReportWhy;
+            m.row = 0;
+        }
+        Kind::Reason(key) => {
+            let reason = REASONS.iter().find(|(k, _)| *k == key).map_or("other", |(_, r)| r);
+            let who = m.who.clone().unwrap_or_default();
+            s.menu.note = Some(match linkomods::multi_command("report", &[("player", &who), ("text", reason)]) {
+                Ok(_) => larp_core::i18n::format("player.report.sent", &[&who]),
+                Err(e) => e,
+            });
+            let m = &mut s.menu.look.player;
+            go(m, Page::Main);
+            m.who = None;
+        }
+        Kind::Refill => s.menu.note = Some(t("player.refill.about").to_owned()),
+        Kind::Settings => {
+            // F10's own menu, in place of this one.
+            m.open = false;
+            m.page = Page::Main;
+        }
+        Kind::Admin => {
+            if a.admin_mode {
+                s.menu.note = Some(match linkomods::multi_command("admin_mode", &[("value", "off")]) {
+                    Ok(_) => t("player.admin.off").to_owned(),
+                    Err(e) => e,
+                });
+            } else {
+                m.dialog = Some(Dialog::Admin);
+                m.focus = 1;
+            }
+        }
+        Kind::Leave => {
+            m.dialog = Some(Dialog::Leave);
+            m.focus = 0;
+        }
+        Kind::Info => {}
+    }
+}
+
+/// A purchase chosen: checked here first (signed in, sold, tokens enough), then confirmed, or
+/// bought at once when the player said not to ask for one this cheap.
+fn ask_buy(s: &mut State, item: &'static str, arg: String, title: String, detail: String, a: &Account) {
+    if a.signed_in.is_empty() {
+        s.menu.note = Some(refusal("not_signed_in", 0, None));
+        return;
+    }
+    let Some(price) = a.price(item) else {
+        s.menu.note = Some(refusal("not_sold", 0, None));
+        return;
+    };
+    if let Some(have) = a.mur_tokens
+        && have < price
+    {
+        // Short: the balance page says where to top up.
         let m = &mut s.menu.look.player;
-        match r.kind.clone() {
-            Kind::Go(page) => {
-                m.page = page;
-                m.row = 0;
-            }
-            Kind::Back => back(s),
-            Kind::Welcome(item) => {
-                welcome::act(s, item);
-            }
-            Kind::Buy(id) => {
-                if id == "character_edit" {
-                    // A change of look is bought after it is seen: the character page.
-                    m.page = Page::Character;
-                    m.row = 0;
-                    s.menu.note = Some(t("player.shop.through_character").to_owned());
-                } else {
-                    s.menu.note = Some(match linkomods::multi_command("buy", &[("item", &id)]) {
-                        Ok(_) => t("player.shop.buying").to_owned(),
+        go(m, Page::Balance);
+        s.menu.note = Some(refusal("insufficient_tokens", price, Some(have)));
+        return;
+    }
+    let buy = Buy { item, arg, title, detail, price, state: BuyState::Ask };
+    let m = &mut s.menu.look.player;
+    m.dialog = Some(Dialog::Buy(buy));
+    m.focus = 1;
+    if m.no_ask && price <= NO_ASK_UP_TO {
+        send_buy(s);
+    }
+}
+
+/// The purchase of the dialog sent to the mod (`buy` with `item` and `arg`).
+fn send_buy(s: &mut State) {
+    let Some(Dialog::Buy(buy)) = s.menu.look.player.dialog.as_mut() else { return };
+    let mut keys: Vec<(&str, &str)> = vec![("item", buy.item)];
+    if !buy.arg.is_empty() {
+        keys.push(("arg", &buy.arg));
+    }
+    buy.state = match linkomods::multi_command("buy", &keys) {
+        Ok(id) => BuyState::Waiting { id, since: Instant::now() },
+        Err(e) => BuyState::Refused { why: e, short: false },
+    };
+}
+
+/// The buttons of the dialog, left to right; the last is the main one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DButton {
+    Cancel,
+    Buy,
+    Refill,
+    Understood,
+    No,
+    Yes,
+}
+
+fn dialog_buttons(d: &Dialog) -> Vec<DButton> {
+    match d {
+        Dialog::Buy(b) => match &b.state {
+            BuyState::Ask | BuyState::Waiting { .. } | BuyState::Done { .. } => vec![DButton::Cancel, DButton::Buy],
+            BuyState::Refused { short: true, .. } => vec![DButton::Refill, DButton::Understood],
+            BuyState::Refused { .. } => vec![DButton::Understood],
+        },
+        Dialog::Leave | Dialog::Admin => vec![DButton::No, DButton::Yes],
+    }
+}
+
+fn dialog_act(s: &mut State, act: u32, a: &Account) {
+    let m = &mut s.menu.look.player;
+    let Some(d) = m.dialog.clone() else { return };
+    // Waiting for the server: nothing more is sent, nothing is shut.
+    if matches!(d, Dialog::Buy(Buy { state: BuyState::Waiting { .. } | BuyState::Done { .. }, .. })) {
+        return;
+    }
+    let list = dialog_buttons(&d);
+    let n = list.len();
+    let at = m.focus.min(n - 1);
+    if act & (LEFT | UP) != 0 {
+        m.focus = (at + n - 1) % n;
+    } else if act & (RIGHT | DOWN) != 0 {
+        m.focus = (at + 1) % n;
+    } else if act & BACK != 0 {
+        m.dialog = None;
+    } else if act & CONFIRM != 0 {
+        press(s, list[at], a);
+    }
+}
+
+fn press(s: &mut State, b: DButton, a: &Account) {
+    let m = &mut s.menu.look.player;
+    match b {
+        DButton::Cancel | DButton::No | DButton::Understood => m.dialog = None,
+        DButton::Refill => {
+            m.dialog = None;
+            go(m, Page::Balance);
+            s.menu.note = Some(t("player.refill.about").to_owned());
+        }
+        DButton::Buy => send_buy(s),
+        DButton::Yes => {
+            let d = m.dialog.take();
+            match d {
+                Some(Dialog::Leave) => {
+                    let note = linkomods::multi_command("leave", &[]).err();
+                    super::super::menu::close(s);
+                    s.menu.note = note;
+                }
+                Some(Dialog::Admin) if a.admin() => {
+                    s.menu.note = Some(match linkomods::multi_command("admin_mode", &[("value", "on")]) {
+                        Ok(_) => t("player.admin.on").to_owned(),
                         Err(e) => e,
                     });
                 }
+                _ => {}
             }
-            Kind::Player(name) => {
-                m.who = Some(name);
-                m.page = Page::ReportWhy;
-                m.row = 1;
-            }
-            Kind::Reason(key) => {
-                let reason = REASONS.iter().find(|(k, _)| *k == key).map_or("other", |(_, r)| r);
-                let who = m.who.clone().unwrap_or_default();
-                s.menu.note = Some(match linkomods::multi_command("report", &[("player", &who), ("text", reason)]) {
-                    Ok(_) => larp_core::i18n::format("player.report.sent", &[&who]),
-                    Err(e) => e,
-                });
-                m.page = Page::Main;
-                m.row = 0;
-                m.who = None;
-            }
-            Kind::Settings => {
-                // F10's own menu, in place of this one.
-                m.open = false;
-                m.page = Page::Main;
-            }
-            Kind::Leave => {
-                let note = linkomods::multi_command("leave", &[]).err();
-                super::super::menu::close(s);
-                s.menu.note = note;
-            }
-            Kind::Info => {}
         }
     }
 }
 
-/// Where a row of the last picture is, for the mouse.
-static HITS: Mutex<Vec<([f32; 4], usize)>> = Mutex::new(Vec::new());
+/// Why a purchase was refused, in the player's words (`LinkoArts-Online-дизайн.md`, 2.3): the
+/// server's code, or the mod's own.
+fn refusal(code: &str, price: i64, have: Option<i64>) -> String {
+    let key = match code {
+        "insufficient_tokens" => {
+            return match have {
+                Some(have) if price > 0 => larp_core::i18n::format("player.refused.short", &[&price, &have]),
+                _ => t("player.refused.insufficient_tokens").to_owned(),
+            };
+        }
+        "daily_limit" | "limit" => "player.refused.daily_limit",
+        "rate_limited" => "player.refused.rate_limited",
+        "murchat_unavailable" => "player.refused.murchat_unavailable",
+        "not_signed_in" | "auth_required" => "player.refused.not_signed_in",
+        "bad_arg" | "unknown_item" | "not_sold" | "bad arg" | "bad item" => "player.refused.not_sold",
+        "accounts_off" => "player.refused.accounts_off",
+        "no_waypoint" => "player.refused.no_waypoint",
+        "no_room" | "blocked" => "player.refused.no_room",
+        "busy" => "player.refused.busy",
+        "previewing" => "player.refused.previewing",
+        "not_connected" => "player.refused.not_connected",
+        "timeout" => "player.refused.timeout",
+        other => return larp_core::i18n::format("player.refused.other", &[&other]),
+    };
+    t(key).to_owned()
+}
+
+/// The menu's own keys, newly down: 1–9 on the first page, Tab (the kind of transport), Page Up
+/// and Down, Space (the dialog's box), letters and digits into the search, Backspace. Whether the
+/// picture changed.
+pub(in crate::settings) fn keys(s: &mut State, fresh: &[u8]) -> bool {
+    let lobby = linkomods::lobby().unwrap_or_default();
+    let a = lobby.account.clone().unwrap_or_default();
+    keys_with(s, fresh, &lobby, &a, typed)
+}
+
+fn keys_with(s: &mut State, fresh: &[u8], lobby: &Lobby, a: &Account, typed: fn(u8) -> Option<char>) -> bool {
+    let mut changed = false;
+    for &vk in fresh {
+        let m = &mut s.menu.look.player;
+        if let Some(d) = &m.dialog {
+            // Space ticks «Не спрашивать» on a cheap purchase.
+            if vk == 0x20
+                && let Dialog::Buy(b) = d
+                && b.state == BuyState::Ask
+                && b.price <= NO_ASK_UP_TO
+            {
+                m.no_ask = !m.no_ask;
+                changed = true;
+            }
+            continue;
+        }
+        let searching = matches!(m.page, Page::Transport | Page::Teleport);
+        match vk {
+            0x09 if m.page == Page::Transport => {
+                m.air = !m.air;
+                m.group = 0;
+                m.row = 0;
+                m.top = 0;
+                changed = true;
+            }
+            0x21 | 0x22 => {
+                let n = rows(m, lobby, a).len().max(1);
+                m.row = if vk == 0x21 { m.row.saturating_sub(8) } else { (m.row + 8).min(n - 1) };
+                changed = true;
+            }
+            0x08 => {
+                if searching && !m.search.is_empty() {
+                    m.search.pop();
+                    m.row = 0;
+                    m.top = 0;
+                } else {
+                    back(s);
+                }
+                changed = true;
+            }
+            0x31..=0x39 | 0x61..=0x69 if m.page == Page::Main => {
+                let n = usize::from(if vk >= 0x61 { vk - 0x60 } else { vk - 0x30 });
+                let list = rows(m, lobby, a);
+                // The numbered rows: all but «Выйти с сервера».
+                if let Some(r) = list.get(n - 1).filter(|r| r.kind != Kind::Leave) {
+                    m.row = n - 1;
+                    choose(s, r.kind.clone(), a);
+                    changed = true;
+                }
+            }
+            _ if searching => {
+                if let Some(c) = typed(vk)
+                    && m.search.chars().count() < 30
+                {
+                    // Space only between words.
+                    if c != ' ' || !m.search.is_empty() {
+                        m.search.push(c);
+                        m.row = 0;
+                        m.top = 0;
+                        changed = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// The character a key puts down on the game window's keyboard layout (Cyrillic on a Russian
+/// one), lower case; `None` for a key that writes nothing.
+#[cfg(windows)]
+fn typed(vk: u8) -> Option<char> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    if !matches!(vk, 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x69 | 0xBA..=0xC0 | 0xDB..=0xDF) {
+        return None;
+    }
+    // SAFETY: plain queries; the state and the buffer are ours. Flag 4 leaves the keyboard's
+    // dead-key state alone.
+    let c = unsafe {
+        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut()));
+        let scan = MapVirtualKeyExW(u32::from(vk), MAPVK_VK_TO_VSC, layout);
+        let state = [0u8; 256];
+        let mut out = [0u16; 4];
+        let n = ToUnicodeEx(u32::from(vk), scan, state.as_ptr(), out.as_mut_ptr(), out.len() as i32, 4, layout);
+        (n == 1).then(|| char::from_u32(u32::from(out[0]))).flatten()
+    };
+    c.or_else(|| ascii_typed(vk)).filter(|c| !c.is_control()).map(|c| c.to_lowercase().next().unwrap_or(c))
+}
+
+#[cfg(not(windows))]
+fn typed(vk: u8) -> Option<char> {
+    ascii_typed(vk)
+}
+
+fn ascii_typed(vk: u8) -> Option<char> {
+    match vk {
+        0x20 => Some(' '),
+        0x30..=0x39 => Some(vk as char),
+        0x41..=0x5A => Some((vk as char).to_ascii_lowercase()),
+        0x60..=0x69 => Some((b'0' + vk - 0x60) as char),
+        _ => None,
+    }
+}
+
+/// The time of day now, `21:14`.
+#[cfg(windows)]
+fn clock() -> String {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: fills the struct, which is ours.
+    let now = unsafe {
+        let mut now = std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>();
+        GetLocalTime(&mut now);
+        now
+    };
+    format!("{:02}:{:02}", now.wHour, now.wMinute)
+}
+
+#[cfg(not(windows))]
+fn clock() -> String {
+    String::new()
+}
+
+/// What the server answered to the purchase waiting, looked at with the status file (about once a
+/// second), and what came of the last purchase done in the world.
+pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
+    let a = lobby.and_then(|l| l.account.as_ref());
+    // A grant that could not be done (no mark any more, no room): said in the corner.
+    if let Some(a) = a
+        && !a.grant.is_empty()
+    {
+        let seen = format!("{}:{}", a.grant, a.grant_state);
+        let m = &mut s.menu.look.player;
+        if seen != m.grant_seen {
+            if a.grant_state == "failed" && !m.grant_seen.is_empty() {
+                let why = refusal(&a.grant_reason, 0, None);
+                m.event = Some((larp_core::i18n::format("player.grant.failed", &[&why]), now));
+            }
+            m.grant_seen = seen;
+        }
+    }
+    let m = &mut s.menu.look.player;
+    let Some(Dialog::Buy(buy)) = m.dialog.as_mut() else { return };
+    let BuyState::Waiting { id, since } = buy.state else { return };
+    let prefix = format!("{id}:");
+    let have = a.and_then(|a| a.mur_tokens);
+    // Refused by the mod at once (`command=<id>:error:<why>`): no mark, a busy shop…
+    if let Some(why) = lobby.and_then(|l| l.command.strip_prefix(&prefix)).and_then(|r| r.strip_prefix("error:")) {
+        buy.state = BuyState::Refused { why: refusal(why, buy.price, have), short: why == "insufficient_tokens" };
+    } else if let Some(rest) = a.and_then(|a| a.shop_answer.strip_prefix(&prefix)) {
+        match rest.strip_prefix("buy:") {
+            Some("ok") => {
+                buy.state = BuyState::Done { at: now };
+                let bought = Bought { item: buy.item, arg: buy.arg.clone(), title: buy.title.clone(), price: buy.price, at: clock() };
+                m.event = Some((larp_core::i18n::format("player.bought", &[&bought.title, &bought.price]), now));
+                m.bought.push(bought);
+                if m.bought.len() > 50 {
+                    m.bought.remove(0);
+                }
+            }
+            Some(outcome) => {
+                let code = outcome.strip_prefix("error:").unwrap_or(outcome);
+                buy.state = BuyState::Refused { why: refusal(code, buy.price, have), short: code == "insufficient_tokens" };
+            }
+            None => {}
+        }
+    } else if now.saturating_duration_since(since) >= ANSWER_WAIT {
+        buy.state = BuyState::Refused { why: refusal("timeout", 0, None), short: false };
+    }
+}
+
+/// Between two looks at the status file: «Готово» shown long enough shuts the menu. Whether it
+/// did.
+pub(in crate::settings) fn tick(s: &mut State, now: Instant) -> bool {
+    let m = &s.menu.look.player;
+    if let Some(Dialog::Buy(Buy { state: BuyState::Done { at }, .. })) = &m.dialog
+        && now.saturating_duration_since(*at) >= DONE_FOR
+    {
+        s.menu.look.player.dialog = None;
+        super::super::menu::close(s);
+        return true;
+    }
+    false
+}
+
+/// Where a thing of the last picture is, for the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Row(usize),
+    Back,
+    Kind(bool),
+    GroupPrev,
+    GroupNext,
+    Button(usize),
+    NoAsk,
+}
+
+static HITS: Mutex<Vec<([f32; 4], Spot)>> = Mutex::new(Vec::new());
 
 /// The mouse over the menu. Whether the picture changed.
 pub(in crate::settings) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
@@ -292,30 +910,50 @@ pub(in crate::settings) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
             true
         }
         MouseEvent::Wheel(d) if d != 0 => {
-            act_on(s, if d > 0 { UP } else { DOWN });
+            if s.menu.look.player.dialog.is_none() {
+                act_on(s, if d > 0 { UP } else { DOWN });
+            }
             true
         }
         MouseEvent::Wheel(_) => false,
         MouseEvent::Move { x, y } => match at(x, y) {
-            Some(i) if i != s.menu.look.player.row => {
+            Some(Spot::Row(i)) if i != s.menu.look.player.row && s.menu.look.player.dialog.is_none() => {
                 s.menu.look.player.row = i;
+                true
+            }
+            Some(Spot::Button(i)) if i != s.menu.look.player.focus => {
+                s.menu.look.player.focus = i;
                 true
             }
             _ => false,
         },
-        MouseEvent::Click { x, y } => match at(x, y) {
-            Some(i) => {
-                s.menu.look.player.row = i;
-                act_on(s, CONFIRM);
-                true
+        MouseEvent::Click { x, y } => {
+            let m = &mut s.menu.look.player;
+            match at(x, y) {
+                Some(Spot::Row(i)) => {
+                    m.row = i;
+                    act_on(s, CONFIRM);
+                }
+                Some(Spot::Button(i)) => {
+                    m.focus = i;
+                    act_on(s, CONFIRM);
+                }
+                Some(Spot::Back) => act_on(s, BACK),
+                Some(Spot::Kind(air)) => {
+                    m.air = air;
+                    m.group = 0;
+                    m.row = 0;
+                    m.top = 0;
+                }
+                Some(Spot::GroupPrev) => act_on(s, LEFT),
+                Some(Spot::GroupNext) => act_on(s, RIGHT),
+                Some(Spot::NoAsk) => m.no_ask = !m.no_ask,
+                // A click beside the panel shuts it (not while a purchase waits).
+                None if x > PANEL_W / 1920.0 && m.dialog.is_none() => super::super::menu::close(s),
+                None => return false,
             }
-            // A click beside the panel shuts it.
-            None if x > PANEL_W / 1920.0 => {
-                super::super::menu::close(s);
-                true
-            }
-            None => false,
-        },
+            true
+        }
     }
 }
 
@@ -327,29 +965,66 @@ struct PView {
     players: u32,
     tokens: Option<i64>,
     money: Option<i64>,
+    page: Page,
     page_title: String,
     rows: Vec<Row>,
     picked: usize,
+    top: usize,
+    search: String,
+    air: bool,
+    /// The group shown, its place and how many («Спортивные», 3, 9).
+    group: Option<(String, usize, usize)>,
+    prices: (Option<i64>, Option<i64>),
+    dialog: Option<Dialog>,
+    focus: usize,
+    no_ask: bool,
     note: Option<String>,
+    page_note: Option<String>,
     foot: String,
+    admin_on: bool,
     text: f32,
 }
 
 fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
     let m = &s.menu.look.player;
-    let list = rows(m.page, lobby, a, m.who.as_deref());
+    let list = rows(m, lobby, a);
     let name = if !a.signed_in.is_empty() { a.signed_in.clone() } else { lobby.me.clone() };
+    let groups = match m.page {
+        Page::Transport => groups(if m.air { &m.perks.air } else { &m.perks.car }),
+        Page::Teleport => groups(&m.perks.place),
+        _ => Vec::new(),
+    };
+    let group = (m.search.is_empty() && !groups.is_empty()).then(|| {
+        let at = m.group.min(groups.len() - 1);
+        (groups[at].clone(), at + 1, groups.len())
+    });
+    let page_note = match m.page {
+        Page::Transport => Some(t(if m.air { "player.note.air" } else { "player.note.car" }).to_owned()),
+        Page::Teleport => Some(t("player.note.teleport").to_owned()),
+        _ => None,
+    };
     PView {
         name,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
         players: lobby.players.max(1),
         tokens: a.mur_tokens,
         money: a.money,
+        page: m.page,
         page_title: title(m.page).to_owned(),
         picked: m.row.min(list.len().saturating_sub(1)),
         rows: list,
+        top: m.top,
+        search: m.search.clone(),
+        air: m.air,
+        group,
+        prices: (a.price(SPAWN_CAR), a.price(SPAWN_AIR)),
+        dialog: m.dialog.clone(),
+        focus: m.focus,
+        no_ask: m.no_ask,
         note: s.menu.note.clone(),
-        foot: t("player.foot").to_owned(),
+        page_note,
+        foot: foot(m).to_owned(),
+        admin_on: a.admin_mode,
         text: text_size(s).2,
     }
 }
@@ -359,15 +1034,16 @@ pub(in crate::settings) fn show(s: &mut State) -> bool {
     let lobby = linkomods::lobby().unwrap_or_default();
     let a = lobby.account.clone().unwrap_or_default();
     let v = view(s, &lobby, &a);
-    if paint(&v, 320, 180).is_none() {
-        return false;
-    }
+    let Some((_, top)) = paint_with_hits(&v, 320, 180) else { return false };
+    // The list scrolled so the row picked is shown (the painter says which rows fitted).
+    s.menu.look.player.top = top;
+    let v = PView { top, ..v };
     larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint(&v, w, h)));
     true
 }
 
 /// The two letters of a name the avatar shows.
-fn initials(name: &str) -> String {
+pub(super) fn initials(name: &str) -> String {
     let words: Vec<&str> = name.split(|c: char| c.is_whitespace() || c == '_' || c == '.' || c == '-').filter(|w| !w.is_empty()).collect();
     let first = |w: &str| w.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
     match words.as_slice() {
@@ -380,15 +1056,21 @@ fn initials(name: &str) -> String {
 /// The panel's width in the 1920 × 1080 reference.
 const PANEL_W: f32 = 600.0;
 
+/// The price chip's ground beside the text, picked or not.
+const SOFT: Rgb = (0x2C, 0x26, 0x48);
+
 fn paint(v: &PView, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
-    let ((w, h, px), hits) = paint_with_hits(v, w, h)?;
+    let ((w, h, px), hits) = paint_with_hits(v, w, h)?.0;
     if let Ok(mut kept) = HITS.lock() {
         *kept = hits;
     }
     Some((w, h, px))
 }
 
-fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), Vec<([f32; 4], usize)>)> {
+type Painted = ((u32, u32, Vec<[u8; 4]>), Vec<([f32; 4], Spot)>);
+
+/// The picture, where its things are, and the first row it shows.
+fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     if w < 64 || h < 36 {
         return None;
     }
@@ -410,12 +1092,13 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             }
         }
     }
-    c.rect(panel_x1 - geo.s(3.0), 0.0, panel_x1, h as f32, PINK, 1.0, true);
+    c.rect(panel_x1 - geo.s(3.0), 0.0, panel_x1, h as f32, ACCENT, 1.0, true);
     let left = geo.x(40.0);
     let right = panel_x1 - geo.s(40.0);
+    let mut hits: Vec<([f32; 4], Spot)> = Vec::new();
     // The player: initials in a disc, the name, the server and how many play.
     let (ax, ay, ar) = (left + geo.s(44.0), geo.y(92.0), geo.s(44.0));
-    c.disc(ax, ay, ar, LILAC);
+    c.disc(ax, ay, ar, ACCENT);
     let ini = initials(&v.name);
     let ini_font = (HEAD_FACE, geo.px(34.0), 600);
     let iw = c.width(&ini, ini_font);
@@ -423,104 +1106,253 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     let name_x = ax + ar + geo.s(22.0);
     let name_font = (TITLE_FACE, geo.px(34.0), 400);
     let shown_name = c.fitted(&v.name, name_font, right - name_x);
-    c.text(name_x, geo.y(74.0), &shown_name, name_font, WHITE);
+    c.text(name_x, geo.y(74.0), &shown_name, name_font, FG);
     let sub_font = (BODY_FACE, geo.px(22.0), 400);
     let sub = larp_core::i18n::format("player.server_line", &[&v.server, &v.players]);
     let sub = c.fitted(&sub, sub_font, right - name_x);
     c.text(name_x, geo.y(114.0), &sub, sub_font, DIM);
-    // The chips: Mur tokens and money.
+    // The chips: Mur tokens and money, and the admin mode while it is on.
     let chip_font = (HEAD_FACE, geo.px(22.0), 400);
     let mut x = left;
-    let chips = [
-        larp_core::i18n::format("player.chip.tokens", &[&v.tokens.map_or_else(|| "—".to_owned(), |n| n.to_string())]),
-        larp_core::i18n::format("player.chip.money", &[&v.money.map_or_else(|| "—".to_owned(), |n| n.to_string())]),
-    ];
+    let mut chips = vec![(
+        match v.tokens {
+            Some(n) => format!("◆ {}", tokens_text(n)),
+            None => larp_core::i18n::format("player.chip.tokens", &[&"—"]),
+        },
+        ACCENT,
+    )];
+    if let Some(money) = v.money {
+        chips.push((larp_core::i18n::format("player.chip.money", &[&money]), FILL3));
+    }
+    if v.admin_on {
+        chips.push((t("player.chip.admin").to_owned(), WARN));
+    }
     let (cy0, ch) = (geo.y(160.0), geo.s(44.0));
-    for (i, chip) in chips.iter().enumerate() {
+    for (chip, ground) in &chips {
         let cw = c.width(chip, chip_font) + geo.s(36.0);
-        c.capsule(x, cy0, cw, ch, if i == 0 { LILAC } else { (0x2A, 0x24, 0x3E) });
-        c.text(x + geo.s(18.0), cy0 + ch / 2.0, chip, chip_font, WHITE);
+        if x + cw > right + geo.s(30.0) {
+            break;
+        }
+        c.capsule(x, cy0, cw, ch, *ground);
+        c.text(x + geo.s(18.0), cy0 + ch / 2.0, chip, chip_font, if *ground == WARN { GROUND } else { WHITE });
         x += cw + geo.s(14.0);
     }
-    // The page's title and its rows.
+    // The page's title, with «‹» back on any page but the first.
     let head_font = (HEAD_FACE, geo.px(30.0), 400);
-    c.text(left, geo.y(262.0), &v.page_title, head_font, WHITE);
-    c.rect(left, geo.y(286.0), right, geo.y(286.0) + geo.s(1.5).max(1.0), WHITE, 0.25, true);
+    let mut tx = left;
+    if v.page != Page::Main {
+        c.chevron(left + geo.s(6.0), geo.y(262.0), geo.s(20.0), false, FG);
+        tx = left + geo.s(26.0);
+        hits.push(([left - geo.s(12.0), geo.y(236.0), left + geo.s(300.0), geo.y(288.0)], Spot::Back));
+    }
+    c.text(tx, geo.y(262.0), &v.page_title, head_font, FG);
+    c.rect(left, geo.y(286.0), right, geo.y(286.0) + geo.s(1.5).max(1.0), WHITE, 0.13, true);
+    let small = (BODY_FACE, geo.px(20.0), 400);
+    let body = (BODY_FACE, geo.px(22.0), 400);
+    let mut y = geo.y(302.0);
+    // The search, the kinds and the group (transport and teleport).
+    if matches!(v.page, Page::Transport | Page::Teleport) {
+        let (sy0, sy1) = (y, y + geo.s(52.0));
+        c.round_rect(left, sy0, right, sy1, geo.s(8.0), WHITE, 0.07);
+        c.round_outline(left, sy0, right, sy1, geo.s(8.0), geo.s(2.0), FOCUS, if v.search.is_empty() { 0.35 } else { 0.75 });
+        let (shown, tone) = if v.search.is_empty() { (t("player.search").to_owned(), DIM) } else { (format!("{}▏", v.search), FG) };
+        let shown = c.fitted(&format!("⌕ {shown}"), body, right - left - geo.s(36.0));
+        c.text(left + geo.s(18.0), (sy0 + sy1) / 2.0, &shown, body, tone);
+        y = sy1 + geo.s(14.0);
+        if v.page == Page::Transport {
+            let (gy0, gy1) = (y, y + geo.s(48.0));
+            c.round_rect(left, gy0, right, gy1, geo.s(10.0), WHITE, 0.05);
+            let half = (right - left) / 2.0;
+            for (i, (air, key, price)) in [(false, "player.kind.ground", v.prices.0), (true, "player.kind.air", v.prices.1)].into_iter().enumerate() {
+                let (x0, x1) = (left + half * i as f32 + geo.s(4.0), left + half * (i + 1) as f32 - geo.s(4.0));
+                let on = v.air == air;
+                if on {
+                    c.round_rect(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(8.0), (0x3A, 0x2F, 0x78), 1.0);
+                }
+                let label = match price {
+                    Some(p) => format!("{} · {p} ◆", t(key)),
+                    None => t(key).to_owned(),
+                };
+                let label = c.fitted(&label, body, x1 - x0 - geo.s(12.0));
+                let lw = c.width(&label, body);
+                c.text((x0 + x1 - lw) / 2.0, (gy0 + gy1) / 2.0, &label, body, if on { FG } else { DIM });
+                hits.push(([x0, gy0, x1, gy1], Spot::Kind(air)));
+            }
+            y = gy1 + geo.s(8.0);
+        }
+        if let Some((group, at, of)) = &v.group {
+            let mid = y + geo.s(22.0);
+            c.chevron(left + geo.s(8.0), mid, geo.s(16.0), false, DIM);
+            c.chevron(right - geo.s(8.0), mid, geo.s(16.0), true, DIM);
+            let line = larp_core::i18n::format("player.group", &[group, at, of]);
+            let line = c.fitted(&line, body, right - left - geo.s(60.0));
+            let lw = c.width(&line, body);
+            c.text((left + right - lw) / 2.0, mid, &line, body, FG);
+            hits.push(([left - geo.s(12.0), y, left + geo.s(60.0), y + geo.s(44.0)], Spot::GroupPrev));
+            hits.push(([right - geo.s(60.0), y, right + geo.s(12.0), y + geo.s(44.0)], Spot::GroupNext));
+            y += geo.s(48.0);
+        }
+    }
+    // The balance, large.
+    if v.page == Page::Balance {
+        let big = (TITLE_FACE, geo.px(56.0), 600);
+        c.text(left, y + geo.s(40.0), &v.tokens.map_or_else(|| "— ◆".to_owned(), |n| format!("{n} ◆")), big, FG);
+        if let Some(money) = v.money {
+            c.text(left, y + geo.s(98.0), &format!("$ {money}"), (BODY_FACE, geo.px(30.0), 400), DIM);
+        }
+        y += geo.s(132.0);
+    }
+    // The rows: from `top`, moved on so the row picked is shown.
     let label_font = (BODY_FACE, geo.px(25.0), 400);
     let value_font = (BODY_FACE, geo.px(22.0), 400);
-    let wrap_font = (BODY_FACE, geo.px(22.0), 400);
-    let mut hits = Vec::new();
-    let mut y = geo.y(300.0);
-    let bottom = geo.y(980.0);
-    for (i, r) in v.rows.iter().enumerate() {
-        // Text rows (the rules) wrap; the others are one line with their value at the right.
-        let lines = if r.kind == Kind::Info && r.value.is_empty() {
-            c.wrap(&r.label, wrap_font, right - left - geo.s(32.0))
-        } else {
-            vec![r.label.clone()]
-        };
-        // The character's rows: the label, and what it costs or does under it.
-        let two = matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty();
+    let chip_font = (HEAD_FACE, geo.px(20.0), 600);
+    let bottom = geo.y(960.0);
+    let tall_of = |c: &mut Canvas, r: &Row| -> (f32, Vec<String>) {
+        let lines = if r.kind == Kind::Info && r.value.is_empty() { c.wrap(&r.label, body, right - left - geo.s(32.0)) } else { vec![r.label.clone()] };
+        let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some();
         let tall = if lines.len() > 1 {
             geo.s(18.0) + geo.s(30.0) * lines.len() as f32
         } else if two {
-            geo.s(84.0)
+            geo.s(76.0)
+        } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint) {
+            geo.s(56.0)
         } else {
             geo.s(62.0)
         };
+        (tall + if r.rule_above { geo.s(14.0) } else { 0.0 }, lines)
+    };
+    // How many rows fit from `top`; the start moved down until the row picked fits.
+    let heights: Vec<f32> = v.rows.iter().map(|r| tall_of(&mut c, r).0 + geo.s(4.0)).collect();
+    let fits = |from: usize| {
+        let mut room = bottom - y;
+        let mut last = from;
+        for (i, hgt) in heights.iter().enumerate().skip(from) {
+            if *hgt > room {
+                break;
+            }
+            room -= hgt;
+            last = i;
+        }
+        last
+    };
+    let mut top = v.top.min(v.picked);
+    while top < v.picked && fits(top) < v.picked {
+        top += 1;
+    }
+    for (i, r) in v.rows.iter().enumerate().skip(top) {
+        let (tall, lines) = tall_of(&mut c, r);
         if y + tall > bottom {
             break;
         }
-        let picked = i == v.picked;
-        if picked {
-            c.gradient(left - geo.s(12.0), y, right + geo.s(12.0), y + tall, IVORY, LILAC);
+        let mut ry = y;
+        if r.rule_above {
+            c.rect(left, ry + geo.s(5.0), right, ry + geo.s(5.0) + geo.s(1.5).max(1.0), WHITE, 0.08, true);
+            ry += geo.s(14.0);
         }
-        let tone = if r.dim && !picked { DIM } else { WHITE };
-        if two {
-            let label = c.fitted(&r.label, label_font, right - left - geo.s(16.0));
-            c.text(left + geo.s(4.0), y + geo.s(30.0), &label, label_font, tone);
-            let value = c.fitted(&r.value, value_font, right - left - geo.s(16.0));
-            c.text(left + geo.s(4.0), y + geo.s(60.0), &value, value_font, if picked { WHITE } else { DIM });
+        let rh = tall - (ry - y);
+        let picked = i == v.picked && v.dialog.is_none();
+        if picked {
+            c.round_rect(left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh, geo.s(12.0), ACCENT, 1.0);
+            c.gradient(left - geo.s(4.0), ry + geo.s(2.0), left + geo.s(120.0), ry + rh - geo.s(2.0), ACCENT_HOVER, ACCENT);
+        }
+        let tone = if picked {
+            WHITE
+        } else if r.kind == Kind::Leave {
+            BAD
+        } else if r.dim {
+            FG4
+        } else {
+            FG
+        };
+        // The main page's numbers.
+        let mut lx = left + geo.s(4.0);
+        if v.page == Page::Main && r.kind != Kind::Leave {
+            c.text(left + geo.s(2.0), ry + rh / 2.0, &(i + 1).to_string(), value_font, if picked { (0xD6, 0xCF, 0xFF) } else { FG4 });
+            lx = left + geo.s(36.0);
+        }
+        // The price chip at the right, red when the tokens are short.
+        let mut chip_w = 0.0;
+        if let Some(p) = r.price {
+            let text = format!("{p} ◆");
+            let cw = c.width(&text, chip_font) + geo.s(24.0);
+            let (gx, gy) = (right - cw + geo.s(4.0), ry + rh / 2.0 - geo.s(16.0));
+            let short = r.reason.is_some();
+            let (ground, fg) = if short {
+                ((0x4A, 0x22, 0x2A), BAD)
+            } else if picked {
+                (mix_rgb(ACCENT, WHITE, 0.2), WHITE)
+            } else {
+                (SOFT, ACCENT_FG)
+            };
+            c.capsule(gx, gy, cw, geo.s(32.0), ground);
+            c.text(gx + geo.s(12.0), gy + geo.s(14.5), &text, chip_font, fg);
+            chip_w = cw + geo.s(12.0);
+        }
+        if let Some(on) = r.toggle {
+            let text = t(if on { "player.toggle.on" } else { "player.toggle.off" });
+            let cw = c.width(text, chip_font) + geo.s(28.0);
+            let (gx, gy) = (right - cw + geo.s(4.0), ry + rh / 2.0 - geo.s(16.0));
+            c.capsule(gx, gy, cw, geo.s(32.0), if on { WARN } else { FILL3 });
+            c.text(gx + geo.s(14.0), gy + geo.s(14.5), text, chip_font, if on { GROUND } else { FG });
+            chip_w = cw + geo.s(12.0);
+        }
+        let room = right - lx - chip_w;
+        if (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() {
+            let label = c.fitted(&r.label, label_font, room);
+            c.text(lx, ry + geo.s(26.0), &label, label_font, tone);
+            let (second, second_tone) = match &r.reason {
+                Some(why) => (why.clone(), if picked { WHITE } else { BAD }),
+                None => (r.value.clone(), if picked { WHITE } else { DIM }),
+            };
+            let second = c.fitted(&second, value_font, room);
+            c.text(lx, ry + geo.s(56.0), &second, value_font, second_tone);
             if r.pending {
-                c.disc(right + geo.s(4.0), y + tall / 2.0, geo.s(4.0), PINK);
+                c.disc(right + geo.s(4.0), ry + rh / 2.0, geo.s(4.0), ACCENT_FG);
             }
         } else if lines.len() > 1 {
             for (j, line) in lines.iter().enumerate() {
-                c.text(left + geo.s(4.0), y + geo.s(24.0) + geo.s(30.0) * j as f32, line, wrap_font, tone);
+                c.text(lx, ry + geo.s(24.0) + geo.s(30.0) * j as f32, line, body, tone);
             }
         } else {
-            let mid = y + tall / 2.0;
+            let mid = ry + rh / 2.0;
             let value_w = if r.value.is_empty() { 0.0 } else { c.width(&r.value, value_font).min((right - left) * 0.45) };
-            let label = c.fitted(&r.label, if r.kind == Kind::Info { wrap_font } else { label_font }, right - left - value_w - geo.s(40.0));
-            if r.kind == Kind::Back {
-                c.chevron(left + geo.s(8.0), mid, geo.s(18.0), false, tone);
-                c.text(left + geo.s(28.0), mid, &label, label_font, tone);
-            } else {
-                c.text(left + geo.s(4.0), mid, &label, if r.kind == Kind::Info { wrap_font } else { label_font }, tone);
-            }
+            let font = if r.kind == Kind::Info { body } else { label_font };
+            let label = c.fitted(&r.label, font, room - value_w - geo.s(30.0));
+            c.text(lx, mid, &label, font, tone);
             if !r.value.is_empty() {
                 let value = c.fitted(&r.value, value_font, (right - left) * 0.45);
-                c.text_right(right - if matches!(r.kind, Kind::Go(_)) { geo.s(24.0) } else { 0.0 }, mid, &value, value_font, if picked { WHITE } else { DIM });
+                let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_));
+                c.text_right(right - chip_w - if go { geo.s(24.0) } else { 0.0 }, mid, &value, value_font, if picked { WHITE } else { DIM });
             }
             if matches!(r.kind, Kind::Go(_) | Kind::Player(_)) {
                 c.chevron(right - geo.s(6.0), mid, geo.s(16.0), true, if picked { WHITE } else { DIM });
             }
             if r.pending {
-                c.disc(right + geo.s(4.0), mid, geo.s(4.0), PINK);
+                c.disc(right + geo.s(4.0), mid, geo.s(4.0), ACCENT_FG);
             }
         }
         if r.kind != Kind::Info {
-            hits.push(([left - geo.s(12.0), y, right + geo.s(12.0), y + tall], i));
+            hits.push(([left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh], Spot::Row(i)));
         }
         y += tall + geo.s(4.0);
     }
-    // What came of the last step, and the keys.
-    if let Some(note) = &v.note {
-        for (j, line) in c.wrap(note, value_font, right - left).into_iter().take(2).enumerate() {
-            c.text(left, geo.y(990.0) + geo.s(28.0) * j as f32, &line, value_font, PINK);
+    // What came of the last step, else what this page's purchases do; and the keys.
+    match (&v.note, &v.page_note) {
+        (Some(note), _) => {
+            for (j, line) in c.wrap(note, value_font, right - left).into_iter().take(2).enumerate() {
+                c.text(left, geo.y(984.0) + geo.s(28.0) * j as f32, &line, value_font, ACCENT_FG);
+            }
         }
+        (None, Some(note)) => c.text(left, geo.y(992.0), note, value_font, ACCENT_FG),
+        _ => {}
     }
-    c.text(left, geo.y(1050.0), &v.foot, (BODY_FACE, geo.px(20.0), 400), DIM);
+    let foot = c.fitted(&v.foot, small, panel_x1 - left - geo.s(12.0));
+    c.text(left, geo.y(1043.0), &foot, small, DIM);
+    // A dialog over the panel.
+    if let Some(d) = &v.dialog {
+        c.rect(0.0, 0.0, panel_x1 - geo.s(3.0), h as f32, GROUND, 0.6, true);
+        paint_dialog(&mut c, geo, d, v, left, right, &mut hits);
+    }
     // Beside the panel: nothing (the game shows through).
     let x1 = panel_x1.ceil() as usize;
     let pixels: Vec<[u8; 4]> = c
@@ -537,18 +1369,174 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         .collect();
     let (fw, fh) = (w as f32, h as f32);
     let hits = hits.into_iter().map(|(r, i)| ([r[0] / fw, r[1] / fh, r[2] / fw, r[3] / fh], i)).collect();
-    Some(((w, h, pixels), hits))
+    Some((((w, h, pixels), hits), top))
 }
 
-/// The «Home — меню» hint in the bottom left corner: shown while the game is on a LinkoArts
-/// server and no menu is open, hidden otherwise. Called with the status file's lobby about once a
-/// second.
+fn dialog_label(b: DButton, d: &Dialog) -> String {
+    match (b, d) {
+        (DButton::Cancel, _) => t("player.dialog.cancel").to_owned(),
+        (DButton::Buy, Dialog::Buy(buy)) => match buy.state {
+            BuyState::Waiting { .. } => t("player.dialog.buying").to_owned(),
+            BuyState::Done { .. } => t("player.dialog.done").to_owned(),
+            _ => larp_core::i18n::format("player.dialog.buy", &[&buy.price]),
+        },
+        (DButton::Refill, _) => t("player.dialog.refill").to_owned(),
+        (DButton::Understood, _) => t("player.dialog.understood").to_owned(),
+        (DButton::No, _) => t("player.dialog.no").to_owned(),
+        (DButton::Yes, Dialog::Leave) => t("player.dialog.leave").to_owned(),
+        _ => t("player.dialog.yes").to_owned(),
+    }
+}
+
+fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, right: f32, hits: &mut Vec<([f32; 4], Spot)>) {
+    let title_font = (HEAD_FACE, geo.px(30.0), 600);
+    let body = (BODY_FACE, geo.px(22.0), 400);
+    let lead = (BODY_FACE, geo.px(26.0), 400);
+    let (x0, x1) = (left, right);
+    let inner = (x0 + geo.s(32.0), x1 - geo.s(32.0));
+    let (title, lines): (String, Vec<(String, Rgb)>) = match d {
+        Dialog::Buy(b) => (t("player.dialog.confirm").to_owned(), vec![(b.title.clone(), FG), (b.detail.clone(), DIM)]),
+        Dialog::Leave => (t("player.dialog.leave_title").to_owned(), vec![(t("player.dialog.leave_text").to_owned(), DIM)]),
+        Dialog::Admin => (t("player.dialog.admin_title").to_owned(), vec![(t("player.dialog.admin_text").to_owned(), DIM)]),
+    };
+    // The text broken into lines first, so the window is as tall as it needs.
+    let mut wrapped: Vec<(String, Rgb, Font)> = Vec::new();
+    for (j, (text, tone)) in lines.iter().enumerate() {
+        let font = if j == 0 && matches!(d, Dialog::Buy(_)) { lead } else { body };
+        for line in c.wrap(text, font, inner.1 - inner.0).into_iter().take(3) {
+            wrapped.push((line, *tone, font));
+        }
+    }
+    let buy = match d {
+        Dialog::Buy(b) => Some(b),
+        _ => None,
+    };
+    let refused = buy.and_then(|b| match &b.state {
+        BuyState::Refused { why, .. } => Some(why.clone()),
+        _ => None,
+    });
+    let refused_lines = refused.as_ref().map(|why| c.wrap(why, body, inner.1 - inner.0)).unwrap_or_default();
+    let table = buy.is_some() && refused.is_none();
+    let check = buy.is_some_and(|b| b.price <= NO_ASK_UP_TO && b.state == BuyState::Ask);
+    // As tall as what is drawn below: the title, the lines, the table, the refusal, the box,
+    // then the buttons.
+    let height = geo.s(92.0)
+        + geo.s(32.0) * wrapped.len() as f32
+        + if table { geo.s(118.0) } else { geo.s(8.0) }
+        + geo.s(30.0) * refused_lines.len() as f32
+        + if check { geo.s(56.0) } else { 0.0 }
+        + geo.s(24.0 + 56.0 + 32.0);
+    let y0 = (geo.y(540.0) - height / 2.0).max(geo.y(240.0));
+    let y1 = y0 + height;
+    c.round_rect(x0, y0, x1, y1, geo.s(24.0), DIALOG, 1.0);
+    c.round_outline(x0, y0, x1, y1, geo.s(24.0), geo.s(1.5).max(1.0), WHITE, 0.13);
+    c.text(inner.0, y0 + geo.s(48.0), &title, title_font, FG);
+    let mut y = y0 + geo.s(92.0);
+    for (line, tone, font) in &wrapped {
+        c.text(inner.0, y, line, *font, *tone);
+        y += geo.s(32.0);
+    }
+    if let Some(b) = buy
+        && table
+    {
+        c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
+        y += geo.s(32.0);
+        c.text(inner.0, y, t("player.dialog.price"), lead, DIM);
+        c.text_right(inner.1, y, &format!("{} ◆", b.price), (HEAD_FACE, geo.px(26.0), 600), FG);
+        y += geo.s(38.0);
+        c.text(inner.0, y, t("player.dialog.after"), lead, DIM);
+        let after = match v.tokens {
+            Some(n) => format!("{n} → {} ◆", n - b.price),
+            None => "—".to_owned(),
+        };
+        c.text_right(inner.1, y, &after, lead, FG);
+        y += geo.s(30.0);
+        c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
+        y += geo.s(18.0);
+    }
+    for line in &refused_lines {
+        y += geo.s(30.0);
+        c.text(inner.0, y - geo.s(12.0), line, body, BAD);
+    }
+    if check {
+        let mid = y + geo.s(30.0);
+        let (bx0, by0) = (inner.0, mid - geo.s(12.0));
+        c.round_outline(bx0, by0, bx0 + geo.s(24.0), by0 + geo.s(24.0), geo.s(6.0), geo.s(2.0), if v.no_ask { ACCENT_FG } else { DIM }, 1.0);
+        if v.no_ask {
+            c.round_rect(bx0 + geo.s(5.0), by0 + geo.s(5.0), bx0 + geo.s(19.0), by0 + geo.s(19.0), geo.s(3.0), ACCENT_FG, 1.0);
+        }
+        let text = larp_core::i18n::format("player.dialog.no_ask", &[&NO_ASK_UP_TO]);
+        let text = c.fitted(&text, body, inner.1 - inner.0 - geo.s(40.0));
+        c.text(bx0 + geo.s(36.0), mid, &text, body, FG);
+        hits.push(([bx0, by0 - geo.s(6.0), inner.1, by0 + geo.s(30.0)], Spot::NoAsk));
+    }
+    // The buttons, the main one last at the right.
+    let list = dialog_buttons(d);
+    let (bh, by) = (geo.s(56.0), y1 - geo.s(32.0) - geo.s(56.0));
+    let font = (HEAD_FACE, geo.px(24.0), 600);
+    let n = list.len();
+    let gap = geo.s(16.0);
+    let side = if n == 2 { geo.s(150.0) } else { 0.0 };
+    let waiting = buy.is_some_and(|b| matches!(b.state, BuyState::Waiting { .. }));
+    let done = buy.is_some_and(|b| matches!(b.state, BuyState::Done { .. }));
+    for (i, b) in list.iter().enumerate() {
+        let main = i + 1 == n;
+        let (bx0, bx1) = if n == 1 {
+            (inner.0, inner.1)
+        } else if main {
+            (inner.0 + side + gap, inner.1)
+        } else {
+            (inner.0, inner.0 + side)
+        };
+        let focused = i == v.focus.min(n - 1);
+        let (ground, a) = if main && done {
+            ((0x24, 0x5E, 0x4A), 1.0)
+        } else if main && *b == DButton::Yes && matches!(d, Dialog::Leave) {
+            (BAD, 1.0)
+        } else if main {
+            (if focused { ACCENT_HOVER } else { ACCENT }, if waiting { 0.5 } else { 1.0 })
+        } else {
+            (FILL3, 1.0)
+        };
+        c.round_rect(bx0, by, bx1, by + bh, geo.s(12.0), ground, a);
+        if focused && !waiting && !done {
+            c.round_outline(bx0 - geo.s(1.0), by - geo.s(1.0), bx1 + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), FOCUS, 0.75);
+        }
+        let label = dialog_label(*b, d);
+        let label = c.fitted(&label, font, bx1 - bx0 - geo.s(16.0));
+        let lw = c.width(&label, font);
+        c.text((bx0 + bx1 - lw) / 2.0, by + bh / 2.0, &label, font, if main && done { OK } else { WHITE });
+        hits.push(([bx0, by, bx1, by + bh], Spot::Button(i)));
+    }
+}
+
+/// The small word in the bottom left corner while the game is on a LinkoArts server and no menu is
+/// open: what came of a purchase (a few seconds), the preview's keys while a new look is being
+/// seen, «АДМИН» while the admin mode is on, else «Home — меню». Called with the status file's
+/// lobby about once a second.
 pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>) {
-    let want = if available(lobby) && !crate::settings::menu_open() { t("player.hint").to_owned() } else { String::new() };
-    if want == s.menu.look.player.hint {
+    let now = Instant::now();
+    let m = &mut s.menu.look.player;
+    if m.event.as_ref().is_some_and(|(_, at)| now.saturating_duration_since(*at) >= EVENT_FOR) {
+        m.event = None;
+    }
+    let want = if !available(lobby) || crate::settings::menu_open() {
+        String::new()
+    } else if let Some((event, _)) = &m.event {
+        event.clone()
+    } else {
+        let a = lobby.and_then(|l| l.account.as_ref());
+        let base = if a.is_some_and(|a| a.preview) {
+            larp_core::i18n::format("player.hint.preview", &[&linkomods::editor_key()])
+        } else {
+            t("player.hint").to_owned()
+        };
+        if a.is_some_and(|a| a.admin_mode) { format!("{} · {base}", t("player.chip.admin")) } else { base }
+    };
+    if want == m.hint {
         return;
     }
-    s.menu.look.player.hint = want.clone();
+    m.hint = want.clone();
     if want.is_empty() {
         larp_gpu::overlay::hide_bottom_left();
     } else {
@@ -573,9 +1561,12 @@ fn paint_hint(text: &str, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::super::menu::linkomods::{Member, ShopItem};
+    use super::super::super::menu::linkomods::{Member, ShopItem, parse_perks};
+
+    const PERKS: &str = "[car]\nbanshee = Banshee | Спортивные\ncomet = Comet | Спортивные\nmanana = Manana (1977) | Классика\n[air]\nbuzzard = Buzzard | Вертолёты\n[place]\nairport = Аэропорт | 1, 2, 3, 0\nbeach = Пляж Оушен | 4, 5, 6, 0\n";
 
     fn lobby(accounts: &str) -> Lobby {
+        let item = |id: &str, price: i64| ShopItem { id: id.into(), title: id.into(), price };
         Lobby {
             state: "connected".into(),
             me: "Linko".into(),
@@ -585,16 +1576,42 @@ mod tests {
                 server: "LinkoArts Online".into(),
                 accounts: accounts.into(),
                 signed_in: "Linko".into(),
-                mur_tokens: Some(120),
+                mur_tokens: Some(12),
                 money: Some(300),
                 edit: "paid".into(),
                 edit_price: Some(50),
                 rules: vec!["Без читов".into()],
-                shop: vec![ShopItem { id: "character_edit".into(), title: "Смена внешности".into(), price: 50 }],
+                shop: vec![item("character_edit", 50), item(SPAWN_CAR, 5), item(SPAWN_AIR, 10), item(TELEPORT_PLACE, 5), item(TELEPORT_WAYPOINT, 15)],
                 ..Account::default()
             }),
             ..Lobby::default()
         }
+    }
+
+    fn state() -> State {
+        State {
+            path: Default::default(),
+            file: crate::settings::file::File::parse(""),
+            opts: Vec::new(),
+            menu: Default::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        }
+    }
+
+    fn opened() -> State {
+        let mut s = state();
+        s.menu.look.player = Menu { open: true, perks: parse_perks(PERKS), ..Menu::default() };
+        s
+    }
+
+    fn tf(key: &str, args: &[&dyn std::fmt::Display]) -> String {
+        larp_core::i18n::format(key, args)
+    }
+
+    fn waiting(item: &'static str, arg: &str, price: i64, id: u64, since: Instant) -> Option<Dialog> {
+        Some(Dialog::Buy(Buy { item, arg: arg.into(), title: arg.into(), detail: String::new(), price, state: BuyState::Waiting { id, since } }))
     }
 
     #[test]
@@ -610,61 +1627,166 @@ mod tests {
     }
 
     #[test]
-    fn each_page_has_its_rows() {
+    fn the_first_page_puts_buying_first_and_prices_on_the_rows() {
+        let _g = crate::settings::test_globals();
         let l = lobby("required");
         let a = l.account.clone().unwrap();
-        let main = rows(Page::Main, &l, &a, None);
-        assert_eq!(main.len(), 7);
-        assert_eq!(main[2].value, "3");
-        assert_eq!(main[5].kind, Kind::Settings);
+        let s = opened();
+        let main = rows(&s.menu.look.player, &l, &a);
+        assert_eq!(
+            main.iter().map(|r| r.kind.clone()).collect::<Vec<_>>()[..4],
+            [Kind::Go(Page::Transport), Kind::Go(Page::Teleport), Kind::Go(Page::Character), Kind::Go(Page::Balance)]
+        );
+        assert!(main[0].value.contains('5'), "from 5: {}", main[0].value);
+        assert!(main[4].rule_above, "the second group");
         assert_eq!(main.last().unwrap().kind, Kind::Leave);
-        let character = rows(Page::Character, &l, &a, None);
-        assert_eq!(character.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(), [Kind::Back, Kind::Welcome(Item::Editor), Kind::Welcome(Item::SaveCharacter)]);
-        let seeing = Account { preview: true, ..a.clone() };
-        assert_eq!(rows(Page::Character, &l, &seeing, None).len(), 4, "editor, buy, cancel");
-        assert_eq!(rows(Page::Shop, &l, &a, None)[1].kind, Kind::Buy("character_edit".into()));
-        let players = rows(Page::Players, &l, &a, None);
-        assert_eq!(players.len(), 4, "back, you, Ann, Bob");
-        let who = rows(Page::ReportWho, &l, &a, None);
-        assert_eq!(who.iter().filter(|r| matches!(r.kind, Kind::Player(_))).count(), 1, "who left is not reported");
-        assert_eq!(rows(Page::ReportWhy, &l, &a, Some("Ann")).len(), 1 + REASONS.len());
-        assert_eq!(rows(Page::Rules, &l, &a, None).len(), 2);
+        assert!(!main.iter().any(|r| r.kind == Kind::Admin), "a player is not an admin");
+        let admin = Account { role: "admin".into(), ..a.clone() };
+        assert!(rows(&s.menu.look.player, &l, &admin).iter().any(|r| r.kind == Kind::Admin));
+    }
+
+    #[test]
+    fn transport_is_by_kind_and_group_and_the_search_finds_across_groups() {
+        let l = lobby("required");
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        s.menu.look.player.page = Page::Transport;
+        let names = |s: &State| rows(&s.menu.look.player, &l, &a).into_iter().map(|r| r.label).collect::<Vec<_>>();
+        assert_eq!(names(&s), ["Banshee", "Comet"], "the first group");
+        act_with(&mut s, RIGHT, &l, &a);
+        assert_eq!(names(&s), ["Manana (1977)"]);
+        assert!(keys_with(&mut s, &[0x09], &l, &a, ascii_typed), "Tab: the air");
+        assert_eq!(names(&s), ["Buzzard"]);
+        let air = rows(&s.menu.look.player, &l, &a);
+        assert_eq!(air[0].price, Some(10));
+        assert!(air[0].reason.is_none(), "12 tokens buy a helicopter");
+        s.menu.look.player.air = false;
+        // Typing searches every group of the kind, «е» as «ё».
+        keys_with(&mut s, &[0x4D, 0x41], &l, &a, ascii_typed);
+        assert_eq!(s.menu.look.player.search, "ma");
+        assert_eq!(names(&s), ["Manana (1977)"]);
+        assert_eq!(folded("Вертолёты"), "вертолеты");
+        // Esc clears the search first, then goes back.
+        act_with(&mut s, BACK, &l, &a);
+        assert!(s.menu.look.player.search.is_empty());
+        assert_eq!(s.menu.look.player.page, Page::Transport);
+        act_with(&mut s, BACK, &l, &a);
+        assert_eq!(s.menu.look.player.page, Page::Main);
+    }
+
+    #[test]
+    fn a_purchase_is_checked_confirmed_waited_for_and_said() {
+        let _g = crate::settings::test_globals();
+        let l = lobby("required");
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        s.menu.look.player.page = Page::Teleport;
+        // The mark: 15 is more than 12 tokens; with tokens enough and no mark, said so.
+        let list = rows(&s.menu.look.player, &l, &a);
+        assert_eq!(list[0].kind, Kind::Waypoint);
+        assert!(list[0].reason.is_some());
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert!(s.menu.look.player.dialog.is_none(), "nothing bought without a mark");
+        let rich = Account { mur_tokens: Some(40), ..a.clone() };
+        assert_eq!(rows(&s.menu.look.player, &l, &rich)[0].reason.as_deref(), Some(t("player.refused.no_waypoint")));
+        // A place: the dialog asks, «Купить» first.
+        s.menu.look.player.row = 1;
+        act_with(&mut s, CONFIRM, &l, &a);
+        let Some(Dialog::Buy(b)) = &s.menu.look.player.dialog else { panic!("asked") };
+        assert_eq!((b.item, b.arg.as_str(), b.price), (TELEPORT_PLACE, "airport", 5));
+        assert_eq!(dialog_buttons(s.menu.look.player.dialog.as_ref().unwrap()), [DButton::Cancel, DButton::Buy]);
+        assert_eq!(s.menu.look.player.focus, 1);
+        // Space ticks «не спрашивать»; Esc cancels.
+        keys_with(&mut s, &[0x20], &l, &a, ascii_typed);
+        assert!(s.menu.look.player.no_ask);
+        act_with(&mut s, BACK, &l, &a);
+        assert!(s.menu.look.player.dialog.is_none());
+        // Waiting: not shut; the server's answer, then «Готово» and the menu shut.
+        let now = Instant::now();
+        s.menu.look.player.dialog = waiting(TELEPORT_PLACE, "airport", 5, 7, now);
+        act_with(&mut s, BACK, &l, &a);
+        assert!(s.menu.look.player.dialog.is_some(), "not shut while the server is asked");
+        let answered = |answer: &str| Lobby { account: Some(Account { shop_answer: answer.into(), ..a.clone() }), ..l.clone() };
+        poll(&mut s, Some(&answered("6:buy:ok")), now);
+        assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::Buy(Buy { state: BuyState::Waiting { .. }, .. }))), "an older answer");
+        poll(&mut s, Some(&answered("7:buy:ok")), now);
+        assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::Buy(Buy { state: BuyState::Done { .. }, .. }))));
+        assert_eq!(s.menu.look.player.bought.len(), 1);
+        assert!(s.menu.look.player.event.is_some(), "said in the corner once the menu is shut");
+        // «Повторить» comes after the mark now.
+        let list = rows(&s.menu.look.player, &l, &a);
+        assert!(matches!(&list[1].kind, Kind::Perk { arg, .. } if arg == "airport"));
+        assert!(!tick(&mut s, now));
+        assert!(tick(&mut s, now + DONE_FOR));
+        assert!(s.menu.look.player.dialog.is_none());
+        // Refused for want of tokens: why, and «Пополнить».
+        s.menu.look.player.dialog = waiting(SPAWN_CAR, "banshee", 5, 8, now);
+        poll(&mut s, Some(&answered("8:buy:error:insufficient_tokens")), now);
+        let d = s.menu.look.player.dialog.clone().unwrap();
+        assert_eq!(dialog_buttons(&d), [DButton::Refill, DButton::Understood]);
+        let Dialog::Buy(Buy { state: BuyState::Refused { why, .. }, .. }) = d else { panic!() };
+        assert_eq!(why, tf("player.refused.short", &[&5, &12]));
+        // No answer in ten seconds.
+        s.menu.look.player.dialog = waiting(SPAWN_CAR, "banshee", 5, 9, now);
+        poll(&mut s, Some(&answered("")), now + ANSWER_WAIT);
+        assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::Buy(Buy { state: BuyState::Refused { .. }, .. }))));
+        // Refused by the mod at once.
+        s.menu.look.player.dialog = waiting(TELEPORT_WAYPOINT, "", 15, 10, now);
+        poll(&mut s, Some(&Lobby { command: "10:error:no_waypoint".into(), ..l.clone() }), now);
+        let Some(Dialog::Buy(Buy { state: BuyState::Refused { why, .. }, .. })) = &s.menu.look.player.dialog else { panic!() };
+        assert_eq!(why, t("player.refused.no_waypoint"));
+    }
+
+    #[test]
+    fn a_grant_that_failed_is_said_once() {
+        let _g = crate::settings::test_globals();
+        let mut s = opened();
+        let with = |state: &str| Lobby {
+            account: Some(Account { grant: "g1".into(), grant_state: state.into(), grant_reason: "no_room".into(), ..lobby("required").account.unwrap() }),
+            ..lobby("required")
+        };
+        let now = Instant::now();
+        poll(&mut s, Some(&with("pending")), now);
+        assert!(s.menu.look.player.event.is_none());
+        poll(&mut s, Some(&with("failed")), now);
+        assert!(s.menu.look.player.event.as_ref().is_some_and(|(e, _)| e.contains(t("player.refused.no_room"))));
+    }
+
+    #[test]
+    fn digits_open_sections_and_leaving_is_asked_first() {
+        let l = lobby("required");
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        keys_with(&mut s, &[0x32], &l, &a, ascii_typed);
+        assert_eq!(s.menu.look.player.page, Page::Teleport);
+        act_with(&mut s, BACK, &l, &a);
+        // The last row: «Выйти с сервера», asked.
+        let n = rows(&s.menu.look.player, &l, &a).len();
+        s.menu.look.player.row = n - 1;
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert_eq!(s.menu.look.player.dialog, Some(Dialog::Leave));
+        assert_eq!(s.menu.look.player.focus, 0, "«Нет» first");
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert!(s.menu.look.player.dialog.is_none());
     }
 
     #[test]
     fn a_player_is_reported_then_the_menu_goes_back_to_its_first_page() {
         let l = lobby("required");
         let a = l.account.clone().unwrap();
-        let mut s = State {
-            path: Default::default(),
-            file: crate::settings::file::File::parse(""),
-            opts: Vec::new(),
-            menu: Default::default(),
-            manager: None,
-            live: false,
-            applied: false,
-        };
-        open(&mut s);
-        // The fifth row: «Пожаловаться».
-        for _ in 0..4 {
-            act_with(&mut s, DOWN, &l, &a);
-        }
-        act_with(&mut s, CONFIRM, &l, &a);
+        let mut s = opened();
+        // The seventh row: «Пожаловаться».
+        keys_with(&mut s, &[0x37], &l, &a, ascii_typed);
         assert_eq!(s.menu.look.player.page, Page::ReportWho);
-        act_with(&mut s, DOWN, &l, &a);
         act_with(&mut s, CONFIRM, &l, &a);
         assert_eq!(s.menu.look.player.page, Page::ReportWhy);
         assert_eq!(s.menu.look.player.who.as_deref(), Some("Ann"));
-        // Back goes to the player list, then to the first page.
         act_with(&mut s, BACK, &l, &a);
         assert_eq!(s.menu.look.player.page, Page::ReportWho);
         act_with(&mut s, BACK, &l, &a);
         assert_eq!(s.menu.look.player.page, Page::Main);
         // «Настройки»: F10's menu takes over.
-        for _ in 0..5 {
-            act_with(&mut s, DOWN, &l, &a);
-        }
-        act_with(&mut s, CONFIRM, &l, &a);
+        keys_with(&mut s, &[0x38], &l, &a, ascii_typed);
         assert!(!s.menu.look.player.open);
     }
 
@@ -676,34 +1798,42 @@ mod tests {
         assert_eq!(initials(""), "?");
     }
 
+    fn picture(s: &State, l: &Lobby, a: &Account) -> PView {
+        PView { text: 1.0, ..view(s, l, a) }
+    }
+
     #[test]
     fn the_menu_and_the_hint_paint() {
         let _g = crate::settings::test_globals();
         let l = lobby("required");
         let a = l.account.clone().unwrap();
-        let v = PView {
-            name: "Linko".into(),
-            server: "LinkoArts Online".into(),
-            players: 3,
-            tokens: Some(120),
-            money: Some(300),
-            page_title: "Меню".into(),
-            rows: rows(Page::Main, &l, &a, None),
-            picked: 0,
-            note: None,
-            foot: "Esc".into(),
-            text: 1.0,
-        };
-        let ((w, h, px), hits) = paint_with_hits(&v, 1920, 1080).expect("painted");
+        let mut s = opened();
+        let v = picture(&s, &l, &a);
+        let (((w, h, px), hits), _) = paint_with_hits(&v, 1920, 1080).expect("painted");
         assert_eq!(px.len(), (w * h) as usize);
-        assert_eq!(hits.len(), 7, "every row can be clicked");
+        assert_eq!(hits.iter().filter(|(_, h)| matches!(h, Spot::Row(_))).count(), v.rows.len(), "every row can be clicked");
         assert_eq!(px[(500 * w + 1800) as usize][3], 0, "the game shows beside the panel");
         assert!(px[(500 * w + 100) as usize][3] > 200, "the panel is solid");
+        // A long list scrolls so the row picked is shown.
+        s.menu.look.player.perks.car = (0..40).map(|i| Perk { id: format!("car{i}"), title: format!("Car {i}"), category: "A".into() }).collect();
+        s.menu.look.player.page = Page::Transport;
+        s.menu.look.player.row = 35;
+        let v = picture(&s, &l, &a);
+        let ((_, hits), top) = paint_with_hits(&v, 1920, 1080).unwrap();
+        assert!(top > 0);
+        assert!(hits.iter().any(|(_, h)| *h == Spot::Row(35)));
+        // Every dialog paints with its buttons.
+        for d in [waiting(SPAWN_CAR, "banshee", 5, 1, Instant::now()).unwrap(), Dialog::Leave, Dialog::Admin] {
+            let v = PView { dialog: Some(d.clone()), ..picture(&s, &l, &a) };
+            let ((_, hits), _) = paint_with_hits(&v, 1920, 1080).unwrap();
+            assert_eq!(hits.iter().filter(|(_, h)| matches!(h, Spot::Button(_))).count(), dialog_buttons(&d).len());
+        }
         let (hw, hh, hpx) = paint_hint("Home — меню", 1080).expect("hint");
         assert_eq!(hpx.len(), (hw * hh) as usize);
     }
 
-    /// The menu as F10 would show it, into `LARP_MENU_SHOT` (a folder).
+    /// The menu as the game would show it, into `LARP_MENU_SHOT` (a folder); `LARP_PERKS` names
+    /// a `perks.ini` to show.
     #[test]
     #[ignore = "writes pictures; run with LARP_MENU_SHOT"]
     fn player_menu_pictures() {
@@ -712,23 +1842,34 @@ mod tests {
         let _g = crate::settings::test_globals();
         larp_core::i18n::set_language(Some("ru"));
         let l = lobby("required");
-        let a = l.account.clone().unwrap();
-        for (name, page, picked) in [("home-menu", Page::Main, 0), ("home-personazh", Page::Character, 1), ("home-pravila", Page::Rules, 0)] {
-            let list = rows(page, &l, &a, None);
-            let v = PView {
-                name: "Linko".into(),
-                server: "LinkoArts Online".into(),
-                players: 3,
-                tokens: Some(120),
-                money: Some(300),
-                page_title: title(page).to_owned(),
-                rows: list,
-                picked,
-                note: None,
-                foot: t("player.foot").to_owned(),
-                text: 1.0,
-            };
-            let ((w, h, px), _) = paint_with_hits(&v, 1920, 1080).expect("painted");
+        let a = Account { mur_tokens: Some(42), role: "admin".into(), waypoint: true, ..l.account.clone().unwrap() };
+        let mut s = opened();
+        if let Some(path) = std::env::var_os("LARP_PERKS") {
+            s.menu.look.player.perks = parse_perks(&std::fs::read_to_string(path).unwrap());
+        }
+        s.menu.look.player.bought.push(Bought { item: SPAWN_CAR, arg: "banshee".into(), title: "Banshee".into(), price: 5, at: "21:14".into() });
+        let ask = Buy { item: SPAWN_CAR, arg: "banshee".into(), title: "Banshee".into(), detail: "Спортивные · появится перед вами".into(), price: 5, state: BuyState::Ask };
+        let refused = Buy { state: BuyState::Refused { why: tf("player.refused.short", &[&10, &7]), short: true }, ..ask.clone() };
+        for (name, page, row, search, dialog) in [
+            ("home-main", Page::Main, 0, "", None),
+            ("home-transport", Page::Transport, 2, "", None),
+            ("home-transport-search", Page::Transport, 0, "ко", None),
+            ("home-teleport", Page::Teleport, 0, "", None),
+            ("home-balance", Page::Balance, 0, "", None),
+            ("home-character", Page::Character, 0, "", None),
+            ("home-buy", Page::Transport, 1, "", Some(Dialog::Buy(ask.clone()))),
+            ("home-refused", Page::Transport, 1, "", Some(Dialog::Buy(refused.clone()))),
+            ("home-leave", Page::Main, 9, "", Some(Dialog::Leave)),
+        ] {
+            let m = &mut s.menu.look.player;
+            m.page = page;
+            m.row = row;
+            m.top = 0;
+            m.search = search.into();
+            m.dialog = dialog;
+            m.focus = 1;
+            let v = picture(&s, &l, &a);
+            let (((w, h, px), _), _) = paint_with_hits(&v, 1920, 1080).expect("painted");
             // Over a grey "game", so the see-through part shows.
             let shown: Vec<[u8; 4]> = px
                 .iter()
