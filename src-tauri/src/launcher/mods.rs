@@ -840,6 +840,7 @@ fn plan(def: &ModDef, names: &[String]) -> Vec<(String, String)> {
             Take::Plugins => out.extend(plugins_plan(names)),
         }
     }
+    out.retain(|(to, _)| !left_out(def.id, to));
     out
 }
 
@@ -1329,6 +1330,45 @@ fn same(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Files of a mod the build never gets, though its release carries them: (mod, file).
+///
+/// VISE's runner bundle has a `ViceHook.dll` of its own beside `vise_core.dll`: a clean-room
+/// bridge for ViceHook plugins put in VISE's `plugins` folder. None of the mods here is one there
+/// (VISE's plugins and Modmee import no ViceHook.dll; Kerosene goes to the package's `mods`
+/// folder, where the real ViceHook loads it). In the game it was a second module named
+/// ViceHook.dll beside the real one: Kerosene warned «ViceHook is loaded 2 times … every plugin
+/// may run twice» (the owner's log, 14 Dec 2026), and Kerosene's import of ViceHook.dll could go
+/// to either. Left out, it is also taken out of a build it was put in before.
+const LEFT_OUT: &[(&str, &str)] = &[("vise", "runner/ViceHook.dll")];
+
+fn left_out(id: &str, rel: &str) -> bool {
+    LEFT_OUT
+        .iter()
+        .any(|(mod_id, file)| *mod_id == id && file.eq_ignore_ascii_case(rel))
+}
+
+/// What a start puts into the build: every file of the mods that are on (`(id, files)`), but
+/// [`LEFT_OUT`] ones, with the mod each is of.
+fn deploy_files(records: &[(String, Vec<String>)]) -> BTreeMap<String, String> {
+    let mut wanted = BTreeMap::new();
+    for (id, files) in records {
+        for rel in files.iter().filter(|rel| !left_out(id, rel)) {
+            wanted.insert(rel.clone(), id.clone());
+        }
+    }
+    wanted
+}
+
+/// What a start takes out of the build: the files it put there before (`previous`) that it does
+/// not put now, but the settings files (the player's).
+fn taken_out<T>(previous: &BTreeSet<String>, wanted: &BTreeMap<String, T>) -> Vec<String> {
+    previous
+        .iter()
+        .filter(|r| !wanted.contains_key(*r) && !is_setting(r))
+        .cloned()
+        .collect()
+}
+
 /// Copies the enabled mods into the installed build and takes out the files it copied before for
 /// mods now off. Returns lines for the play log.
 pub(crate) fn deploy() -> Vec<String> {
@@ -1343,26 +1383,24 @@ pub(crate) fn deploy() -> Vec<String> {
         .unwrap_or_default()
         .into_iter()
         .collect();
-    let mut wanted: BTreeMap<String, PathBuf> = BTreeMap::new();
-    for id in &on {
-        let Some(rec) = record(id) else { continue };
-        for rel in rec.files {
-            // A test launcher takes a file of `mods\overrides` over the mod's own (LinkoArts'
-            // Kerosene Multi over its author's, say).
-            let over = root().join("overrides").join(&rel);
-            let from = if cfg!(feature = "testbuild") && over.is_file() {
-                over
-            } else {
-                files_dir(id).join(&rel)
-            };
-            wanted.insert(rel.clone(), from);
-        }
-    }
-    for rel in previous
+    let records: Vec<(String, Vec<String>)> = on
         .iter()
-        .filter(|r| !wanted.contains_key(*r) && !is_setting(r))
-    {
-        if let Some(path) = target(rel) {
+        .filter_map(|id| record(id).map(|rec| (id.clone(), rec.files)))
+        .collect();
+    let mut wanted: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for (rel, id) in deploy_files(&records) {
+        // A test launcher takes a file of `mods\overrides` over the mod's own (LinkoArts'
+        // Kerosene Multi over its author's, say).
+        let over = root().join("overrides").join(&rel);
+        let from = if cfg!(feature = "testbuild") && over.is_file() {
+            over
+        } else {
+            files_dir(&id).join(&rel)
+        };
+        wanted.insert(rel, from);
+    }
+    for rel in taken_out(&previous, &wanted) {
+        if let Some(path) = target(&rel) {
             if path.is_file() {
                 match std::fs::remove_file(&path) {
                     Ok(()) => notes.push(format!("mods: took out {rel}")),
@@ -2414,6 +2452,71 @@ mod tests {
                 "runner/scripts/vise-manage.ps1"
             ]
         );
+    }
+
+    #[test]
+    fn vises_own_vicehook_is_left_out_so_the_game_has_one() {
+        // A new install: the bundle's bridge is not kept.
+        let def = find("vise").unwrap();
+        let zip = names(&[
+            "VISE/xinput1_4.dll",
+            "VISE/vise_core.dll",
+            "VISE/ViceHook.dll",
+            "VISE/plugins/vise-menu.asi",
+        ]);
+        let to: Vec<String> = plan(def, &zip).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(
+            to,
+            [
+                "runner/xinput1_4.dll",
+                "runner/vise_core.dll",
+                "runner/plugins/vise-menu.asi"
+            ]
+        );
+
+        // An install from before, with Kerosene: at Play only Kerosene's ViceHook goes in, and
+        // the bridge put in before is taken out.
+        let records = vec![
+            (
+                "vise".to_owned(),
+                names(&[
+                    "runner/xinput1_4.dll",
+                    "runner/vise_core.dll",
+                    "runner/ViceHook.dll",
+                ]),
+            ),
+            (
+                "kerosene".to_owned(),
+                names(&[
+                    "mods/ViceHook.dll",
+                    "mods/Kerosene.asi",
+                    "mods/ViceHook.ini",
+                ]),
+            ),
+        ];
+        let wanted = deploy_files(&records);
+        let vicehooks: Vec<&String> = wanted
+            .keys()
+            .filter(|rel| rel.to_ascii_lowercase().ends_with("/vicehook.dll"))
+            .collect();
+        assert_eq!(vicehooks, ["mods/ViceHook.dll"]);
+        assert_eq!(wanted["runner/vise_core.dll"], "vise");
+        let previous: BTreeSet<String> = names(&[
+            "runner/ViceHook.dll",
+            "runner/vise_core.dll",
+            "mods/ViceHook.dll",
+            "mods/Kerosene.asi",
+            "mods/Old.ini",
+        ])
+        .into_iter()
+        .collect();
+        // (A settings file stays: it is the player's.)
+        assert_eq!(taken_out(&previous, &wanted), ["runner/ViceHook.dll"]);
+
+        // Only VISE's: Kerosene's own is the one that loads it.
+        assert!(left_out("vise", "runner/vicehook.dll"));
+        assert!(!left_out("kerosene", "mods/ViceHook.dll"));
+        assert!(!left_out("vise", "runner/vise_core.dll"));
     }
 
     #[test]
