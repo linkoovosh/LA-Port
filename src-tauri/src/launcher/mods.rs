@@ -1681,6 +1681,16 @@ fn deploy_files(records: &[(String, Vec<String>)]) -> BTreeMap<String, String> {
     wanted
 }
 
+/// The mods a start puts in the build: `on`, but the online mod in single player (`single`), and
+/// whether it was left out. The owner's word of 15 Dec 2026: "so that single player is fine, the
+/// online mods are simply off in it": the online mod read its own state some 90-185 ms a second
+/// with nobody to play with. It stays on in the launcher; its files go out of the build as those of
+/// any mod turned off (its settings stay, they are the player's), and come back at an online start.
+fn for_this_start(mut on: BTreeSet<String>, single: bool) -> (BTreeSet<String>, bool) {
+    let left_out = single && on.remove(MULTI);
+    (on, left_out)
+}
+
 /// What a start takes out of the build: the files it put there before (`previous`) that it does
 /// not put now, but the settings files (the player's).
 fn taken_out<T>(previous: &BTreeSet<String>, wanted: &BTreeMap<String, T>) -> Vec<String> {
@@ -1706,6 +1716,14 @@ pub(crate) fn deploy() -> Vec<String> {
             "mods: off for this start on our server, where only the allowed mods run: {}",
             off.join(", ")
         ));
+    }
+    // Single player (online off, or «Single player» picked): the online mod stays out.
+    let (on, multi_out) = for_this_start(on, !online_on());
+    if multi_out {
+        notes.push(
+            "Single player: the online mod is off for this start (Multi.asi out of the build; its settings stay, and it is back at an online start)."
+                .into(),
+        );
     }
     let previous: BTreeSet<String> = std::fs::read_to_string(deployed_file())
         .ok()
@@ -3464,6 +3482,44 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_player_starts_without_the_online_mod_and_an_online_start_has_it_back() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        let files = |id: &str| match id {
+            "kerosene" => names(&["mods/ViceHook.dll", "mods/Kerosene.asi"]),
+            MULTI => names(&["mods/Multi.asi", "mods/Multi/settings.ini"]),
+            _ => names(&["mods/Modmee.asi"]),
+        };
+        let on: BTreeSet<String> = ["kerosene", MULTI, "modmee"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let plan = |single: bool| {
+            let (on, out) = for_this_start(on.clone(), single);
+            let records: Vec<(String, Vec<String>)> =
+                on.iter().map(|id| (id.clone(), files(id))).collect();
+            (deploy_files(&records), out)
+        };
+        // Online: Multi.asi goes in.
+        let (online, out) = plan(false);
+        assert!(online.contains_key("mods/Multi.asi") && !out);
+        // Single player: it is out, the others are in as before.
+        let (single, out) = plan(true);
+        assert!(out);
+        assert!(!single.contains_key("mods/Multi.asi"));
+        assert!(single.contains_key("mods/Kerosene.asi") && single.contains_key("mods/Modmee.asi"));
+        // The start after an online one takes Multi.asi out; its settings stay (the player's).
+        let previous: BTreeSet<String> = online.keys().cloned().collect();
+        assert_eq!(taken_out(&previous, &single), ["mods/Multi.asi"]);
+        // Online again after single player: back in, nothing taken out.
+        let previous: BTreeSet<String> = single.keys().cloned().collect();
+        let (again, _) = plan(false);
+        assert!(again.contains_key("mods/Multi.asi"));
+        assert!(taken_out(&previous, &again).is_empty());
+        // The launcher's own switch of the mod is not touched: only this start's list.
+        assert!(on.contains(MULTI));
+    }
 
     #[test]
     fn a_new_players_mods_are_got_and_switched_on_but_never_against_their_choice() {
