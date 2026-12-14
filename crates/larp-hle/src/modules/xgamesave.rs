@@ -719,6 +719,54 @@ fn the_online_profile_starts_from_the_shared_base_and_never_from_single_player_s
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The player's game settings (language, audio, controls) come into the
+/// online profile once, when it has none; then they are the profile's own,
+/// kept through a new base. Nothing else of the single-player saves comes
+/// along, and they are not changed.
+#[cfg(test)]
+#[test]
+fn the_players_game_settings_come_into_the_online_profile_once_and_then_stay_its_own() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-settings-{}-{unique}", std::process::id()));
+    let usual = dir.join(runtime::saves_folder(None));
+    let online = dir.join(runtime::saves_folder(Some("online")));
+    let package = dir.join("online-base");
+
+    // The single-player saves: the title's settings and a story slot (a decoy).
+    let story = Provider::open(&usual, Some("cfg")).unwrap();
+    commit(&story.container(SETTINGS).dir, 3, SETTINGS, "", &[("data", Source::Data(b"ru, mnk"))]).unwrap();
+    commit(&story.container("SARC0000").dir, 1, "SARC0000", "", &[("data", Source::Data(b"chapter 3"))]).unwrap();
+    let before = snapshot(&usual);
+
+    // The first online start (no base yet): the settings come, the story does not.
+    seed_profile(Some(&package), &online);
+    assert_eq!(carry_settings(&usual, &online), 1);
+    let net = Provider::open(&online, Some("cfg")).unwrap();
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"ru, mnk");
+    let names: Vec<String> = containers(&net.root).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, [SETTINGS]);
+
+    // Changed online: kept, and not taken again from the single-player saves.
+    let update = Update { dir: net.container(SETTINGS).dir, name: SETTINGS.into(), display: None,
+        changes: vec![("data".into(), Some(b"en, pad".to_vec()))] };
+    assert_eq!(update.submit(), S_OK);
+    assert_eq!(carry_settings(&usual, &online), 0);
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"en, pad");
+
+    // A base comes: the story is the base's, the settings still the profile's own.
+    let shipped = Provider::open(&package, Some("cfg")).unwrap();
+    commit(&shipped.container("SARC0000").dir, 1, "SARC0000", "", &[("data", Source::Data(b"base story"))]).unwrap();
+    std::fs::write(package.join(BASE_VERSION), "1").unwrap();
+    seed_profile(Some(&package), &online).unwrap();
+    assert_eq!(carry_settings(&usual, &online), 0);
+    assert_eq!(read(&net.container("SARC0000"), None).unwrap()[0].1, b"base story");
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"en, pad");
+    assert!(!online.join("settings.seed").exists());
+
+    assert_eq!(snapshot(&usual), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn a_bad_newer_version_does_not_displace_the_last_complete_save() {
@@ -1116,6 +1164,8 @@ fn seed_profile(base: Option<&Path>, profile: &Path) -> Option<String> {
     let _ = std::fs::remove_dir_all(&seed);
     let _ = std::fs::remove_dir_all(&old);
     let put = copy_tree(base, &seed).and_then(|files| {
+        // The profile's own game settings stay through a new base.
+        carry_settings(profile, &seed);
         if profile.exists() {
             std::fs::rename(profile, &old)?;
         }
@@ -1133,6 +1183,52 @@ fn seed_profile(base: Option<&Path>, profile: &Path) -> Option<String> {
             Some(format!("the shared base {version} could not be put in ({e}); the profile is kept"))
         }
     }
+}
+
+/// The title's settings container (language, audio, controls): not progress.
+const SETTINGS: &str = "SettingsProfileSettings";
+
+/// The player's game settings into a saves profile that has none: the
+/// title's settings container of each user and configuration in `from` is
+/// copied to `to` where `to` has none of its own; one it has is kept. `from`
+/// is only read (its folders are found by the container's name, nothing in
+/// them is opened for writing or pruned). The copy goes through
+/// `<to>/settings.seed`, outside any provider's folder, and is renamed in
+/// when whole. How many were copied.
+fn carry_settings(from: &Path, to: &Path) -> usize {
+    let mut copied = 0;
+    let dirs = |dir: &Path| -> Vec<std::ffi::OsString> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name())
+            .collect()
+    };
+    for user in dirs(from) {
+        for config in dirs(&from.join(&user)) {
+            let source = container_dir(&from.join(&user).join(&config), SETTINGS);
+            let target = container_dir(&to.join(&user).join(&config), SETTINGS);
+            if !source.is_dir() || target.exists() {
+                continue;
+            }
+            let seed = to.join("settings.seed");
+            let _ = std::fs::remove_dir_all(&seed);
+            let done = copy_tree(&source, &seed).and_then(|_| {
+                std::fs::create_dir_all(target.parent().unwrap_or(to))?;
+                std::fs::rename(&seed, &target)
+            });
+            match done {
+                Ok(()) => copied += 1,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&seed);
+                    tracing::warn!(%e, "game saves: the game settings were not carried into the profile");
+                }
+            }
+        }
+    }
+    copied
 }
 
 /// Copies the folder `from` into the new folder `to`, files and folders,
@@ -1170,10 +1266,16 @@ extern "system" fn initialize_async(
     } else {
         if let Some(profile) = runtime::saves_profile() {
             let seeded = seed_profile(base_dir(&profile).as_deref(), &saves);
+            // The player's own language, audio and controls, once: settings
+            // are not progress (the story, money and weapons are the base's).
+            std::fs::create_dir_all(&saves).ok();
+            let usual = saves.with_file_name(runtime::saves_folder(None));
+            let settings = carry_settings(&usual, &saves);
             tracing::info!(
                 profile,
                 dir = %saves.display(),
                 start = seeded.as_deref().unwrap_or("kept: it holds the package's base"),
+                settings_from_single_player = settings,
                 "game saves: a profile of their own, the same start for every player"
             );
         }
