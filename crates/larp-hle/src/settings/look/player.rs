@@ -341,18 +341,18 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             out
         }
         Page::Teleport => {
-            let mut out = Vec::new();
+            // Back to the spawn point first: free, for a bad place to be in.
+            let mut out = vec![Row {
+                icon: "door",
+                sub: t("player.spawn.sub").to_owned(),
+                ..row(t("player.spawn"), t("player.spawn.value"), Kind::SpawnPoint)
+            }];
             let mut mark = priced(Row { icon: "map", sub: t("player.waypoint.sub").to_owned(), ..row(t("player.waypoint"), "", Kind::Waypoint) }, a, TELEPORT_WAYPOINT);
             if mark.reason.is_none() && !a.waypoint {
                 mark.dim = true;
                 mark.reason = Some(t("player.refused.no_waypoint").to_owned());
             }
             out.push(mark);
-            out.push(Row {
-                icon: "door",
-                sub: t("player.spawn.sub").to_owned(),
-                ..row(t("player.spawn"), t("player.spawn.value"), Kind::SpawnPoint)
-            });
             if let Some(b) = m.bought.iter().rev().find(|b| b.item == TELEPORT_PLACE) {
                 let label = larp_core::i18n::format("player.again", &[&b.title]).trim_start_matches("↻ ").to_owned();
                 let sub = larp_core::i18n::format("player.again.at", &[&b.at]);
@@ -362,7 +362,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             for p in shown(&m.perks.place, &m.search, group.as_deref()) {
                 out.push(perk_row(p.title.clone(), TELEPORT_PLACE, p.id.clone(), p.title.clone(), p.category.clone(), p.category.clone(), a));
             }
-            if !m.search.is_empty() && out.len() == 1 {
+            if !m.search.is_empty() && out.len() == 2 {
                 out.push(Row { dim: true, ..row(t("player.list.nothing"), "", Kind::Info) });
             }
             out
@@ -375,7 +375,12 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 .collect()
         }
         Page::Balance => {
-            let mut out = vec![row(t("player.refill"), t("player.refill.value"), Kind::Refill)];
+            let mut out = Vec::new();
+            // What may still be spent today (MurCHAT's daily limit), when the server says.
+            if let Some(n) = a.daily_left {
+                out.push(Row { icon: "clock", ..row(larp_core::i18n::format("player.daily_left", &[&n]), "", Kind::Info) });
+            }
+            out.push(Row { icon: "wallet", ..row(t("player.refill"), t("player.refill.value"), Kind::Refill) });
             let mut first = true;
             for b in m.bought.iter().rev().take(10) {
                 out.push(Row { rule_above: first, ..row(format!("{} · {} ◆", b.title, b.price), b.at.clone(), Kind::Info) });
@@ -1923,14 +1928,15 @@ mod tests {
         s.menu.look.player.page = Page::Teleport;
         // The mark: 15 is more than 12 tokens; with tokens enough and no mark, said so.
         let list = rows(&s.menu.look.player, &l, &a);
-        assert_eq!(list[0].kind, Kind::Waypoint);
-        assert!(list[0].reason.is_some());
+        assert_eq!(list[0].kind, Kind::SpawnPoint, "free, first");
+        assert_eq!(list[1].kind, Kind::Waypoint);
+        assert!(list[1].reason.is_some());
+        s.menu.look.player.row = 1;
         act_with(&mut s, CONFIRM, &l, &a);
         assert!(s.menu.look.player.dialog.is_none(), "nothing bought without a mark");
         let rich = Account { mur_tokens: Some(40), ..a.clone() };
-        assert_eq!(rows(&s.menu.look.player, &l, &rich)[0].reason.as_deref(), Some(t("player.refused.no_waypoint")));
+        assert_eq!(rows(&s.menu.look.player, &l, &rich)[1].reason.as_deref(), Some(t("player.refused.no_waypoint")));
         // A place: the dialog asks, «Купить» first.
-        assert_eq!(rows(&s.menu.look.player, &l, &a)[1].kind, Kind::SpawnPoint, "free, right after the mark");
         s.menu.look.player.row = 2;
         act_with(&mut s, CONFIRM, &l, &a);
         let Some(Dialog::Buy(b)) = &s.menu.look.player.dialog else { panic!("asked") };

@@ -368,6 +368,8 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) admin_mode: bool,
     /// A mark stands on the map (`waypoint = 1`).
     pub(in crate::settings) waypoint: bool,
+    /// What may still be spent today (`daily_left`, from the server's answer to a purchase).
+    pub(in crate::settings) daily_left: Option<i64>,
     /// The last purchase done in the world: its grant id, item, choice, state (`pending`,
     /// `done`, `failed`) and why it failed.
     pub(in crate::settings) grant: String,
@@ -503,6 +505,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "locks" => a.locks = v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect(),
                     "admin_mode" => a.admin_mode = v == "1",
                     "waypoint" => a.waypoint = v == "1",
+                    "daily_left" => a.daily_left = number(&v),
                     "grant" => a.grant = v,
                     "grant_item" => a.grant_item = v,
                     "grant_arg" => a.grant_arg = v,
