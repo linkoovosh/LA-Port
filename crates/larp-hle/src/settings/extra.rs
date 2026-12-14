@@ -825,8 +825,18 @@ pub(super) fn raise_heap(mb: u32) -> Raised {
     if raised == Raised::Done {
         *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mb);
     }
-    println!("settings       shader heap {mb} MiB asked as Administrator: {raised:?}");
+    println!("settings       {}", raised_line(mb, &raised));
     raised
+}
+
+/// The log's line for how `nv-profile` went: "nv-profile: ok 2048", "nv-profile: cancelled (UAC)",
+/// "nv-profile: failed (<why>)".
+pub(super) fn raised_line(mb: u32, raised: &Raised) -> String {
+    match raised {
+        Raised::Done => format!("nv-profile: ok {mb}"),
+        Raised::Cancelled => "nv-profile: cancelled (UAC)".to_owned(),
+        Raised::Failed(why) => format!("nv-profile: failed ({why})"),
+    }
 }
 
 /// What `nv-profile`'s exit code says (`None`: not read).
@@ -841,6 +851,13 @@ fn raised_by_exit(code: Option<u32>) -> Raised {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_nv_profile_went_is_said_in_the_log() {
+        assert_eq!(raised_line(2048, &Raised::Done), "nv-profile: ok 2048");
+        assert_eq!(raised_line(1024, &Raised::Cancelled), "nv-profile: cancelled (UAC)");
+        assert_eq!(raised_line(2048, &raised_by_exit(Some(5))), "nv-profile: failed (nv-profile ended with 5)");
+    }
 
     /// An empty or blank variable chooses nothing, as its readers take it:
     /// the menu's choice is used at the start and the row is not shown as
