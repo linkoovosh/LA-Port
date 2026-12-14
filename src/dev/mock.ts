@@ -73,6 +73,8 @@ const mode = params.get("state") ?? "ready"
 // `?promo=1`: screenshots for videos: today's versions and texts, LinkoArts build alone, no
 // played time or frame rate of the player's own; `&pc=weak` a PC the launcher warns about.
 const promo = params.has("promo")
+/** NVIDIA's shader heap as the runner would say it (`linko_nv_status`). */
+const mockNv: { mb: number; note: "done" | "cancelled" | null } = { mb: 512, note: null }
 const weakPc = params.get("pc") === "weak"
 
 /** The build's texts as the launcher has them now (src-tauri/src/launcher/linko.rs, locales/ru). */
@@ -139,7 +141,7 @@ const state = {
   nvidia: mode !== "nonvidia" && mode !== "fresh",
   // `?crash=device_lost` (any kind) shows the advice after a crash, as the launcher sends it.
   crash: (params.get("crash")
-    ? { code: params.get("code") ?? "0x887a0005", kind: params.get("crash"), detail: params.get("detail"), small_heap: params.has("heap"), short_tdr: params.has("tdr") }
+    ? { code: params.get("code") ?? "0x887a0005", kind: params.get("crash"), detail: params.get("detail"), small_heap: params.has("heap"), short_tdr: params.has("tdr"), before_first_frame: params.has("early"), mods: params.has("early") ? ["Kerosene", "ViceMon"] : [] }
     : null) as Snapshot["job"]["crash"],
   nvidiaBusy: false,
   // `?mods=1`: Kerosene with its multiplayer and VISE installed, the multiplayer on and connected.
@@ -693,8 +695,11 @@ async function act(a: Action): Promise<unknown> {
     case "reset_linko_menu":
       break
     case "linko_nv_status":
-      return { state: "ready", lines: ["linkoarts-vi.exe: in no profile, shader heap not set (the driver's 512 MiB)"], mb: 512, note: null }
+      return { state: "ready", lines: [mockNv.mb > 512 ? `linkoarts-vi.exe: profile "Larp (shader heap)", shader heap ${mockNv.mb} MiB` : "linkoarts-vi.exe: in no profile, shader heap not set (the driver's 512 MiB)"], mb: mockNv.mb, note: mockNv.note }
     case "set_linko_nv_heap":
+      // ?heapno: the player answers Windows' prompt No.
+      if (params.has("heapno")) mockNv.note = "cancelled"
+      else Object.assign(mockNv, { mb: a.mb ?? 512, note: "done" })
       break
     case "linko_mfg_status":
     case "set_linko_mfg_unlocker":

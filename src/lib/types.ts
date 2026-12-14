@@ -834,6 +834,10 @@ export interface Crash {
   small_heap: boolean
   /** Windows reset the GPU at its short timeout (TdrDelay), as the build said after the removal. */
   short_tdr: boolean
+  /** The GPU was lost before the game showed a frame. */
+  before_first_frame: boolean
+  /** The mods the build loaded at the start, by its names (`ViceMon`), but ViceHook. */
+  mods: string[]
 }
 
 export type CrashKind =

@@ -2,14 +2,13 @@ import { toast } from "sonner"
 import { getLocale, t } from "@/i18n"
 import { act } from "@/lib/api"
 import { withSpec } from "@/lib/compat"
+import { heapAsk, heapFor, heapKept, HEAP_KEPT } from "@/lib/nv-heap"
 import { cardOf, larpRecommended, recommendedFor, withLarpRecommended, withRecommended } from "@/lib/linko-presets"
 import { allProjects, useStore } from "@/lib/store"
 import type { LinkoMenuView, LinkoNvView, SystemInfo } from "@/lib/types"
 
 /** Set once the launcher chose the settings for this PC by itself, or found the player's own. */
 const DONE = "linko.autoRecommended.v2"
-/** Set once the launcher asked Windows to raise NVIDIA's shader heap (whatever the answer). */
-const HEAP_ASKED = "linko.nvHeapAsked.v1"
 /** Set once the launcher wrote its own language into F10 (only where F10 had none chosen). */
 const LANGUAGE_SET = "linko.menuLanguage.v1"
 /** The build whose first start last checked the key layout (`refresh_linko_controls`). */
@@ -75,9 +74,12 @@ export async function recommendOnFirstPlay(repo: string): Promise<void> {
   }
 }
 
-/** NVIDIA's shader heap at the driver's default on an NVIDIA card: Windows is asked once to raise it. */
+/**
+ * NVIDIA's shader heap at the driver's default on an NVIDIA card: Windows is asked to raise it,
+ * and asked again when the driver lost it later; a No (or a failure) is not asked again at Play
+ * (the crash window still offers it). See lib/nv-heap.ts.
+ */
 async function raiseShaderHeap(system: SystemInfo | null) {
-  if (localStorage.getItem(HEAP_ASKED)) return
   const card = cardOf(system)
   if (!card?.nvidia) return
   let view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
@@ -86,19 +88,21 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
   }
   if (view.state !== "ready") return
-  if (view.mb != null && view.mb > 512) {
-    localStorage.setItem(HEAP_ASKED, "already raised")
+  if (!heapAsk(localStorage.getItem(HEAP_KEPT), view.mb)) {
+    if (view.mb != null && view.mb > 512) localStorage.setItem(HEAP_KEPT, "raised")
     return
   }
-  const mb = card.vram_gb != null && card.vram_gb >= 11.5 ? 2048 : 1024
-  localStorage.setItem(HEAP_ASKED, String(mb))
+  const mb = heapFor(card.vram_gb)
   toast(t("linko.own.heapAsk", { mb: String(mb) }), { duration: 15000 })
   await act({ type: "set_linko_nv_heap", mb })
   // The driver reads the heap when the game starts: wait for the player's answer to Windows first.
   for (let i = 0; i < 180; i++) {
     await new Promise((resolve) => window.setTimeout(resolve, 500))
     const now = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
-    if (now.state !== "busy") break
+    if (now.state !== "busy") {
+      localStorage.setItem(HEAP_KEPT, heapKept(now.note, now.mb))
+      break
+    }
   }
 }
 

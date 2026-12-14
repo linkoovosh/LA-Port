@@ -20,6 +20,11 @@ pub(crate) struct Crash {
     /// The GPU was reset by Windows' short timeout (`TdrDelay`, 2 s by default), as the build
     /// said after the removal: a frame or a pipeline build slower than that.
     pub short_tdr: bool,
+    /// The GPU was lost before the game showed a frame (no frame-rate line in the whole start).
+    pub before_first_frame: bool,
+    /// The mods the build loaded at the start, by its names (`ViceMon`, `Kerosene`), but the
+    /// plugin host (ViceHook) that loads the others.
+    pub mods: Vec<String>,
 }
 
 /// Places in the game's image (`+0x…` in the runner's crash lines) the list of error codes names.
@@ -283,7 +288,42 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
         detail,
         small_heap,
         short_tdr,
+        before_first_frame: false,
+        mods: Vec::new(),
     }
+}
+
+/// The mods the build loaded at the start, from its `larp::mods` lines in the start's first
+/// lines (`mod loaded mod_name=ViceHook …`, `mod left to its plugin host mod_name=ViceMon …`), in
+/// that order and each once; the plugin host itself (ViceHook) is left out.
+pub(crate) fn mods_loaded(head: &[String]) -> Vec<String> {
+    let mut mods: Vec<String> = Vec::new();
+    for line in head {
+        if !line.contains("larp::mods") {
+            continue;
+        }
+        let Some(at) = line.find("mod_name=") else {
+            continue;
+        };
+        let name: String = line[at + "mod_name=".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || "_-.".contains(*c))
+            .take(60)
+            .collect();
+        if !name.is_empty() && !name.eq_ignore_ascii_case("ViceHook") && !mods.contains(&name) {
+            mods.push(name);
+        }
+    }
+    mods
+}
+
+/// Whether a start ended before the game showed a frame: the build says the frame rate every
+/// two minutes or so from the first frames on (`49.6 fps, 20.2 ms/frame …`, 8 s after the device
+/// in a player's start of 14 Dec 2026), and a start that lost the GPU at its first present has
+/// none (that player's seven starts of 14 Dec, each lost 3 s after the device, with mods on).
+pub(crate) fn before_first_frame(run: &[String]) -> bool {
+    !run.iter()
+        .any(|line| line.contains(" fps, ") && line.contains("ms/frame"))
 }
 
 #[cfg(test)]
@@ -386,6 +426,35 @@ mod tests {
         );
         assert_eq!(exit_code(&format!("{ENDED}1")).as_deref(), Some("1"));
         assert_eq!(exit_code("could not start \"x\": not found"), None);
+    }
+
+    #[test]
+    fn a_gpu_lost_before_the_first_frame_names_the_mods_loaded() {
+        // A player's starts of 14 Dec 2026 on 0.48.11 (RTX 5070): lost 3 s after the device, with
+        // three mods; the same PC without mods played 1 h 14 min.
+        let head = lines(
+            "2026-12-14T03:00:52.286106Z  INFO larp::mods: winmm.dll path=C:\\Windows\\SYSTEM32\\WINMM.dll kind=\"Windows' own\"\n\
+             2026-12-14T03:00:52.288581Z  INFO larp::mods: mod loaded mod_name=ViceHook path=<private>\\mods\\ViceHook.dll\n\
+             Mod ViceHook loaded (<private>\\mods\\ViceHook.dll).\n\
+             2026-12-14T03:00:52.288645Z  INFO larp::mods: mod left to its plugin host mod_name=Kerosene path=<private>\\mods\\Kerosene.asi host=<private>\\mods\\ViceHook.dll\n\
+             2026-12-14T03:00:52.288657Z  INFO larp::mods: mod left to its plugin host mod_name=ViceMon path=<private>\\mods\\ViceMon.asi host=<private>\\mods\\ViceHook.dll\n\
+             2026-12-14T03:00:52.288660Z  INFO larp::mods: mod left to its plugin host mod_name=ViceMon path=again",
+        );
+        assert_eq!(mods_loaded(&head), ["Kerosene", "ViceMon"]);
+        assert!(mods_loaded(&lines("Mod ViceMon loaded (x).")).is_empty());
+
+        let mut run = head.clone();
+        run.push(
+            "2026-12-14T03:00:54.156993Z  INFO larp_gpu::host: host device: D3D12 device made"
+                .into(),
+        );
+        run.push("2026-12-14T03:00:57.120855Z ERROR larp_gpu::host: device removal: the submitting thread was preparing a submission".into());
+        assert!(before_first_frame(&run));
+        run.insert(
+            7,
+            "2026-12-14T04:12:19.017614Z  INFO larp_gpu::host: 49.6 fps, 20.2 ms/frame (0.2 ms preparing)".into(),
+        );
+        assert!(!before_first_frame(&run));
     }
 
     #[test]

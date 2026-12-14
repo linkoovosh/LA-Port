@@ -413,6 +413,21 @@ export default {
       old_build: "This build version cannot change the timeout. Update the build to 0.47 or newer.",
       failed: "The timeout could not be changed. Send the log from the Activity tab.",
     },
+    /** NVIDIA's shader heap at 512 MiB: the button that raises it, and how it went. */
+    heap: {
+      raise: "Raise the shader cache to {mb} MB",
+      busy: "Waiting for the administrator prompt…",
+      raised: "Done: the shader cache is {mb} MB from the next start.",
+      declined: "No administrator rights given; the shader cache is unchanged.",
+      failed: "The shader cache could not be changed. Send the log from the Activity tab.",
+    },
+    /** The GPU lost before the first frame with mods in. */
+    startLoss: {
+      text: "The GPU was lost at the start, before the first frame, with mods in the game: {mods}. On a player's PC such starts lost the GPU every time with mods and went well without them. Turn off ViceMon first (it draws over the picture), then the other mods one at a time.",
+      turnOff: "Turn off {name}",
+      off: "{name} is off. Press Play.",
+      mods: "Mods page",
+    },
     open: {
       graphics: "Open Mode",
       launch: "Open Launch options",
@@ -571,7 +586,7 @@ export default {
   },
   /** Texts the general ones are replaced by for LinkoArts build (it is not built here, and has a Mode tab). */
   own: {
-    heapAsk: "The launcher raises the NVIDIA driver shader heap to {mb} MB: without it the game often crashes with 0x887A0005. Windows will ask for administrator rights; press Yes. This is done once.",
+    heapAsk: "The launcher raises the NVIDIA driver shader heap to {mb} MB: without it the game often crashes with 0x887A0005. Windows will ask for administrator rights; press Yes. If the driver resets it later (after an update), the launcher asks again.",
     autoRecommended: "First start: the launcher chose the settings for your graphics card and memory by itself. Change them on the Mode tab and in F10.",
     pressEnter: "A plain grey or blue screen after the shaders are prepared is not a hang: the game waits for a press. Press Enter (Start or A on a controller) and the menu appears.",
     modeTab: "Mode",

@@ -5107,7 +5107,10 @@ fn play(
     if let (Err(error), false, true) = (&result, stopped, ours) {
         let mut j = job.lock().unwrap();
         let tail = crash::tail(this_run(&j), 400);
-        let crash = crash::read(error, &tail);
+        let mut crash = crash::read(error, &tail);
+        // A GPU lost before the first frame with mods in: the window names the mods (crash.rs).
+        crash.before_first_frame = crash::before_first_frame(this_run(&j));
+        crash.mods = crash::mods_loaded(&j.run_head);
         // The report also takes the game's own crash log (its state at the crash), if it wrote one.
         let mut tail = tail;
         tail.extend(linko::game_crash_log());

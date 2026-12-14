@@ -4,9 +4,12 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { useT } from "@/i18n"
-import { inTauri } from "@/lib/api"
+import { act, inTauri } from "@/lib/api"
+import { withSpec } from "@/lib/compat"
+import { cardOf } from "@/lib/linko-presets"
+import { HEAP_KEPT, heapFor, heapKept, type HeapKept } from "@/lib/nv-heap"
 import { allProjects, run, useStore } from "@/lib/store"
-import type { CrashKind } from "@/lib/types"
+import type { CrashKind, LinkoNvView } from "@/lib/types"
 
 /** The switch each advice offers to add to the player's own (Launch options), if any. */
 const SWITCH: Partial<Record<CrashKind, string>> = {
@@ -69,6 +72,78 @@ function TdrRaise() {
   )
 }
 
+/**
+ * NVIDIA's shader heap at the driver's 512 MiB: the button that raises it (the runner asks for
+ * administrator rights), then how it went. Asking at Play is once per answer (lib/nv-heap.ts); a
+ * No there is not asked again, so the crash that follows offers it here.
+ */
+function HeapRaise() {
+  const t = useT()
+  const vram = useStore((s) => cardOf(withSpec(s.snap?.system ?? null, s.snap?.settings))?.vram_gb ?? null)
+  const mb = heapFor(vram)
+  const [state, setState] = useState<"idle" | "busy" | HeapKept>("idle")
+  useEffect(() => {
+    if (state !== "busy") return
+    const id = window.setInterval(async () => {
+      const now = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
+      if (now.state === "busy") return
+      const kept = heapKept(now.note, now.mb)
+      localStorage.setItem(HEAP_KEPT, kept)
+      setState(kept)
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [state])
+  const raise = async () => {
+    setState("busy")
+    await run({ type: "set_linko_nv_heap", mb })
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-fill-1 px-3 py-2">
+      <p className="text-secondary text-fg">{t("linko.crash.smallHeap")}</p>
+      {state !== "idle" && <p className="text-caption text-fg-2">{t(`linko.crash.heap.${state}`, { mb: String(mb) })}</p>}
+      {state !== "busy" && state !== "raised" && (
+        <Button variant="primary" onClick={() => void raise()}>
+          {t("linko.crash.heap.raise", { mb: String(mb) })}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** The launcher's mod of a name the build gives it, for the ones the advice turns off. */
+const OVERLAY_MODS: Record<string, string> = { ViceMon: "vicemon" }
+
+/**
+ * The GPU lost before the first frame, with mods in: the mods are named, and an overlay that
+ * hooks the picture is offered to be turned off first. A player's seven starts of 14 Dec 2026
+ * (0.48.11, RTX 5070) each lost the GPU 3 s after it was made with Kerosene and ViceMon in; the
+ * same PC without mods played 1 h 14 min.
+ */
+function StartLoss({ mods, onMods }: { mods: string[]; onMods: () => void }) {
+  const t = useT()
+  const [off, setOff] = useState<string[]>([])
+  const overlays = mods.filter((name) => OVERLAY_MODS[name] && !off.includes(name))
+  const turnOff = async (name: string) => {
+    await run({ type: "set_mod_enabled", id: OVERLAY_MODS[name], enabled: false }, t("linko.crash.startLoss.off", { name }))
+    setOff((list) => [...list, name])
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2">
+      <p className="text-secondary text-fg">{t("linko.crash.startLoss.text", { mods: mods.join(", ") })}</p>
+      <div className="flex flex-wrap gap-2">
+        {overlays.map((name) => (
+          <Button key={name} variant="primary" onClick={() => void turnOff(name)}>
+            {t("linko.crash.startLoss.turnOff", { name })}
+          </Button>
+        ))}
+        <Button variant="secondary" onClick={onMods}>
+          {t("linko.crash.startLoss.mods")}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function CrashDialog() {
   const t = useT()
   const crash = useStore((s) => s.snap!.job.crash)
@@ -123,9 +198,16 @@ export function CrashDialog() {
       }
     >
       <div className="space-y-3">
-        {crash.small_heap && crash.kind === "device_lost" && (
-          <p className="rounded-lg border border-line bg-fill-1 px-3 py-2 text-secondary text-fg">{t("linko.crash.smallHeap")}</p>
+        {crash.kind === "device_lost" && crash.before_first_frame && crash.mods.length > 0 && (
+          <StartLoss
+            mods={crash.mods}
+            onMods={() => {
+              setView("mods")
+              close()
+            }}
+          />
         )}
+        {crash.small_heap && crash.kind === "device_lost" && <HeapRaise />}
         {crash.short_tdr && crash.kind === "device_lost" && <TdrRaise />}
         <p className="whitespace-pre-line text-body text-fg-2" data-selectable>{t(`${k}.steps`)}</p>
         {crash.detail && (
