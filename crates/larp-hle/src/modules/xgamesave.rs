@@ -767,6 +767,33 @@ fn the_players_game_settings_come_into_the_online_profile_once_and_then_stay_its
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// LinkoArts: the RP server's profile (`rp`) starts from the package's
+/// `online-base` when the package has no `rp-base`, and from its own when it
+/// has one; the online profile from `online-base` either way.
+#[cfg(test)]
+#[test]
+fn a_profile_without_a_base_of_its_own_starts_from_the_shared_one() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let runner = std::env::temp_dir().join(format!("larp-base-in-{unique}"));
+    std::fs::create_dir_all(runner.join("online-base")).unwrap();
+    assert_eq!(base_in(&runner, "rp"), runner.join("online-base"));
+    assert_eq!(base_in(&runner, "online"), runner.join("online-base"));
+    // A file of that name is no base.
+    std::fs::write(runner.join("rp-base"), b"").unwrap();
+    assert_eq!(base_in(&runner, "rp"), runner.join("online-base"));
+    std::fs::remove_file(runner.join("rp-base")).unwrap();
+    std::fs::create_dir_all(runner.join("rp-base")).unwrap();
+    assert_eq!(base_in(&runner, "rp"), runner.join("rp-base"));
+    // And the profile seeded from the shared base holds it.
+    std::fs::write(runner.join("online-base").join(BASE_VERSION), "1\n").unwrap();
+    std::fs::remove_dir_all(runner.join("rp-base")).unwrap();
+    let profile = runner.join("saves-rp");
+    let said = seed_profile(Some(&base_in(&runner, "rp")), &profile).unwrap();
+    assert!(said.contains("shared base 1 put in"), "{said}");
+    assert_eq!(std::fs::read_to_string(profile.join(BASE_VERSION)).unwrap(), "1\n");
+    std::fs::remove_dir_all(runner).unwrap();
+}
+
 /// The base the package ships (`linkoarts/online-base`, `runner\online-base`
 /// in the ZIP): a profile made from it opens, and the title reads its story
 /// slot and its player whole. It holds no game settings (the player's own
@@ -1162,7 +1189,19 @@ const BASE_VERSION: &str = "base-version.txt";
 /// player) and its [`BASE_VERSION`].
 fn base_dir(profile: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join(format!("{profile}-base")))
+    Some(base_in(exe.parent()?, profile))
+}
+
+/// The base every saves profile without one of its own starts from.
+const SHARED_BASE: &str = "online-base";
+
+/// LinkoArts: `<profile>-base` in `runner` when the package has one, else the
+/// shared [`SHARED_BASE`]: a profile of another server of ours (the RP
+/// server's `rp`) starts the same as the online one without a copy of the
+/// base of its own.
+fn base_in(runner: &Path, profile: &str) -> PathBuf {
+    let own = runner.join(format!("{profile}-base"));
+    if own.is_dir() { own } else { runner.join(SHARED_BASE) }
 }
 
 /// What a saves profile holds at its start: the package's shared `base` and
