@@ -484,6 +484,7 @@ export default {
       off: "VISE is off, and the mods that need it. Press Play.",
     },
     open: {
+      files: "Open Game files",
       graphics: "Open Mode",
       launch: "Open Launch options",
       activity: "Log",
@@ -496,8 +497,13 @@ export default {
       },
       game_files: {
         title: "The game's files are damaged",
-        what: "The build could not read part of the game's files: they are damaged or incomplete, usually after an interrupted download or an extraction with errors. The build is not the cause.",
-        steps: "1. Copy or extract the game's files again from your own copy into the same folder, replacing them. If you extracted an archive, check that it finished without errors.\n2. game_scarlett_master.exe and the .rpf files must be in one folder.\n3. If the game folder is in OneDrive or another cloud folder, move it to a plain disk.\n4. If it happens again, check the disk: right-click the drive, Properties, Tools, Check.",
+        what: "The game's files are damaged: .rpf archives left shorter than they should be, or filled with zeros, by an interrupted copy or extraction. The game reads them and crashes. The build is not the cause.",
+        steps: "1. Compare the sizes of the .rpf files with your original copy of the game, or extract the game again into the same folder, replacing the files. If you extracted an archive, check that it finished without errors.\n2. Check the free space on the disk: a copy that runs out of it stops without a word.\n3. Check your antivirus: it can hold or cut the game's files. Add the game folder to its exclusions.\n4. If the game folder is in OneDrive or another cloud folder, move it to a plain disk.\n5. If it happens again, check the disk: right-click the drive, Properties, Tools, Check.",
+      },
+      game_exe: {
+        title: "The game's main file is damaged",
+        what: "The game's main file (game_scarlett_master.exe) is empty or damaged: the build could not read it. Most often OneDrive keeps it online only, or an antivirus blocked or cut it.",
+        steps: "1. If the game folder is in OneDrive: right-click the folder, Always keep on this device; better, move the game to a plain disk.\n2. Check your antivirus's quarantine and add the game folder to its exclusions.\n3. Copy game_scarlett_master.exe again from your copy of the game (replacing it) and compare its size with the original.",
       },
       game_version: {
         title: "The game's files are of another version",

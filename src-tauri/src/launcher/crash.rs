@@ -292,7 +292,11 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
         ("old_cpu", error_line)
     } else if (has(&["bytes at 0x"]) && has(&["expected"])) || has(&["not a call to"]) {
         ("game_version", error_line)
-    } else if has(&["do not start as RPF", "malformed image"]) {
+    } else if has(&["malformed image", "Could not read file magic"]) {
+        // The game's own program file is empty or damaged (a player of 14 Dec 2026, beca46):
+        // OneDrive's "online only" file, or an antivirus, as a rule.
+        ("game_exe", error_line)
+    } else if has(&["do not start as RPF"]) {
         ("game_files", error_line)
     } else if disk_gone >= DAMAGED_READS {
         ("disk_lost", None)
@@ -579,6 +583,21 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_or_damaged_game_program_is_told_apart() {
+        // A player of 14 Dec 2026 (beca46): the game's own program empty (OneDrive, antivirus).
+        let crash = read_with(
+            "1",
+            "Error: malformed image: Could not read file magic: D:\\Games\\game_scarlett_master.exe",
+        );
+        assert_eq!(crash.kind, "game_exe");
+        assert!(crash.detail.unwrap().contains("file magic"));
+        assert_eq!(
+            read_with("1", "Error: Could not read file magic").kind,
+            "game_exe"
+        );
+    }
+
+    #[test]
     fn the_places_of_the_list_of_error_codes_are_known() {
         let at = |place: &str| {
             read_with(
@@ -588,6 +607,9 @@ mod tests {
             .kind
         };
         assert_eq!(at("3e42541"), "game_files");
+        // The game reading an .rpf shorter than it should be, or of zeros (14 Dec 2026).
+        assert_eq!(at("29defb1"), "game_files");
+        assert_eq!(at("1ce6e13"), "game_files");
         // (No frame in this log: the start's watchdog; one in play is told by its fps lines.)
         assert_eq!(at("2215c35"), "watchdog_start");
         assert_eq!(at("247af2d"), "resolution");

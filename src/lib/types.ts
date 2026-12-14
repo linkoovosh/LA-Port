@@ -874,6 +874,7 @@ export interface Crash {
 export type CrashKind =
   | "device_lost"
   | "game_files"
+  | "game_exe"
   | "game_version"
   | "watchdog"
   | "watchdog_start"

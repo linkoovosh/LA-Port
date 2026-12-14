@@ -217,6 +217,17 @@ export function CrashDialog() {
         <>
           <Button variant="primary" onClick={close}>{t("linko.crash.ok")}</Button>
           {tab && <Button variant="ghost" onClick={() => goTo(tab)}>{t(`linko.crash.open.${tab}`)}</Button>}
+          {(crash.kind === "game_files" || crash.kind === "game_exe") && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setView("settings")
+                close()
+              }}
+            >
+              {t("linko.crash.open.files")}
+            </Button>
+          )}
           {line && !hasLine && <Button variant="ghost" onClick={() => void addLine()}>{t("linko.crash.add", { line })}</Button>}
           <Button variant="ghost" className="mr-auto" onClick={() => goTo("activity")}>{t("linko.crash.open.activity")}</Button>
         </>
