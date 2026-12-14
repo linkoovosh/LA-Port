@@ -187,6 +187,9 @@ pub(super) const STARTS: &[Start] = &[
         first: Some("LARP_DISPLAY_MODE"),
     },
     Start { key: "stretch", store: Store::Menu, values: OFF_ON, first: Some("LARP_STRETCH") },
+    // LinkoArts: every picture waits for the screen's refresh (`LARP_NO_TEARING=1`): no tearing on a
+    // screen without G-SYNC or FreeSync, most seen with frame generation's several pictures a frame.
+    Start { key: "vsync", store: Store::Menu, values: OFF_ON, first: Some("LARP_NO_TEARING") },
     Start {
         key: "stream_budget",
         store: Store::Menu,
@@ -1023,6 +1026,12 @@ mod tests {
         assert_eq!(val("advisor", "true"), Some("0"));
         assert_eq!(val("advisor", "0"), Some("1"));
         assert_eq!(val("advisor", "off"), Some("1"));
+
+        // LARP_NO_TEARING=1 is the vertical sync row on, as host.rs reads it (1, on, true).
+        assert_eq!(by_key("vsync").values[0].0, "0", "off by default");
+        assert_eq!(val("vsync", "1"), Some("1"));
+        assert_eq!(val("vsync", "on"), Some("1"));
+        assert_eq!(val("vsync", "0"), Some("0"));
 
         assert_eq!(val("mfg_unlocker", "1"), Some("1"));
         assert_eq!(val("mfg_unlocker", "true"), Some("1"));

@@ -281,6 +281,8 @@
         "look.start.stream_budget.label": "Presupuesto de streaming",
         "look.start.stretch.about": "Llena toda la ventana con la imagen en lugar de mantener su proporción con bandas.",
         "look.start.stretch.label": "Estirar a la ventana",
+        "look.start.vsync.about": "Cada imagen espera al refresco de la pantalla y la imagen no se rasga. Actívala si ves cortes en una pantalla sin G-SYNC ni FreeSync, sobre todo con generación de fotogramas. Algo más de latencia. Se aplica en el próximo inicio.",
+        "look.start.vsync.label": "Sincronización vertical",
         "look.start.vehicle_auto_center.about": "La cámara vuelve detrás del vehículo después de moverla con el ratón.",
         "look.start.vehicle_auto_center.label": "Autocentrar la cámara al conducir",
         "look.start.wheel_invert.about": "La rueda desplaza en el otro sentido.",
