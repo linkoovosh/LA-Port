@@ -3,11 +3,14 @@ import type { LinkoMode } from "./types"
 
 /** What an import would change, or changed (`linko_settings_import`). */
 export interface F10Plan {
-  changes: { key: string; from: string | null; to: string | null }[]
+  /** `place`: the file, settings.ini, F10's menu file or its controls file. */
+  changes: { key: string; place: "settings" | "menu" | "controls"; from: string | null; to: string | null }[]
   same: number
   /** Keys left out and why: machine (folders, budgets, DLLs, devices), path, value (not one it takes), f10_only ([menu], [controls]). */
   skipped: [string, "machine" | "path" | "value" | "f10_only"][]
   ignored: string[]
+  /** Keys the player's own lines («Ваши параметры») fix: written, but those lines win at the start. */
+  fixed: string[]
 }
 
 /** Where the last import is kept: its file's name and the Mode tab's choices at that moment. */

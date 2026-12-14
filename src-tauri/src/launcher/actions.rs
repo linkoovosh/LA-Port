@@ -459,6 +459,8 @@ pub(crate) enum Action {
         path: String,
         apply: bool,
     },
+    /// The launcher's sets apply again over F10's settings an import set (a ready-made set picked).
+    ForgetF10Import,
     /// F10's settings into a file at `path`, as F10's own export writes it.
     LinkoSettingsExport {
         path: String,
@@ -1471,15 +1473,28 @@ impl App {
             Action::LinkoSettingsImport { path, apply } => {
                 let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;
                 let text = super::linko_share::read_file(Path::new(&path))?;
-                let current = super::linko_menu::ini_values(
-                    &std::fs::read_to_string(linko::larp_settings_file()).unwrap_or_default(),
-                );
-                let plan = super::linko_share::plan(&text, &rows, &current)?;
+                let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+                let (_, extra) = self.saved.launch_overrides(linko::REPO);
+                let now = super::linko_share::Now {
+                    settings: super::linko_menu::ini_values(&read(linko::larp_settings_file())),
+                    menu: super::linko_menu::menu_style_values(
+                        &read(linko::larp_menu_style_file()),
+                    ),
+                    controls: super::linko_menu::menu_style_values(&read(
+                        linko::larp_controls_file(),
+                    )),
+                    fixed_vars: linko::player_vars(&extra),
+                };
+                let plan = super::linko_share::plan_with(&text, &rows, &now)?;
                 if apply {
                     refuse_while_job(self.job_running().0)?;
                     super::linko_share::apply(&plan)?;
                 }
                 serde_json::to_value(&plan).map_err(|e| e.to_string())?
+            }
+            Action::ForgetF10Import => {
+                super::linko_menu::forget_import();
+                Value::Null
             }
             Action::LinkoSettingsExport { path } => {
                 let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;

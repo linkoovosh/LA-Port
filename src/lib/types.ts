@@ -825,6 +825,7 @@ export type Action =
   | { type: "set_linko_heap_fallback"; on: boolean }
   | { type: "linko_settings_import"; path: string; apply: boolean }
   | { type: "linko_settings_export"; path: string }
+  | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }
   | { type: "raise_linko_tdr" }
   | { type: "linko_tdr_status" }

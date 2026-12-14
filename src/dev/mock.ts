@@ -733,18 +733,22 @@ async function act(a: Action): Promise<unknown> {
     case "linko_settings_import":
       return {
         changes: [
-          { key: "resolution", from: null, to: "1920x1080" },
-          { key: "upscaler_mode", from: "quality", to: "balanced" },
-          { key: "texture_detail", from: null, to: "1 level down" },
-          { key: "frame_generator", from: null, to: "dlss" },
-          { key: "frame_generation", from: "off", to: "3x" },
-          { key: "directional_shadow_quality", from: "high", to: "medium" },
-          { key: "shadow_soft_shadows", from: null, to: "low" },
+          { key: "resolution", place: "settings", from: null, to: "1920x1080" },
+          { key: "upscaler_mode", place: "settings", from: "quality", to: "balanced" },
+          { key: "texture_detail", place: "settings", from: null, to: "1 level down" },
+          { key: "frame_generator", place: "settings", from: null, to: "dlss" },
+          { key: "frame_generation", place: "settings", from: "off", to: "3x" },
+          { key: "directional_shadow_quality", place: "settings", from: "high", to: "medium" },
+          { key: "shadow_soft_shadows", place: "settings", from: null, to: "low" },
+          { key: "style", place: "menu", from: "classic", to: "new" },
+          { key: "profile", place: "controls", from: null, to: "classic" },
         ],
         same: 5,
         skipped: [["settings.pipeline_cache_dir", "machine"], ["settings.frame_rate", "value"]],
         ignored: [],
+        fixed: [],
       }
+    case "forget_f10_import":
     case "linko_settings_export":
       break
     case "linko_nv_status":

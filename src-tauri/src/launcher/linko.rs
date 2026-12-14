@@ -1338,6 +1338,18 @@ fn player_switch(line: &str) -> Option<(String, String)> {
     script_preset::is_switch_name(&name).then(|| (name, value.trim().to_owned()))
 }
 
+/// The build's variables (`LARP_X`) the player's own lines («Ваши параметры») set.
+pub(crate) fn player_vars(extra: &str) -> Vec<String> {
+    extra
+        .lines()
+        .filter_map(player_switch)
+        .filter_map(|(name, _)| {
+            name.strip_prefix("VICTORY_")
+                .map(|rest| format!("LARP_{rest}"))
+        })
+        .collect()
+}
+
 /// The player's launch arguments with any `NAME=value` among them taken out: a variable written
 /// where arguments go. A player of 14 Dec 2026 wrote `LARP_D3D12_DRED=1` there, and the build
 /// refused to start at all ("unexpected argument"). A word is one when its name is upper case

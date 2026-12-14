@@ -21,6 +21,7 @@ it("counts what an import leaves out", () => {
     same: 0,
     skipped: [["settings.pipeline_cache_dir", "machine"], ["settings.texture_detail", "path"], ["settings.frame_rate", "value"], ["menu.style", "f10_only"]],
     ignored: ["settings.no_such_option"],
+    fixed: [],
   }
   expect(leftOut(plan)).toEqual({ machine: 2, invalid: 1, f10Only: 1, unknown: 1 })
 })

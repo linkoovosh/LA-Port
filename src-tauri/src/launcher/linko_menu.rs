@@ -15,6 +15,8 @@
 //! Running the runner takes the time Windows gives a large program to start: it is done on a
 //! thread of its own, and the window asks again until the answer is there.
 
+use std::collections::BTreeSet;
+
 use super::linko;
 use super::*;
 use serde_json::{json, Value};
@@ -273,6 +275,7 @@ pub(crate) fn set(var: &str, value: Option<&str>) -> Result<(), String> {
 /// Takes every setting changed in F1 back to the build's own (the menu's RESET): the file keeps
 /// nothing but its heading.
 pub(crate) fn reset() -> Result<(), String> {
+    forget_import();
     if let Some(rows) = ini_rows() {
         let file = linko::larp_settings_file();
         let text = std::fs::read_to_string(&file).unwrap_or_default();
@@ -545,10 +548,11 @@ type IniWrite = (String, String, Option<String>);
 /// has such a value; anything else stays a variable of the start, as before. Nothing the player
 /// saved is ever changed. Returns the lines to write as (key, section, value) and the switches
 /// handled, which the start leaves out.
-fn table_into_ini(
+pub(crate) fn table_into_ini(
     table: &BTreeMap<String, String>,
     rows: &[F10Row],
     file: &BTreeMap<String, String>,
+    imported: &BTreeSet<String>,
 ) -> (Vec<IniWrite>, Vec<String>) {
     let mut writes = Vec::new();
     let mut handled = Vec::new();
@@ -560,6 +564,11 @@ fn table_into_ini(
         let Some(value) = table.get(&name) else {
             continue;
         };
+        // Set by an import of F10's settings, `default` too: the file's, not the table's.
+        if imported.contains(key) {
+            handled.push(name);
+            continue;
+        }
         let now = file
             .get(key)
             .or_else(|| other_name(key).and_then(|other| file.get(other)))
@@ -590,7 +599,7 @@ pub(crate) fn larp_table_into_ini(table: &BTreeMap<String, String>) -> (Vec<Stri
     if let Some(rows) = larp_rows_with_values() {
         let file_path = linko::larp_settings_file();
         let mut text = std::fs::read_to_string(&file_path).unwrap_or_default();
-        let (writes, done) = table_into_ini(table, &rows, &ini_values(&text));
+        let (writes, done) = table_into_ini(table, &rows, &ini_values(&text), &imported_keys());
         for (key, section, value) in &writes {
             text = ini_with(&text, section, key, value.as_deref());
         }
@@ -762,7 +771,7 @@ const LARP_MENU_FIRST: [(&str, &str); 3] = [
 pub(crate) fn larp_ini_chosen() -> Vec<&'static str> {
     let settings = std::fs::read_to_string(linko::larp_settings_file()).unwrap_or_default();
     let menu = std::fs::read_to_string(linko::larp_menu_style_file()).unwrap_or_default();
-    let mut chosen = chosen_in(&settings, &menu);
+    let mut chosen = chosen_in(&settings, &menu, &imported_keys());
     // And what F10 keeps in the key layout's file.
     let controls = menu_style_values(
         &std::fs::read_to_string(linko::larp_controls_file()).unwrap_or_default(),
@@ -786,14 +795,19 @@ pub(crate) fn game_language() -> Option<String> {
 }
 
 /// [`larp_ini_chosen`] from the texts of the settings file and the menu's own file.
-fn chosen_in(settings: &str, menu: &str) -> Vec<&'static str> {
+pub(crate) fn chosen_in(
+    settings: &str,
+    menu: &str,
+    imported: &BTreeSet<String>,
+) -> Vec<&'static str> {
     let values = ini_values(settings);
     let mut chosen: Vec<&'static str> = LARP_INI_FIRST
         .iter()
         .filter(|(_, key)| {
-            values
-                .get(*key)
-                .is_some_and(|value| !value.is_empty() && !value.eq_ignore_ascii_case("default"))
+            imported.contains(*key)
+                || values.get(*key).is_some_and(|value| {
+                    !value.is_empty() && !value.eq_ignore_ascii_case("default")
+                })
         })
         .map(|(name, _)| *name)
         .collect();
@@ -807,9 +821,70 @@ fn chosen_in(settings: &str, menu: &str) -> Vec<&'static str> {
     chosen
 }
 
+/// The keys of `settings.ini` an import of F10's settings set (`default` among them), kept beside
+/// it: the build's table leaves them as the file has them at Play, and fixes none of them by a
+/// variable (14 Dec 2026: "import through the launcher does not work", 62 of 115 keys were
+/// `default`, and the table put its own in their place). Until a ready-made set is picked in the
+/// Mode tab, or F10's settings are reset.
+fn imported_file() -> PathBuf {
+    linko::larp_settings_file().with_file_name("linkoarts-imported.txt")
+}
+
+pub(crate) fn imported_keys() -> BTreeSet<String> {
+    std::fs::read_to_string(imported_file())
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|key| !key.is_empty() && !key.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(crate) fn set_imported_keys(keys: &BTreeSet<String>) -> Result<(), String> {
+    let mut text = String::from(
+        "# Keys of settings.ini an import of F10's settings set: kept as they are at Play.\r\n",
+    );
+    for key in keys {
+        text.push_str(key);
+        text.push_str("\r\n");
+    }
+    write_ini(&imported_file(), &text)
+}
+
+/// The launcher's sets apply again (a ready-made set picked, F10's settings reset).
+pub(crate) fn forget_import() {
+    let _ = std::fs::remove_file(imported_file());
+}
+
+/// A flat `key = value` file (`menu_style.ini`, `controls.ini`) with `key` set to `value` (none:
+/// taken out): its line replaced, else one added at the end; every other line kept.
+pub(crate) fn flat_with(text: &str, key: &str, value: Option<&str>) -> String {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = String::new();
+    let mut done = false;
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let this = line
+            .split_once('=')
+            .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key));
+        if this {
+            if let (Some(value), false) = (value, done) {
+                out.push_str(&format!("{key} = {value}{eol}"));
+                done = true;
+            }
+            continue;
+        }
+        out.push_str(line);
+        out.push_str(eol);
+    }
+    if let (Some(value), false) = (value, done) {
+        out.push_str(&format!("{key} = {value}{eol}"));
+    }
+    out
+}
+
 /// The menu's own file as larp reads it (`larp_hle::settings::menu_values`): each line
 /// `key = value`, both trimmed, lines without a key or a value left out.
-fn menu_style_values(text: &str) -> BTreeMap<String, String> {
+pub(crate) fn menu_style_values(text: &str) -> BTreeMap<String, String> {
     text.trim_start_matches('\u{feff}')
         .lines()
         .filter_map(|line| {
@@ -925,7 +1000,7 @@ fn profile_in(text: &str) -> Option<&'static str> {
 /// `controls.ini` with `profile` picked as F10 picks it: every binding line taken out (the
 /// runner puts in the profile's own at the next start), the profile named, the mouse and other
 /// options kept.
-fn with_profile(text: &str, profile: &str) -> String {
+pub(crate) fn with_profile(text: &str, profile: &str) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = String::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
@@ -1287,14 +1362,18 @@ mod tests {
     #[test]
     fn a_way_to_play_in_the_menu_file_wins_over_the_table() {
         assert_eq!(
-            chosen_in("", "controls = auto\nprompts = playstation\n"),
+            chosen_in(
+                "",
+                "controls = auto\nprompts = playstation\n",
+                &BTreeSet::new()
+            ),
             vec!["VICTORY_CONTROLS", "VICTORY_PROMPTS"]
         );
         assert_eq!(
-            chosen_in("frame_generation = 6\n", "style = new\n"),
+            chosen_in("frame_generation = 6\n", "style = new\n", &BTreeSet::new()),
             vec!["VICTORY_FRAME_GENERATION"]
         );
-        assert!(chosen_in("", "").is_empty());
+        assert!(chosen_in("", "", &BTreeSet::new()).is_empty());
     }
 
     #[test]
@@ -1406,7 +1485,7 @@ mod tests {
             )
         };
         // A fresh file: the table's values go in; 45 is no value of F10's, so it stays a variable.
-        let (writes, handled) = table_into_ini(&table, &rows, &BTreeMap::new());
+        let (writes, handled) = table_into_ini(&table, &rows, &BTreeMap::new(), &BTreeSet::new());
         assert_eq!(
             writes,
             [
@@ -1427,7 +1506,7 @@ mod tests {
         .collect();
         let mut newer = table.clone();
         newer.insert("VICTORY_UPSCALER_SCALE".into(), "0.5".into());
-        let (writes, handled) = table_into_ini(&newer, &rows, &file);
+        let (writes, handled) = table_into_ini(&newer, &rows, &file, &BTreeSet::new());
         assert!(writes.is_empty());
         assert_eq!(
             handled,

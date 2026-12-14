@@ -58,8 +58,9 @@ export function GraphicsTab({ project: _ }: { project: Project }) {
       <Presets
         mode={mode}
         onPick={(id) => {
-          // A set picked: no longer the settings of an imported file.
+          // A set picked: no longer the settings of an imported file; the launcher's sets apply again.
           localStorage.removeItem(IMPORTED_KEY)
+          void run({ type: "forget_f10_import" })
           window.dispatchEvent(new Event("linko-f10-changed"))
           void run({ type: "set_linko_mode", mode: withPreset(mode, id) })
         }}
@@ -432,7 +433,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
                 <ul className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-line bg-fill-1 px-3 py-2 font-mono text-caption" aria-label={t("linko.mode.file.changesList")} data-selectable>
                   {plan.changes.map((c) => (
                     <li key={c.key} className="flex flex-wrap gap-x-2">
-                      <span className="text-fg">{c.key}</span>
+                      <span className="text-fg">{c.place === "settings" ? c.key : `${c.place}.${c.key}`}</span>
                       <span className="text-fg-4">{shown(c.from)} →</span>
                       <span className="text-accent-fg">{shown(c.to)}</span>
                     </li>
@@ -446,7 +447,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
             {out.machine > 0 && <p className="text-fg-3">{t("linko.mode.file.machine", { count: out.machine })}</p>}
             {out.invalid > 0 && <p className="text-fg-3">{t("linko.mode.file.invalid", { count: out.invalid, keys: plan.skipped.filter(([, w]) => w === "value").map(([k]) => k.replace(/^settings\./, "")).join(", ") })}</p>}
             {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
-            {out.f10Only > 0 && <p className="text-fg-3">{t("linko.mode.file.f10Only", { count: out.f10Only })}</p>}
+            {plan.fixed.length > 0 && <p className="text-warn">{t("linko.mode.file.fixed", { keys: plan.fixed.join(", ") })}</p>}
             <p className="text-fg-3">{t("linko.mode.file.next")}</p>
           </div>
         )}

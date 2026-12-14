@@ -7,8 +7,10 @@
 //! a value it does not take (by its text, any case, or as a number of one of its values) is
 //! skipped; so is anything machine-specific (folders, paths, DLLs, devices, memory budgets),
 //! even when a hand-made file has it. The keys and values are the build's own, from its
-//! `menu-items` list (`linko_menu::larp_rows_with_values`). Only `[settings]` is the launcher's
-//! to write (`settings.ini`); `[menu]` and `[controls]` are F10's own import's.
+//! `menu-items` list (`linko_menu::larp_rows_with_values`). `[settings]` goes into
+//! `settings.ini` (a `default` as F10 writes it), `[menu]` into F10's `menu_style.ini` and
+//! `[controls]` into `controls.ini`, under the keys F10 keeps them by; the keys of `[settings]`
+//! are kept as imported, so the build's table leaves them at Play (`linko_menu::imported_keys`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -161,6 +163,8 @@ fn value_for(value: &str, values: &[String]) -> Option<Option<String>> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Change {
     pub key: String,
+    /// The file: `settings` (`settings.ini`), `menu` (`menu_style.ini`), `controls`.
+    pub place: &'static str,
     #[serde(skip)]
     pub section: String,
     pub from: Option<String>,
@@ -175,10 +179,45 @@ pub(crate) struct Plan {
     /// Rows the file sets to what they have already.
     pub same: usize,
     /// Keys left out and why: `machine` (machine-specific), `path`, `value` (not a value it
-    /// takes), `f10_only` (`[menu]`, `[controls]`: F10's own import's).
+    /// takes).
     pub skipped: Vec<(String, &'static str)>,
     /// Keys this build does not have (a newer or older build's).
     pub ignored: Vec<String>,
+    /// Keys of `settings.ini` the player's own lines («Ваши параметры») fix: written, but the
+    /// line goes over them at the start.
+    pub fixed: Vec<String>,
+    /// Every key of `[settings]` the file sets (`default` too), kept as imported.
+    #[serde(skip)]
+    pub imported: Vec<String>,
+}
+
+/// What the launcher has now: F10's three files' values, and the variables (`LARP_X`) the player's
+/// own lines set.
+#[derive(Debug, Default)]
+pub(crate) struct Now {
+    pub settings: BTreeMap<String, String>,
+    pub menu: BTreeMap<String, String>,
+    pub controls: BTreeMap<String, String>,
+    pub fixed_vars: Vec<String>,
+}
+
+/// A key of `[menu]` or `[controls]`: lower-case letters, digits, `_`, a letter first.
+fn flat_key_ok(key: &str) -> bool {
+    (1..=40).contains(&key.len())
+        && key.starts_with(|c: char| c.is_ascii_lowercase())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A value of `[menu]` or `[controls]`: a word, a number or a key's name, one short line (the
+/// build checks each against what it takes when it reads them).
+fn flat_value_ok(value: &str) -> bool {
+    (1..=40).contains(&value.len())
+        && value == value.trim()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+- ".contains(&b))
 }
 
 /// The value a row has in `settings.ini` now (`None`: the build's default).
@@ -195,11 +234,25 @@ fn now_of(current: &BTreeMap<String, String>, key: &str) -> Option<String> {
 }
 
 /// Checks a file's text against the build's rows and `settings.ini` now (share.rs `plan`).
+#[cfg(test)]
 pub(crate) fn plan(
     text: &str,
     rows: &[F10Row],
     current: &BTreeMap<String, String>,
 ) -> Result<Plan, String> {
+    plan_with(
+        text,
+        rows,
+        &Now {
+            settings: current.clone(),
+            ..Now::default()
+        },
+    )
+}
+
+/// [`plan`] with all three of F10's files and the player's own lines.
+pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, String> {
+    let current = &now.settings;
     let lines = parse(text)?;
     // Of a key written twice the last line counts.
     let mut seen = std::collections::HashSet::new();
@@ -223,8 +276,35 @@ pub(crate) fn plan(
             plan.skipped.push((name, "path"));
             continue;
         }
+        if l.section == "menu" || l.section == "controls" {
+            if !flat_key_ok(&l.key) || !flat_value_ok(&l.value) {
+                plan.skipped.push((name, "value"));
+                continue;
+            }
+            let (place, have) = if l.section == "menu" {
+                ("menu", &now.menu)
+            } else {
+                ("controls", &now.controls)
+            };
+            let to = (!l.value.eq_ignore_ascii_case("default")).then(|| l.value.clone());
+            let from = have.get(&l.key).cloned();
+            if from.as_deref().map(str::to_ascii_lowercase)
+                == to.as_deref().map(str::to_ascii_lowercase)
+            {
+                plan.same += 1;
+            } else {
+                plan.changes.push(Change {
+                    key: l.key.clone(),
+                    place,
+                    section: String::new(),
+                    from,
+                    to,
+                });
+            }
+            continue;
+        }
         if l.section != SETTINGS {
-            plan.skipped.push((name, "f10_only"));
+            plan.ignored.push(name);
             continue;
         }
         let key = RENAMED
@@ -239,6 +319,12 @@ pub(crate) fn plan(
             plan.skipped.push((name, "value"));
             continue;
         };
+        plan.imported.push(key.clone());
+        if let Some((.., Some(env))) = rows.iter().find(|(k, ..)| k == key) {
+            if now.fixed_vars.iter().any(|v| v.eq_ignore_ascii_case(env)) {
+                plan.fixed.push(key.clone());
+            }
+        }
         let from = now_of(current, key);
         if from.as_deref().map(str::to_ascii_lowercase)
             == to.as_deref().map(str::to_ascii_lowercase)
@@ -247,6 +333,7 @@ pub(crate) fn plan(
         } else {
             plan.changes.push(Change {
                 key: key.clone(),
+                place: "settings",
                 section: section.clone(),
                 from,
                 to,
@@ -316,19 +403,64 @@ pub(crate) fn pc_line(system: &crate::system::SystemInfo, build: Option<&str>) -
 /// Writes a plan's changes into the build's `settings.ini` (F10's file), at once: from the next
 /// start (F10 reads it at the game's start).
 pub(crate) fn apply(plan: &Plan) -> Result<(), String> {
-    use super::linko_menu::{ini_values, ini_with, ini_without, write_ini};
-    let file = super::linko::larp_settings_file();
-    let mut text = std::fs::read_to_string(&file).unwrap_or_default();
-    for c in &plan.changes {
-        // A line under the key's old name would say the setting twice.
-        if let Some((old, _)) = RENAMED.iter().find(|(_, new)| *new == c.key) {
-            if ini_values(&text).contains_key(*old) {
-                text = ini_without(&text, &[old]);
+    let settings = super::linko::larp_settings_file();
+    let menu = super::linko::larp_menu_style_file();
+    let controls = super::linko::larp_controls_file();
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    let (s, m, c) = applied_texts(plan, &read(&settings), &read(&menu), &read(&controls));
+    super::linko_menu::write_ini(&settings, &s)?;
+    if plan.changes.iter().any(|c| c.place == "menu") {
+        super::linko_menu::write_ini(&menu, &m)?;
+    }
+    if plan.changes.iter().any(|c| c.place == "controls") {
+        super::linko_menu::write_ini(&controls, &c)?;
+    }
+    super::linko_menu::set_imported_keys(&plan.imported.iter().cloned().collect())
+}
+
+/// F10's three files' texts with a plan's changes in: `settings.ini` (a `default` written as F10
+/// writes one), `menu_style.ini`, `controls.ini` (a key layout picked as F10 picks one).
+fn applied_texts(
+    plan: &Plan,
+    settings: &str,
+    menu: &str,
+    controls: &str,
+) -> (String, String, String) {
+    use super::linko_menu::{flat_with, ini_values, ini_with, ini_without, with_profile};
+    let mut s = settings.to_owned();
+    let mut m = menu.to_owned();
+    let mut c = controls.to_owned();
+    // A layout first, as F10 picks one (its keys go), then the file's own keys over it.
+    if let Some(p) = plan
+        .changes
+        .iter()
+        .find(|ch| ch.place == "controls" && ch.key == "profile")
+        .and_then(|ch| ch.to.clone())
+    {
+        c = with_profile(&c, &p);
+    }
+    for ch in &plan.changes {
+        match ch.place {
+            "menu" => m = flat_with(&m, &ch.key, ch.to.as_deref()),
+            "controls" if ch.key == "profile" => {}
+            "controls" => c = flat_with(&c, &ch.key, ch.to.as_deref()),
+            _ => {
+                // A line under the key's old name would say the setting twice.
+                if let Some((old, _)) = RENAMED.iter().find(|(_, new)| *new == ch.key) {
+                    if ini_values(&s).contains_key(*old) {
+                        s = ini_without(&s, &[old]);
+                    }
+                }
+                s = ini_with(
+                    &s,
+                    &ch.section,
+                    &ch.key,
+                    Some(ch.to.as_deref().unwrap_or("default")),
+                );
             }
         }
-        text = ini_with(&text, &c.section, &c.key, c.to.as_deref());
     }
-    write_ini(&file, &text)
+    (s, m, c)
 }
 
 /// A file the player picked, as text (at most [`MAX_BYTES`]).
@@ -454,7 +586,11 @@ mod tests {
         assert_eq!(to("grass_lod"), Some(Some("0.5".into())));
         assert_eq!(to("resolution"), Some(Some("2560x1440".into())));
         assert_eq!(to("water_quality"), Some(Some("high".into())));
-        assert_eq!(plan.changes.len(), 3);
+        // And the menu's and the controls' keys, into F10's own files.
+        let place = |k: &str| plan.changes.iter().find(|c| c.key == k).map(|c| c.place);
+        assert_eq!(place("style"), Some("menu"));
+        assert_eq!(place("profile"), Some("controls"));
+        assert_eq!(plan.changes.len(), 5);
         let skipped: BTreeMap<&str, &str> = plan
             .skipped
             .iter()
@@ -465,8 +601,6 @@ mod tests {
         assert_eq!(skipped.get("settings.stream_budget"), Some(&"machine"));
         assert_eq!(skipped.get("settings.dlss_dll"), Some(&"machine"));
         assert_eq!(skipped.get("settings.texture_detail"), Some(&"path"));
-        assert_eq!(skipped.get("menu.style"), Some(&"f10_only"));
-        assert_eq!(skipped.get("controls.profile"), Some(&"f10_only"));
         assert_eq!(plan.ignored, ["settings.no_such_option"]);
         // Not a settings file, or a newer one.
         assert_eq!(
@@ -487,6 +621,91 @@ mod tests {
             super::plan(old, &rows, &BTreeMap::new()).unwrap().changes[0].key,
             "object_detail_distance"
         );
+    }
+
+    /// The owner's file of 14 Dec 2026 (115 settings, 62 of them `default`, 22 of the menu, 7 of
+    /// the controls): "import through the launcher does not work".
+    const OWNER: &str = include_str!("../../linkoarts/f10/min-distance-water-cars.ini");
+
+    #[test]
+    fn every_key_of_an_import_is_in_f10s_files_and_stays_at_play() {
+        use super::super::linko_menu::{chosen_in, ini_values, menu_style_values, table_into_ini};
+        let rows = rows();
+        // What the launcher had written from the build's table before.
+        let before = "[picture]\r\nupscaler = off\r\nframe_generation = 2x\r\ntexture_detail = 1 level down\r\n";
+        let now = Now {
+            settings: ini_values(before),
+            ..Now::default()
+        };
+        let plan = plan_with(OWNER, &rows, &now).unwrap();
+        assert!(
+            plan.skipped.is_empty() && plan.ignored.is_empty(),
+            "{:?} {:?}",
+            plan.skipped,
+            plan.ignored
+        );
+        assert_eq!(plan.imported.len(), 115);
+        let (s, m, c) = applied_texts(&plan, before, "", "");
+        let (settings, menu, controls) =
+            (ini_values(&s), menu_style_values(&m), menu_style_values(&c));
+        let mut section = "";
+        for line in OWNER.lines() {
+            let t = line.split(';').next().unwrap().trim();
+            if let Some(name) = t.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+                section = if name == "settings" {
+                    "s"
+                } else if name == "menu" {
+                    "m"
+                } else if name == "controls" {
+                    "c"
+                } else {
+                    ""
+                };
+                continue;
+            }
+            let Some((k, v)) = t.split_once('=') else {
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim());
+            let have = match section {
+                "s" => settings.get(k),
+                "m" => menu.get(k),
+                "c" => controls.get(k),
+                _ => continue,
+            };
+            if v == "default" && section == "s" {
+                // As F10 writes a reset, or no line at all where there was none.
+                assert!(have.is_none_or(|h| h == "default"), "{k} = {have:?}");
+            } else {
+                assert_eq!(have.map(String::as_str), Some(v), "{section} {k}");
+            }
+        }
+        assert_eq!(menu.len(), 22);
+        assert_eq!(controls.get("profile").map(String::as_str), Some("classic"));
+        // At Play, the build's table for this card and mode: nothing of it goes over the import.
+        let table: BTreeMap<String, String> = [
+            ("VICTORY_UPSCALER", "dlss"),
+            ("VICTORY_UPSCALER_SCALE", "0.58"),
+            ("VICTORY_FRAME_GENERATION", "2x"),
+            ("VICTORY_TEXTURE_DETAIL", "1"),
+            ("VICTORY_REFLEX", "on"),
+        ]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+        let imported: std::collections::BTreeSet<String> = plan.imported.iter().cloned().collect();
+        let (writes, handled) = table_into_ini(&table, &rows, &settings, &imported);
+        assert!(writes.is_empty(), "{writes:?}");
+        let chosen = chosen_in(&s, &m, &imported);
+        for name in table.keys() {
+            assert!(
+                handled.contains(name) || chosen.contains(&name.as_str()),
+                "{name} would be set over the import"
+            );
+        }
+        // Before this, the defaults were filled from the table.
+        let (old_writes, _) = table_into_ini(&table, &rows, &settings, &Default::default());
+        assert!(!old_writes.is_empty());
     }
 
     #[test]
