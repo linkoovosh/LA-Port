@@ -644,6 +644,161 @@ impl Update {
     }
 }
 
+/// Every file under `dir` with its bytes, for comparing a folder before and
+/// after.
+#[cfg(test)]
+fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(snapshot(&path));
+        } else {
+            out.push((path.clone(), std::fs::read(&path).unwrap()));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The online profile starts from the package's shared base only, the same
+/// for every player, and is replaced by a new base; the player's
+/// single-player saves are never read into it nor changed by it.
+#[cfg(test)]
+#[test]
+fn the_online_profile_starts_from_the_shared_base_and_never_from_single_player_saves() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-profile-{}-{unique}", std::process::id()));
+    let usual = dir.join(runtime::saves_folder(None));
+    let online = dir.join(runtime::saves_folder(Some("online")));
+    let package = dir.join("runner").join("online-base");
+
+    // The player's single-player game (a decoy: never to be seen online).
+    let story = Provider::open(&usual, None).unwrap();
+    let slot = story.container("slot1");
+    commit(&slot.dir, 1, "slot1", "Story", &[("data", Source::Data(b"chapter 3, $20 000"))]).unwrap();
+    let before = snapshot(&usual);
+
+    // No base in the package yet: the profile starts empty, as a new game.
+    let first = seed_profile(Some(&package), &online).unwrap();
+    assert!(first.contains("no shared base"), "{first}");
+    let net = Provider::open(&online, None).unwrap();
+    assert!(containers(&net.root).is_empty());
+
+    // The package's base, version 1: the profile becomes it (a save made
+    // before is replaced, the progress being the server's).
+    let shipped = Provider::open(&package, None).unwrap();
+    commit(&shipped.container("slot1").dir, 1, "slot1", "Base", &[("data", Source::Data(b"base 1"))]).unwrap();
+    std::fs::write(package.join(BASE_VERSION), "1\n").unwrap();
+    let update = Update { dir: net.container("slot1").dir, name: "slot1".into(), display: None,
+        changes: vec![("data".into(), Some(b"empty start".to_vec()))] };
+    assert_eq!(update.submit(), S_OK);
+    let put = seed_profile(Some(&package), &online).unwrap();
+    assert!(put.contains("shared base 1"), "{put}");
+    assert_eq!(read(&net.container("slot1"), None).unwrap()[0].1, b"base 1");
+
+    // Online saves stay online; the same base is not put again.
+    let update = Update { dir: net.container("slot1").dir, name: "slot1".into(), display: None,
+        changes: vec![("data".into(), Some(b"online autosave".to_vec()))] };
+    assert_eq!(update.submit(), S_OK);
+    assert_eq!(seed_profile(Some(&package), &online), None);
+    assert_eq!(read(&net.container("slot1"), None).unwrap()[0].1, b"online autosave");
+
+    // A new base (version 2) replaces the profile at the next start.
+    commit(&shipped.container("slot1").dir, 2, "slot1", "Base", &[("data", Source::Data(b"base 2"))]).unwrap();
+    std::fs::remove_dir_all(shipped.container("slot1").dir.join("v1")).unwrap();
+    std::fs::write(package.join(BASE_VERSION), "2").unwrap();
+    let put = seed_profile(Some(&package), &online).unwrap();
+    assert!(put.contains("shared base 2"), "{put}");
+    assert_eq!(read(&net.container("slot1"), None).unwrap()[0].1, b"base 2");
+    assert!(!online.with_extension("seed").exists() && !online.with_extension("old").exists());
+
+    // The single-player saves: byte for byte as they were, never in the profile.
+    assert_eq!(snapshot(&usual), before);
+    assert!(snapshot(&online).iter().all(|(_, bytes)| bytes != b"chapter 3, $20 000"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The player's game settings (language, audio, controls) come into the
+/// online profile once, when it has none; then they are the profile's own,
+/// kept through a new base. Nothing else of the single-player saves comes
+/// along, and they are not changed.
+#[cfg(test)]
+#[test]
+fn the_players_game_settings_come_into_the_online_profile_once_and_then_stay_its_own() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-settings-{}-{unique}", std::process::id()));
+    let usual = dir.join(runtime::saves_folder(None));
+    let online = dir.join(runtime::saves_folder(Some("online")));
+    let package = dir.join("online-base");
+
+    // The single-player saves: the title's settings and a story slot (a decoy).
+    let story = Provider::open(&usual, Some("cfg")).unwrap();
+    commit(&story.container(SETTINGS).dir, 3, SETTINGS, "", &[("data", Source::Data(b"ru, mnk"))]).unwrap();
+    commit(&story.container("SARC0000").dir, 1, "SARC0000", "", &[("data", Source::Data(b"chapter 3"))]).unwrap();
+    let before = snapshot(&usual);
+
+    // The first online start (no base yet): the settings come, the story does not.
+    seed_profile(Some(&package), &online);
+    assert_eq!(carry_settings(&usual, &online), 1);
+    let net = Provider::open(&online, Some("cfg")).unwrap();
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"ru, mnk");
+    let names: Vec<String> = containers(&net.root).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, [SETTINGS]);
+
+    // Changed online: kept, and not taken again from the single-player saves.
+    let update = Update { dir: net.container(SETTINGS).dir, name: SETTINGS.into(), display: None,
+        changes: vec![("data".into(), Some(b"en, pad".to_vec()))] };
+    assert_eq!(update.submit(), S_OK);
+    assert_eq!(carry_settings(&usual, &online), 0);
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"en, pad");
+
+    // A base comes: the story is the base's, the settings still the profile's own.
+    let shipped = Provider::open(&package, Some("cfg")).unwrap();
+    commit(&shipped.container("SARC0000").dir, 1, "SARC0000", "", &[("data", Source::Data(b"base story"))]).unwrap();
+    std::fs::write(package.join(BASE_VERSION), "1").unwrap();
+    seed_profile(Some(&package), &online).unwrap();
+    assert_eq!(carry_settings(&usual, &online), 0);
+    assert_eq!(read(&net.container("SARC0000"), None).unwrap()[0].1, b"base story");
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"en, pad");
+    assert!(!online.join("settings.seed").exists());
+
+    assert_eq!(snapshot(&usual), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The base the package ships (`linkoarts/online-base`, `runner\online-base`
+/// in the ZIP): a profile made from it opens, and the title reads its story
+/// slot and its player whole. It holds no game settings (the player's own
+/// come in), and opening the profile leaves the base as it is.
+#[cfg(test)]
+#[test]
+fn the_shipped_online_base_opens_as_a_profile_the_title_reads() {
+    const CONFIG: &str = "00000000-0000-0000-0000-00007952987a";
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../linkoarts/online-base");
+    let before = snapshot(&shipped);
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-shipped-{}-{unique}", std::process::id()));
+    let online = dir.join(runtime::saves_folder(Some("online")));
+
+    let put = seed_profile(Some(&shipped), &online).unwrap();
+    assert!(put.contains("shared base 1 put in (8 files)"), "{put}");
+    let net = Provider::open(&online, Some(CONFIG)).unwrap();
+    let mut names: Vec<String> = containers(&net.root).into_iter().map(|(name, _)| name).collect();
+    names.sort();
+    assert_eq!(names, ["Player", "SARC0015"]);
+    for (slot, size) in [("SARC0015", 324_976), ("Player", 2012)] {
+        let blobs = read(&net.container(slot), None).unwrap();
+        let got: Vec<(&str, usize)> = blobs.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
+        assert_eq!(got, [("Save Game Data", size), ("Save Game Header", 296)], "{slot}");
+        assert_eq!(&blobs[0].1[..4], b"ASAV", "{slot}");
+    }
+    assert_eq!(seed_profile(Some(&shipped), &online), None);
+
+    assert_eq!(snapshot(&shipped), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn a_bad_newer_version_does_not_displace_the_last_complete_save() {
@@ -997,6 +1152,139 @@ static DELETE: u8 = 0;
 static READ: u8 = 0;
 static SUBMIT: u8 = 0;
 
+/// The version of a shared base: a file at its top (and, once put in, at the
+/// profile's top, naming the base it holds). Not a save folder's name.
+const BASE_VERSION: &str = "base-version.txt";
+
+/// The shared base of a saves profile in the package: `<profile>-base` beside
+/// the runner (`online-base`), a saves folder as the title writes one
+/// (`<XUID>/<config>/<container>/v<N>/…`; the user is the same for every
+/// player) and its [`BASE_VERSION`].
+fn base_dir(profile: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.join(format!("{profile}-base")))
+}
+
+/// What a saves profile holds at its start: the package's shared `base` and
+/// nothing else, so every player starts the same. The single-player saves are
+/// never read here. A profile whose base version differs from the package's
+/// (a new base, or none put in yet) is replaced by the base: the player's
+/// online progress is the server's, not the profile's. Without a base the
+/// profile starts empty, as a new game, and is kept. The base goes to
+/// `<profile>.seed` first and takes the profile's place when whole (the old
+/// one through `<profile>.old`), so a crash midway leaves a whole profile or
+/// none. What it did, for the log; none when the profile was kept as it is.
+fn seed_profile(base: Option<&Path>, profile: &Path) -> Option<String> {
+    let base_version = |dir: &Path| {
+        std::fs::read_to_string(dir.join(BASE_VERSION))
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let Some((base, version)) = base.and_then(|b| Some((b, base_version(b)?))) else {
+        if profile.exists() {
+            return None;
+        }
+        return Some("no shared base in the package: it starts empty, as a new game".to_owned());
+    };
+    if profile.is_dir() && base_version(profile).as_deref() == Some(version.as_str()) {
+        return None;
+    }
+    let _saves = saves_lock();
+    let seed = profile.with_extension("seed");
+    let old = profile.with_extension("old");
+    let _ = std::fs::remove_dir_all(&seed);
+    let _ = std::fs::remove_dir_all(&old);
+    let put = copy_tree(base, &seed).and_then(|files| {
+        // The profile's own game settings stay through a new base.
+        carry_settings(profile, &seed);
+        if profile.exists() {
+            std::fs::rename(profile, &old)?;
+        }
+        std::fs::rename(&seed, profile)?;
+        let _ = std::fs::remove_dir_all(&old);
+        Ok(files)
+    });
+    match put {
+        Ok(files) => Some(format!("the shared base {version} put in ({files} files)")),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&seed);
+            if !profile.exists() && old.exists() {
+                let _ = std::fs::rename(&old, profile);
+            }
+            Some(format!("the shared base {version} could not be put in ({e}); the profile is kept"))
+        }
+    }
+}
+
+/// The title's settings container (language, audio, controls): not progress.
+const SETTINGS: &str = "SettingsProfileSettings";
+
+/// The player's game settings into a saves profile that has none: the
+/// title's settings container of each user and configuration in `from` is
+/// copied to `to` where `to` has none of its own; one it has is kept. `from`
+/// is only read (its folders are found by the container's name, nothing in
+/// them is opened for writing or pruned). The copy goes through
+/// `<to>/settings.seed`, outside any provider's folder, and is renamed in
+/// when whole. How many were copied.
+fn carry_settings(from: &Path, to: &Path) -> usize {
+    let mut copied = 0;
+    let dirs = |dir: &Path| -> Vec<std::ffi::OsString> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name())
+            .collect()
+    };
+    for user in dirs(from) {
+        for config in dirs(&from.join(&user)) {
+            let source = container_dir(&from.join(&user).join(&config), SETTINGS);
+            let target = container_dir(&to.join(&user).join(&config), SETTINGS);
+            if !source.is_dir() || target.exists() {
+                continue;
+            }
+            let seed = to.join("settings.seed");
+            let _ = std::fs::remove_dir_all(&seed);
+            let done = copy_tree(&source, &seed).and_then(|_| {
+                std::fs::create_dir_all(target.parent().unwrap_or(to))?;
+                std::fs::rename(&seed, &target)
+            });
+            match done {
+                Ok(()) => copied += 1,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&seed);
+                    tracing::warn!(%e, "game saves: the game settings were not carried into the profile");
+                }
+            }
+        }
+    }
+    copied
+}
+
+/// Copies the folder `from` into the new folder `to`, files and folders,
+/// reading `from` only; its [`BASE_VERSION`] goes in too, naming what the
+/// copy holds. The number of save files.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
+    std::fs::create_dir_all(to)?;
+    let mut files = 0;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            files += copy_tree(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+            if entry.file_name() != BASE_VERSION {
+                files += 1;
+            }
+        }
+    }
+    Ok(files)
+}
+
 extern "system" fn initialize_async(
     _: This,
     _user: *const c_void,
@@ -1008,6 +1296,21 @@ extern "system" fn initialize_async(
     let result = if saves.parent().is_none_or(|p| p.as_os_str().is_empty()) {
         Err(NO_ACCESS)
     } else {
+        if let Some(profile) = runtime::saves_profile() {
+            let seeded = seed_profile(base_dir(&profile).as_deref(), &saves);
+            // The player's own language, audio and controls, once: settings
+            // are not progress (the story, money and weapons are the base's).
+            std::fs::create_dir_all(&saves).ok();
+            let usual = saves.with_file_name(runtime::saves_folder(None));
+            let settings = carry_settings(&usual, &saves);
+            tracing::info!(
+                profile,
+                dir = %saves.display(),
+                start = seeded.as_deref().unwrap_or("kept: it holds the package's base"),
+                settings_from_single_player = settings,
+                "game saves: a profile of their own, the same start for every player"
+            );
+        }
         Provider::open(&saves, text(config).as_deref()).map(|p| xasync::bytes(give(p)))
     };
     xasync::finished_with(block, (&raw const INIT).cast(), result)

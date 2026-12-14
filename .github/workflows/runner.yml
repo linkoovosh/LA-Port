@@ -65,6 +65,9 @@ jobs:
           # The replacement shaders, compiled by build.rs, the whole tree (larp: shaders/replace/README.md).
           if (-not (Test-Path target\shader-replace)) { throw 'no target\shader-replace' }
           Copy-Item -Recurse target\shader-replace "$stage\runner\shader-replace"
+          # The online saves profile's shared base, beside the runner (larp-hle xgamesave: `<profile>-base`).
+          if (-not (Test-Path linkoarts\online-base\base-version.txt)) { throw 'no linkoarts\online-base\base-version.txt' }
+          Copy-Item -Recurse linkoarts\online-base "$stage\runner\online-base"
 
           # Microsoft's Agility SDK runtime (redistributable), from nuget.org.
           $nupkg = Join-Path $env:RUNNER_TEMP 'd3d12.zip'
