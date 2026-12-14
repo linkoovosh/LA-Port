@@ -514,6 +514,9 @@ struct ApiRelease {
     tag_name: String,
     #[serde(default)]
     draft: bool,
+    /// When it was made (ISO 8601): between two of the same version, the later is newer.
+    #[serde(default)]
+    created_at: String,
     #[serde(default)]
     assets: Vec<ApiAsset>,
 }
@@ -564,12 +567,14 @@ fn plugin_asset(assets: &[ApiAsset]) -> Option<usize> {
 }
 
 /// The newest release of `def` that carries its file.
+/// The newest release of `def` with its file, by version (`release_order`): GitHub's own order
+/// is not the versions' (it listed the online mod's .9 before .12).
 fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
     let generic = matches!(def.take, [Take::Plugins]);
-    releases
+    let found: Vec<(String, Found)> = releases
         .into_iter()
         .filter(|r| !r.draft && r.tag_name.starts_with(def.tag_prefix))
-        .find_map(|r| {
+        .filter_map(|r| {
             let mut assets = r.assets;
             let at = if generic {
                 plugin_asset(&assets)?
@@ -584,14 +589,20 @@ fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
                 .as_deref()
                 .and_then(|d| d.strip_prefix("sha256:"))
                 .map(str::to_ascii_lowercase);
-            Some(Found {
-                tag: r.tag_name,
-                asset: asset.name,
-                size: asset.size,
-                url: asset.browser_download_url,
-                sha256,
-            })
+            Some((
+                r.created_at,
+                Found {
+                    tag: r.tag_name,
+                    asset: asset.name,
+                    size: asset.size,
+                    url: asset.browser_download_url,
+                    sha256,
+                },
+            ))
         })
+        .collect();
+    crate::release_order::newest(found, |(_, f)| f.tag.as_str(), |(at, _)| at.as_str())
+        .map(|(_, f)| f)
 }
 
 /// The newest release of `def`: from GitHub, or when GitHub could not be read, from the MurCHAT
@@ -3872,11 +3883,39 @@ mod tests {
     }
 
     #[test]
+    fn the_online_mods_newest_release_is_12_not_the_9_github_lists_first() {
+        // GitHub's list of 14 Dec 2026, in its own order: the launcher took .9 and put it in
+        // place of every player's newer online mod at each Play.
+        let multi = find("kerosene-multi").unwrap();
+        let release = |n: u32, at: &str| ApiRelease {
+            tag_name: format!("v1.1.1-linkoarts.{n}"),
+            draft: false,
+            created_at: at.into(),
+            assets: vec![ApiAsset {
+                name: format!("kerosene-multi-1.1.1-linkoarts.{n}.zip"),
+                size: 1,
+                browser_download_url: String::new(),
+                digest: None,
+            }],
+        };
+        let list = vec![
+            release(9, "2026-12-14T07:45:06Z"),
+            release(12, "2026-12-14T11:59:44Z"),
+            release(11, "2026-12-14T11:28:53Z"),
+            release(10, "2026-12-14T10:02:47Z"),
+        ];
+        let found = pick(multi, list).unwrap();
+        assert_eq!(found.tag, "v1.1.1-linkoarts.12");
+        assert_eq!(found.asset, "kerosene-multi-1.1.1-linkoarts.12.zip");
+    }
+
+    #[test]
     fn the_newest_release_with_the_file_is_taken() {
         let def = find("kerosene").unwrap();
         let release = |tag: &str, assets: &[&str]| ApiRelease {
             tag_name: tag.into(),
             draft: false,
+            created_at: String::new(),
             assets: assets
                 .iter()
                 .map(|a| ApiAsset {

@@ -1440,6 +1440,9 @@ struct ApiRelease {
     tag_name: String,
     #[serde(default)]
     draft: bool,
+    /// When it was made (ISO 8601): between two of the same version, the later is newer.
+    #[serde(default)]
+    created_at: String,
     #[serde(default)]
     assets: Vec<ApiAsset>,
 }
@@ -1570,18 +1573,21 @@ pub(crate) fn set_wanted(tag: Option<&str>) -> Result<(), String> {
     }
 }
 
-/// GitHub lists releases newest first: the first one with the ZIP is the build to install, or
-/// the one the player asked for by its tag (`wanted`), and no other in its place.
+/// The newest release with the ZIP, by version (`release_order`: GitHub's own order is not the
+/// versions'), is the build to install, or the one the player asked for by its tag (`wanted`),
+/// and no other in its place.
 fn pick(releases: Vec<ApiRelease>, wanted: Option<&str>) -> Result<Release, String> {
-    for release in releases {
-        if release.draft || !valid_tag(&release.tag_name) {
-            continue;
-        }
-        if wanted.is_some_and(|tag| !release.tag_name.eq_ignore_ascii_case(tag)) {
-            continue;
-        }
+    let eligible: Vec<ApiRelease> = releases
+        .into_iter()
+        .filter(|r| !r.draft && valid_tag(&r.tag_name))
+        .filter(|r| wanted.is_none_or(|tag| r.tag_name.eq_ignore_ascii_case(tag)))
+        .filter(|r| r.assets.iter().any(|asset| asset.name == ASSET))
+        .collect();
+    if let Some(release) =
+        crate::release_order::newest(eligible, |r| r.tag_name.as_str(), |r| r.created_at.as_str())
+    {
         let Some(asset) = release.assets.iter().find(|asset| asset.name == ASSET) else {
-            continue;
+            return Err(msg_str!("No release of LinkoArts build has a download yet.").into());
         };
         let sha256 = asset
             .digest
@@ -2453,6 +2459,7 @@ mod tests {
             |tag: &str, draft: bool, asset: Option<(&str, u64, Option<&str>)>| ApiRelease {
                 tag_name: tag.into(),
                 draft,
+                created_at: String::new(),
                 assets: asset
                     .into_iter()
                     .map(|(name, size, digest)| ApiAsset {
@@ -2513,6 +2520,19 @@ mod tests {
             Some("v0.11")
         )
         .is_err());
+        // By version, not by where GitHub lists it (the online mod's .9 came before .12).
+        let newest = pick(
+            vec![
+                release("v0.48.9", false, Some((ASSET, 5, Some(&digest)))),
+                release("v0.48.16", false, Some((ASSET, 5, Some(&digest)))),
+                release("v0.48.15", false, Some((ASSET, 5, Some(&digest)))),
+                release("v0.48.10", false, Some((ASSET, 5, Some(&digest)))),
+            ],
+            None,
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(newest.tag, "v0.48.16");
     }
 
     /// A build's ZIP as its releases carry it, with `mark` in a file to tell builds apart.
