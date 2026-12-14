@@ -38,6 +38,26 @@ const SPAWN_AIR: &str = "spawn_air";
 const TELEPORT_PLACE: &str = "teleport_place";
 const TELEPORT_WAYPOINT: &str = "teleport_waypoint";
 
+/// Game money bought with tokens (`welcome.shop`): the item and how much it gives. The server adds
+/// it and sends the profile; nothing is done in the world.
+const MONEY: [(&str, i64); 3] = [("money_s", 10_000), ("money_m", 60_000), ("money_l", 130_000)];
+
+/// The one that is the best buy.
+const MONEY_BEST: &str = "money_m";
+
+/// `60000` as `60 000`.
+pub(in crate::settings) fn grouped(n: i64) -> String {
+    let digits = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{a0}');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("−{out}") } else { out }
+}
+
 /// The most a purchase may cost to be bought without asking, when the player said so.
 const NO_ASK_UP_TO: i64 = 5;
 
@@ -232,7 +252,8 @@ fn perk_icon(item: &str, group: &str) -> &'static str {
         SPAWN_CAR if g.contains("лод") || g.contains("boat") || g.contains("кат") => "boat",
         SPAWN_CAR => "car",
         TELEPORT_WAYPOINT => "map",
-        _ => "pin",
+        TELEPORT_PLACE => "pin",
+        _ => "wallet",
     }
 }
 
@@ -412,7 +433,17 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             if let Some(n) = a.daily_left {
                 out.push(Row { icon: "clock", ..row(larp_core::i18n::format("player.daily_left", &[&n]), "", Kind::Info) });
             }
-            out.push(Row { icon: "wallet", ..row(t("player.refill"), t("player.refill.value"), Kind::Refill) });
+            // «Купить $»: what the server's shop sells of it.
+            let mut head = Some(t("player.money.head").to_owned());
+            for (item, amount) in MONEY {
+                if a.price(item).is_none() {
+                    continue;
+                }
+                let title = format!("$ {}", grouped(amount));
+                let sub = if item == MONEY_BEST { t("player.money.best").to_owned() } else { t("player.money.sub").to_owned() };
+                out.push(Row { head: head.take(), ..perk_row(title.clone(), item, String::new(), title, String::new(), sub, a) });
+            }
+            out.push(Row { icon: "wallet", rule_above: head.is_none(), ..row(t("player.refill"), t("player.refill.value"), Kind::Refill) });
             let mut first = true;
             for b in m.bought.iter().rev().take(10) {
                 out.push(Row { rule_above: first, ..row(format!("{} · {} ◆", b.title, b.price), b.at.clone(), Kind::Info) });
@@ -622,7 +653,8 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             let effect = t(match item {
                 SPAWN_CAR => "player.effect.car",
                 SPAWN_AIR => "player.effect.air",
-                _ => "player.effect.place",
+                TELEPORT_PLACE => "player.effect.place",
+                _ => "player.effect.money",
             });
             let detail = if group.is_empty() { effect.to_owned() } else { format!("{group} · {effect}") };
             ask_buy(s, item, arg, title, detail, a);
@@ -2319,6 +2351,30 @@ mod tests {
         assert!(report.iter().any(|r| r.label.contains("уходи")), "the last chat lines");
         assert!(report.iter().any(|r| matches!(&r.kind, Kind::AdminOrder(o, false) if o.cmd == "resolve" && o.uid == "5")));
         assert_eq!(played(4800), tf("admin.played.hours", &[&1, &20]));
+    }
+
+    #[test]
+    fn money_is_bought_with_tokens_from_what_the_shop_sells() {
+        let _g = crate::settings::test_globals();
+        let mut l = lobby("required");
+        let mut s = opened();
+        s.menu.look.player.page = Page::Balance;
+        let a = l.account.clone().unwrap();
+        assert!(!rows(&s.menu.look.player, &l, &a).iter().any(|r| matches!(&r.kind, Kind::Perk { item, .. } if item.starts_with("money"))), "not in the catalog: not shown");
+        l.account.as_mut().unwrap().shop.push(ShopItem { id: "money_m".into(), title: "$".into(), price: 50 });
+        l.account.as_mut().unwrap().mur_tokens = Some(80);
+        let a = l.account.clone().unwrap();
+        let list = rows(&s.menu.look.player, &l, &a);
+        let at = list.iter().position(|r| matches!(&r.kind, Kind::Perk { item: "money_m", .. })).expect("money_m");
+        assert_eq!(list[at].label, format!("$ {}", grouped(60_000)));
+        assert_eq!(list[at].price, Some(50));
+        assert_eq!(list[at].sub, t("player.money.best"));
+        assert!(list[at].head.is_some(), "under «Купить $»");
+        s.menu.look.player.row = at;
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::Buy(b)) if b.item == "money_m" && b.arg.is_empty() && b.price == 50));
+        assert_eq!(grouped(130_000), "130\u{a0}000");
+        assert_eq!(grouped(-5_000), "−5\u{a0}000");
     }
 
     #[test]

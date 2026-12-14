@@ -99,6 +99,9 @@ pub(in crate::settings) struct Hud {
     /// The balance last seen, and the change shown with since when.
     balance: Option<i64>,
     change: Option<(i64, Instant)>,
+    /// The game money the same way (bought with tokens: «+60 000»).
+    money: Option<i64>,
+    money_change: Option<(i64, Instant)>,
     admin: Option<bool>,
     /// The chat as the status file said last, and a refusal of the mod's own (an order's).
     chat: Option<Chat>,
@@ -172,6 +175,12 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             h.change = Some((is - was, now));
         }
         h.balance = a.mur_tokens;
+        if let (Some(was), Some(is)) = (h.money, a.money)
+            && was != is
+        {
+            h.money_change = Some((is - was, now));
+        }
+        h.money = a.money;
         let admin = a.admin_mode;
         let was = h.admin.replace(admin);
         if was.is_some_and(|was| was != admin) {
@@ -345,6 +354,8 @@ struct RightView {
     toasts: Vec<(Kind, String, String, u32, String, f32)>,
     balance: Option<i64>,
     change: Option<i64>,
+    money: Option<i64>,
+    money_change: Option<i64>,
     admin: bool,
     text: f32,
 }
@@ -385,7 +396,10 @@ fn right_view(s: &State, now: Instant) -> RightView {
         })
         .collect();
     let change = h.change.filter(|(_, at)| now.saturating_duration_since(*at) < BALANCE_FOR);
+    let money_change = h.money_change.filter(|(_, at)| now.saturating_duration_since(*at) < BALANCE_FOR);
     RightView {
+        money: h.money.filter(|_| money_change.is_some()),
+        money_change: money_change.map(|(d, _)| d),
         toasts,
         balance: h.balance.filter(|_| change.is_some() || h.home),
         change: change.map(|(d, _)| d),
@@ -454,9 +468,9 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
 /// Paints again what changed.
 fn repaint(s: &mut State, now: Instant) {
     let on = s.menu.look.hud.on;
-    let right = on.then(|| right_view(s, now)).filter(|v| !v.toasts.is_empty() || v.balance.is_some() || v.admin);
+    let right = on.then(|| right_view(s, now)).filter(|v| !v.toasts.is_empty() || v.balance.is_some() || v.money.is_some() || v.admin);
     let key = right.as_ref().map_or(String::new(), |v| {
-        format!("{:?}|{:?}|{:?}|{}", v.toasts.iter().map(|t| (&t.1, &t.2, t.3, t.5)).collect::<Vec<_>>(), v.balance, v.change, v.admin)
+        format!("{:?}|{:?}|{:?}|{:?}|{:?}|{}", v.toasts.iter().map(|t| (&t.1, &t.2, t.3, t.5)).collect::<Vec<_>>(), v.balance, v.change, v.money, v.money_change, v.admin)
     });
     if key != s.menu.look.hud.right {
         s.menu.look.hud.right = key;
@@ -502,7 +516,7 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     // The notices' heights: a text of two lines makes one taller.
     let wrapped: Vec<Vec<String>> = v.toasts.iter().map(|t| scratch.wrap(&t.2, body, width - geo.s(110.0)).into_iter().take(2).collect()).collect();
     let tall: Vec<f32> = wrapped.iter().map(|l| geo.s(84.0) + geo.s(22.0) * (l.len().max(1) - 1) as f32).collect();
-    let top = if v.balance.is_some() || v.admin { geo.s(64.0) } else { 0.0 };
+    let top = if v.balance.is_some() || v.money.is_some() || v.admin { geo.s(64.0) } else { 0.0 };
     let height = top + tall.iter().map(|t| t + geo.s(12.0)).sum::<f32>();
     let (pw, ph) = (width.ceil() as u32, height.ceil().max(geo.s(44.0)) as u32);
     let mut c = Canvas::new(pw, ph, false)?;
@@ -519,6 +533,20 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         x -= w + geo.s(10.0);
         if let Some(d) = v.change {
             let text = if d < 0 { format!("−{}", -d) } else { format!("+{d}") };
+            let w = c.width(&text, font);
+            c.text(x - w, cap / 2.0, &text, font, if d < 0 { BAD } else { OK });
+            x -= w + geo.s(14.0);
+        }
+    }
+    if let Some(n) = v.money {
+        let font = (HEAD_FACE, geo.px(22.0), 600);
+        let text = format!("$ {}", super::player::grouped(n));
+        let w = c.width(&text, font) + geo.s(36.0);
+        c.capsule(x - w, 0.0, w, cap, GLASS);
+        c.text(x - w + geo.s(18.0), cap / 2.0, &text, font, FG);
+        x -= w + geo.s(10.0);
+        if let Some(d) = v.money_change {
+            let text = if d < 0 { super::player::grouped(d) } else { format!("+{}", super::player::grouped(d)) };
             let w = c.width(&text, font);
             c.text(x - w, cap / 2.0, &text, font, if d < 0 { BAD } else { OK });
             x -= w + geo.s(14.0);
@@ -752,6 +780,14 @@ mod tests {
         assert_eq!((v.balance, v.change, v.admin), (Some(37), Some(-5), true));
         assert!(s.menu.look.hud.toasts.iter().any(|t| t.title == t_("hud.admin.on")));
         assert_eq!(right_view(&s, now + BALANCE_FOR).balance, None);
+        // Money bought: «+60 000» beside the «$».
+        let mut rich = lobby(&[], 37, true);
+        rich.account.as_mut().unwrap().money = Some(12_500);
+        poll(&mut s, Some(&rich), now);
+        rich.account.as_mut().unwrap().money = Some(72_500);
+        poll(&mut s, Some(&rich), now);
+        let v = right_view(&s, now);
+        assert_eq!((v.money, v.money_change), (Some(72_500), Some(60_000)));
     }
 
     fn t_(key: &str) -> String {
