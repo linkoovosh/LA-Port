@@ -492,10 +492,11 @@ async function act(a: Action): Promise<unknown> {
         servers: [
           ...(mockHost.running ? [{ name: "This PC", address: "127.0.0.1:7790", code: mockHost.code ?? "", own: true, online: true, players: 3, max: 30 }] : []),
           { name: "LinkoArts · MurCHAT", address: "https://linkoarst-murchat.ru/linkoarts/online", code: "ONLINE", own: false, official: true, online: true, players: promo ? 0 : 12, max: 30 },
+          { name: "LinkoArts RP", address: "https://linkoarst-murchat.ru/linkoarts/rp", code: "ONLINE", own: false, rp: true, online: true, players: promo ? 0 : 17, max: 50 },
           ...(promo
             ? []
             : [
-                { name: "LinkoArts RP", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 17, max: 30 },
+                { name: "Серверок", address: "95.12.34.56:7790", code: "LINKO1", own: false, online: true, players: 4, max: 30 },
                 { name: "У друга", address: "88.1.2.3:7790", code: "FRIEND", own: false, online: false, players: null, max: null },
               ]),
         ].map((s) => ({ ...s, account: mockAccounts[s.address] ? { name: mockAccounts[s.address].name, mur_tokens: mockAccounts[s.address].mur_tokens } : null })),
@@ -537,6 +538,12 @@ async function act(a: Action): Promise<unknown> {
           address: official,
           status: down ? { state: "down", players: null, max: null, checking: false } : { state: "up", players: promo ? 0 : 12, max: 50, checking: false },
           chosen: state.multi.account_server === official,
+        },
+        rp_server: {
+          name: "LinkoArts RP",
+          address: "https://linkoarst-murchat.ru/linkoarts/rp",
+          status: down ? { state: "down", players: null, max: null, checking: false } : { state: "up", players: promo ? 0 : 17, max: 50, checking: false },
+          chosen: state.multi.account_server === "https://linkoarst-murchat.ru/linkoarts/rp",
         },
         account: mockAccount(official),
         prices: known

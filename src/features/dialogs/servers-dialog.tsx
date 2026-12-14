@@ -174,16 +174,17 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
           </div>
         ) : (
           list.map((s) => (
-            <div key={s.address} className={cn("rounded-lg border border-line bg-fill-1", (s.own || s.official) && "border-accent/50")}>
+            <div key={s.address} className={cn("rounded-lg border border-line bg-fill-1", (s.own || s.official || s.rp) && "border-accent/50")}>
             <div className="flex items-center gap-3 px-3 py-2.5">
               <Server className={cn("size-5 shrink-0", s.online ? "text-ok" : "text-fg-4")} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium text-fg">{s.own ? t("linko.servers.own") : s.name}</p>
+                {s.rp && <p className="truncate text-caption text-fg-2">{t("linko.servers.rpHint")}</p>}
                 <p className="truncate font-mono text-caption text-fg-3">
                   {s.address}
                   {s.code ? ` · ${s.code}` : ""}
                 </p>
-                {s.official && <p className="text-caption text-fg-2">{t("linko.servers.locked")}</p>}
+                {(s.official || s.rp) && <p className="text-caption text-fg-2">{t("linko.servers.locked")}</p>}
                 {s.account && (
                   <p className="truncate text-caption text-accent">
                     {t("mods.account.signedIn", { name: s.account.name })}
@@ -195,7 +196,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                 <Users className="size-3.5" />
                 {s.online ? `${s.players ?? 0}/${s.max ?? 30}` : t("linko.servers.offline")}
               </span>
-              <Button size="sm" variant="primary" disabled={busy || !s.online} onClick={() => void go({ server: s.address, code: s.code, online: true, ours: s.official })}>
+              <Button size="sm" variant="primary" disabled={busy || !s.online} onClick={() => void go({ server: s.address, code: s.code, online: true, ours: s.official || s.rp })}>
                 {t("linko.servers.join")}
               </Button>
               {!s.own && (
@@ -203,7 +204,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                   <UserRound /> {open === s.address ? t("mods.account.hide") : t("mods.account.show")}
                 </Button>
               )}
-              {!s.own && !s.official && (
+              {!s.own && !s.official && !s.rp && (
                 <Button size="icon-sm" variant="ghost" className="text-fg-3 hover:text-bad" title={t("linko.servers.remove")} aria-label={t("linko.servers.remove")} onClick={() => void remove(s.address)}>
                   <Trash2 />
                 </Button>

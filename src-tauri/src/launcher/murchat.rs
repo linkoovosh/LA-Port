@@ -2546,6 +2546,19 @@ mod tests {
     }
 
     #[test]
+    fn one_servers_game_token_is_not_taken_for_the_other() {
+        // The RP server asked: an answer for the official server is refused, and the other way.
+        assert!(game_token_of(&json!({ "token": "x", "server": "official" }), "rp").is_err());
+        assert!(game_token_of(&json!({ "token": "x", "server": "rp" }), "official").is_err());
+        assert_eq!(
+            game_token_of(&json!({ "token": "x", "server": "rp" }), "rp")
+                .unwrap()
+                .server,
+            "rp"
+        );
+    }
+
+    #[test]
     fn a_game_token_is_asked_for_a_server_and_its_answer_or_refusal_kept() {
         let mut l = Link {
             state: "on",

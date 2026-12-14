@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::accounts::{self, ShopItem};
-use super::host::{OFFICIAL_ADDRESS, OFFICIAL_NAME};
+use super::host::{OFFICIAL_ADDRESS, OFFICIAL_NAME, RP_NAME};
 
 /// While the page is open, the official server's `/status` is asked again after this long.
 const STATUS_EVERY: Duration = Duration::from_secs(15);
@@ -21,7 +21,7 @@ const MURCHAT_SITE: &str = "https://linkoarst-murchat.ru/";
 /// shop itself may open by this link once MurCHAT knows it (asked in «Вопросы к протоколу»).
 const MURCHAT_TOP_UP: &str = "murchat://tokens";
 
-/// The official server's `/status`: asked in the background, kept between the page's asks.
+/// A server's `/status`: asked in the background, kept between the page's asks.
 struct Status {
     asked: Option<Instant>,
     busy: bool,
@@ -31,29 +31,47 @@ struct Status {
     answer: Option<(u64, u64)>,
 }
 
-static STATUS: Mutex<Status> = Mutex::new(Status {
+const UNASKED: Status = Status {
     asked: None,
     busy: false,
     known: false,
     answer: None,
-});
+};
 
-fn refresh_status(now: bool) {
+/// The official server's and the RP server's, in that order.
+static STATUS: Mutex<[Status; 2]> = Mutex::new([UNASKED, UNASKED]);
+const OFFICIAL: usize = 0;
+const RP: usize = 1;
+
+fn refresh_status(which: usize, address: String, now: bool) {
     {
-        let mut s = STATUS.lock().unwrap();
+        let mut all = STATUS.lock().unwrap();
+        let s = &mut all[which];
         if s.busy || (!now && s.asked.is_some_and(|at| at.elapsed() < STATUS_EVERY)) {
             return;
         }
         s.busy = true;
         s.asked = Some(Instant::now());
     }
-    std::thread::spawn(|| {
-        let answer = super::host::status_of(OFFICIAL_ADDRESS);
-        let mut s = STATUS.lock().unwrap();
+    std::thread::spawn(move || {
+        let answer = super::host::status_of(&address);
+        let mut all = STATUS.lock().unwrap();
+        let s = &mut all[which];
         s.busy = false;
         s.known = true;
         s.answer = answer;
     });
+}
+
+fn status_json(which: usize) -> Value {
+    let all = STATUS.lock().unwrap();
+    let s = &all[which];
+    json!({
+        "state": if s.answer.is_some() { "up" } else if s.known { "down" } else { "checking" },
+        "players": s.answer.map(|a| a.0),
+        "max": s.answer.map(|a| a.1),
+        "checking": s.busy,
+    })
 }
 
 /// The prices shown until the server has said its own: the ones agreed for stage 2
@@ -107,19 +125,15 @@ fn mod_is_old(installed: Option<&str>, latest: Option<&str>, release: u32, min: 
 /// The page. `refresh`: `/status` is asked again now. (The account panel on the page asks the
 /// server for its welcome and the balance: `online_account`.)
 pub(crate) fn view(refresh: bool) -> Value {
-    refresh_status(refresh);
+    let rp_address = super::host::rp_address();
+    refresh_status(OFFICIAL, OFFICIAL_ADDRESS.to_owned(), refresh);
+    refresh_status(RP, rp_address.clone(), refresh);
     let account = accounts::account(OFFICIAL_ADDRESS, false).unwrap_or(Value::Null);
     let kept = accounts::kept(OFFICIAL_ADDRESS);
     let (prices, from_server) = prices(&kept.shop);
-    let status = {
-        let s = STATUS.lock().unwrap();
-        json!({
-            "state": if s.answer.is_some() { "up" } else if s.known { "down" } else { "checking" },
-            "players": s.answer.map(|a| a.0),
-            "max": s.answer.map(|a| a.1),
-            "checking": s.busy,
-        })
-    };
+    let status = status_json(OFFICIAL);
+    let rp_kept = accounts::kept(&rp_address);
+    let current = super::mods::current_server();
     let mut online_mod = super::mods::online_mod_state();
     let old = mod_is_old(
         online_mod["installed"].as_str(),
@@ -135,7 +149,14 @@ pub(crate) fn view(refresh: bool) -> Value {
             "address": OFFICIAL_ADDRESS,
             "status": status,
             // The game is pointed at it (the Mods page's server, or «Where to play?»).
-            "chosen": super::mods::current_server().as_deref() == Some(OFFICIAL_ADDRESS),
+            "chosen": current.as_deref() == Some(OFFICIAL_ADDRESS),
+        },
+        // LinkoArts' RP server: a server of its own on MurCHAT (`host::rp`).
+        "rp_server": {
+            "name": if rp_kept.server.is_empty() { RP_NAME.to_owned() } else { rp_kept.server.clone() },
+            "address": rp_address.clone(),
+            "status": status_json(RP),
+            "chosen": current.as_deref() == Some(rp_address.as_str()),
         },
         "account": account,
         "prices": prices,

@@ -137,12 +137,70 @@ fn official() -> Saved {
     }
 }
 
+/// LinkoArts' RP server, on MurCHAT's too (the owner's decision of 14 Dec 2026: role play is a
+/// server of its own, with its own saves, pack and lobby): always in the list, after the official
+/// one, not removable. Its address and lobby code are `<workspace>\rp-server.json`
+/// (`{"address": ..., "code": ...}`) once MurCHAT gives them, else the placeholder below.
+pub(crate) const RP_NAME: &str = "LinkoArts RP";
+const RP_ADDRESS: &str = "https://linkoarst-murchat.ru/linkoarts/rp";
+const RP_CODE: &str = "ONLINE";
+
+fn rp_file() -> std::path::PathBuf {
+    super::workspace().join("rp-server.json")
+}
+
+/// The RP server's address and lobby code from `text` (the file), each falling back to the
+/// placeholder when missing or not one.
+fn rp_of(text: Option<&str>) -> (String, String) {
+    let v: Value = text
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or(Value::Null);
+    let address = v["address"]
+        .as_str()
+        .and_then(super::mods::server_address)
+        .filter(|a| a != OFFICIAL_ADDRESS)
+        .unwrap_or_else(|| RP_ADDRESS.to_owned());
+    let code = v["code"]
+        .as_str()
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| RP_CODE.to_owned());
+    (address, code)
+}
+
+/// The RP server as the list has it.
+fn rp() -> Saved {
+    let (address, code) = rp_of(std::fs::read_to_string(rp_file()).ok().as_deref());
+    Saved {
+        name: RP_NAME.into(),
+        address,
+        code,
+    }
+}
+
+/// The RP server's address.
+pub(crate) fn rp_address() -> String {
+    rp().address
+}
+
+/// Whether `address` is the RP server.
+pub(crate) fn is_rp(address: &str) -> bool {
+    address == rp_address()
+}
+
+/// Whether `address` is one of LinkoArts' own servers (the official one or the RP one): never in
+/// the player's own list.
+fn is_ours(address: &str, rp: &str) -> bool {
+    address == OFFICIAL_ADDRESS || address == rp
+}
+
 pub(crate) fn servers_ini() -> String {
     let mut text = String::from("; LinkoArts Launcher's server list, for F10's Online tab\r\n");
+    let rp = rp();
     let others = saved()
         .into_iter()
-        .filter(|s| s.address != OFFICIAL_ADDRESS);
-    for s in std::iter::once(official()).chain(others) {
+        .filter(|s| !is_ours(&s.address, &rp.address));
+    for s in [official(), rp.clone()].into_iter().chain(others) {
         let name: String = s.name.chars().filter(|c| !c.is_control()).collect();
         text.push_str(&format!(
             "[server]\r\nname = {name}\r\naddress = {}\r\ncode = {}\r\n",
@@ -212,11 +270,14 @@ pub(crate) fn servers() -> Value {
             true,
         ));
     }
+    let rp = rp();
+    let rp_address = rp.address.clone();
     list.push((official(), false));
+    list.push((rp, false));
     list.extend(
         saved()
             .into_iter()
-            .filter(|s| s.address != OFFICIAL_ADDRESS)
+            .filter(|s| !is_ours(&s.address, &rp_address))
             .map(|s| (s, false)),
     );
     let handles: Vec<_> = list
@@ -233,6 +294,7 @@ pub(crate) fn servers() -> Value {
                 "code": s.code,
                 "own": own,
                 "official": s.address == OFFICIAL_ADDRESS,
+                "rp": s.address == rp_address,
                 "online": status.is_some(),
                 "players": status.map(|s| s.0),
                 "max": status.map(|s| s.1),
@@ -242,4 +304,53 @@ pub(crate) fn servers() -> Value {
         })
         .collect();
     json!({ "servers": rows })
+}
+
+#[cfg(test)]
+mod rp_tests {
+    use super::*;
+
+    #[test]
+    fn the_rp_server_is_the_placeholder_until_its_file_names_one() {
+        assert_eq!(rp_of(None), (RP_ADDRESS.to_owned(), RP_CODE.to_owned()));
+        assert_eq!(
+            rp_of(Some("not json")),
+            (RP_ADDRESS.to_owned(), RP_CODE.to_owned())
+        );
+        assert_eq!(
+            rp_of(Some(
+                r#"{"address": "https://linkoarst-murchat.ru/linkoarts/rp1/", "code": "rplink"}"#
+            )),
+            (
+                "https://linkoarst-murchat.ru/linkoarts/rp1".to_owned(),
+                "RPLINK".to_owned()
+            )
+        );
+        assert_eq!(
+            rp_of(Some(r#"{"address": "95.12.34.56:7795"}"#)),
+            ("95.12.34.56:7795".to_owned(), RP_CODE.to_owned())
+        );
+        // Not an address, the official server's, or a code that is not one: the placeholder.
+        for text in [
+            r#"{"address": "not an address!", "code": "ABC"}"#,
+            &format!(r#"{{"address": "{OFFICIAL_ADDRESS}"}}"#),
+        ] {
+            assert_eq!(
+                rp_of(Some(text)),
+                (RP_ADDRESS.to_owned(), RP_CODE.to_owned()),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn our_two_servers_are_never_the_players_own() {
+        assert!(is_ours(OFFICIAL_ADDRESS, RP_ADDRESS));
+        assert!(is_ours(RP_ADDRESS, RP_ADDRESS));
+        assert!(!is_ours("95.12.34.56:7790", RP_ADDRESS));
+        let ini = servers_ini();
+        let official = ini.find(OFFICIAL_ADDRESS).unwrap();
+        let rp = ini.find(&format!("address = {}", rp_address())).unwrap();
+        assert!(official < rp, "{ini}");
+    }
 }

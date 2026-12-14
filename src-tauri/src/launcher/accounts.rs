@@ -2,10 +2,12 @@
 //! «Валюта онлайна» and MurCHAT's corrections in «Вопросы к протоколу»).
 //!
 //! Two ways in, like a big RP server's launcher:
-//! - **MurCHAT** (the official server only): at Play the launcher asks the MurCHAT app on this PC
-//!   for a one-time game token (`linkoarts.game_token { server: "official" }`) and writes it into
-//!   the online mod's `Multi\settings.ini` as `mur_token=`, with `mur_token_server=official`; the
-//!   mod signs in with it. It is cleared when the game closes, or when it would have run out.
+//! - **MurCHAT** (LinkoArts' own servers only: the official one and the RP one): at Play the
+//!   launcher asks the MurCHAT app on this PC for a one-time game token for that server
+//!   (`linkoarts.game_token { server: "official" }`, or `"rp"`: one server's token is not taken
+//!   by the other) and writes it into the online mod's `Multi\settings.ini` as `mur_token=`, with
+//!   `mur_token_server=` the server it is for; the mod signs in with it. It is cleared when the
+//!   game closes, or when it would have run out.
 //! - **A name and a password**, for players without MurCHAT: the launcher itself says
 //!   `register` / `login` to the server, over the WebSocket the online mod dials (`nodes_url` →
 //!   its node → `/ws`), and keeps the 30-day `token` the server answers with, per server. The
@@ -26,6 +28,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+
+/// The RP server's name in MurCHAT's game tokens.
+pub(crate) const RP_SERVER: &str = "rp";
 
 /// The official server's name in MurCHAT's game tokens.
 pub(crate) const OFFICIAL_SERVER: &str = "official";
@@ -830,9 +835,10 @@ fn mods_allowed_of(value: &Value) -> Option<Vec<String>> {
 pub(crate) const DEFAULT_MODS_ALLOWED: &[&str] = &["kerosene", "kerosene-multi", "modmee", "vise"];
 
 /// Whether `address` is one of our servers (with accounts, its own rules for mods): the official
-/// one. On them no cheat menu: only the allowed mods run, F5 and ViceHook's console are off.
+/// one and the RP one. On them no cheat menu: only the allowed mods run, F5 and ViceHook's
+/// console are off.
 pub(crate) fn our_server(address: &str) -> bool {
-    is_official(address)
+    is_official(address) || super::host::is_rp(address)
 }
 
 /// The mods the coming start may run, when it is on one of our servers (online on, pointed at
@@ -851,6 +857,18 @@ pub(crate) fn allowed_on(address: &str) -> Vec<String> {
             .map(|m| (*m).to_owned())
             .collect()
     })
+}
+
+/// The server's name in MurCHAT's game tokens: LinkoArts' own two only, each its own (none: no
+/// MurCHAT sign-in there).
+fn murchat_server(address: &str) -> Option<&'static str> {
+    if is_official(address) {
+        Some(OFFICIAL_SERVER)
+    } else if super::host::is_rp(address) {
+        Some(RP_SERVER)
+    } else {
+        None
+    }
 }
 
 fn is_official(address: &str) -> bool {
@@ -1048,6 +1066,7 @@ pub(crate) fn view(address: &str) -> Value {
         .cloned()
         .unwrap_or_default();
     let official = is_official(address);
+    let murchat = murchat_server(address).is_some();
     let (murchat_on, problem) = super::murchat::game_link();
     json!({
         "address": address,
@@ -1071,10 +1090,10 @@ pub(crate) fn view(address: &str) -> Value {
             "money": entry.money,
         })),
         "murchat": {
-            // Only the official server signs in with MurCHAT.
-            "used": official,
+            // Only LinkoArts' own servers sign in with MurCHAT.
+            "used": murchat,
             "connected": murchat_on,
-            "problem": if official { murchat_problem(&problem).map(|p| crate::i18n::localize(&p)) } else { None },
+            "problem": if murchat { murchat_problem(&problem).map(|p| crate::i18n::localize(&p)) } else { None },
         },
     })
 }
@@ -1123,10 +1142,10 @@ pub(crate) fn before_play() -> Vec<String> {
         return notes;
     };
     let mut mur = None;
-    if is_official(&address) {
-        match super::murchat::game_token(OFFICIAL_SERVER, Duration::from_secs(6)) {
+    if let Some(server) = murchat_server(&address) {
+        match super::murchat::game_token(server, Duration::from_secs(6)) {
             Ok(token) => {
-                notes.push("Signing in to the official server with MurCHAT.".to_owned());
+                notes.push(format!("Signing in to the {server} server with MurCHAT."));
                 mur = Some(token);
             }
             Err(e) if e == "not_connected" => {}
@@ -1165,14 +1184,21 @@ pub(crate) fn before_play() -> Vec<String> {
 /// not reach the single-player saves, nor these the server's character.
 pub(crate) const ONLINE_SAVES: &str = "online";
 
+/// The saves profile of LinkoArts' RP server: apart from [`ONLINE_SAVES`] (an RP character is not
+/// the official server's), from the same shared base.
+pub(crate) const RP_SAVES: &str = "rp";
+
 /// The saves profile for a start whose online mod joins `address` (none: online off, or
-/// ROCKNITE's shared servers): [`ONLINE_SAVES`] on a server with accounts (the official one
-/// always, another as its `welcome` says), none on this PC's own server and on one without
-/// accounts, which play as before.
+/// ROCKNITE's shared servers): [`RP_SAVES`] on LinkoArts' RP server, [`ONLINE_SAVES`] on another
+/// server with accounts (the official one always, another as its `welcome` says), none on this
+/// PC's own server and on one without accounts, which play as before.
 fn saves_profile_for(address: Option<&str>, accounts: &str) -> Option<&'static str> {
     let address = address?;
     if is_own(address) {
         return None;
+    }
+    if super::host::is_rp(address) {
+        return Some(RP_SAVES);
     }
     (is_official(address) || matches!(accounts, "optional" | "required")).then_some(ONLINE_SAVES)
 }
@@ -1187,7 +1213,8 @@ pub(crate) fn saves_profile(ask: bool) -> (Option<&'static str>, Option<String>)
         return (None, None);
     };
     let known = with_store(|s| s.get(&address).map(|e| e.accounts.clone())).unwrap_or_default();
-    let accounts = if ask && known.is_empty() && !is_own(&address) && !is_official(&address) {
+    let ours = is_official(&address) || super::host::is_rp(&address);
+    let accounts = if ask && known.is_empty() && !is_own(&address) && !ours {
         match talk(&address, None) {
             Ok(t) => {
                 if let Some(w) = &t.welcome {
@@ -1202,7 +1229,7 @@ pub(crate) fn saves_profile(ask: bool) -> (Option<&'static str>, Option<String>)
     };
     let profile = saves_profile_for(Some(&address), &accounts);
     let note = profile.map(|p| {
-        format!("Online saves profile (VICTORY_SAVES_PROFILE={p}): the same start for every player, from the build's shared base; the single-player saves are not touched.")
+        format!("Saves profile of this server (VICTORY_SAVES_PROFILE={p}): the same start for every player, from the build's shared base; the single-player saves are not touched.")
     });
     (profile, note)
 }
@@ -1254,6 +1281,7 @@ mod tests {
         // An empty list is a list: nothing allowed.
         assert_eq!(mods_allowed_of(&json!([])), Some(Vec::new()));
         assert!(our_server(super::super::host::OFFICIAL_ADDRESS));
+        assert!(our_server(&super::super::host::rp_address()));
         assert!(!our_server(A));
         assert!(!our_server("127.0.0.1:7790"));
     }
@@ -1271,6 +1299,40 @@ mod tests {
         assert_eq!(saves_profile_for(Some(A), ""), None);
         assert_eq!(saves_profile_for(Some("127.0.0.1:7790"), "required"), None);
         assert_eq!(saves_profile_for(None, "required"), None);
+    }
+
+    #[test]
+    fn murchat_is_asked_for_the_token_of_the_server_the_game_joins() {
+        assert_eq!(
+            murchat_server(super::super::host::OFFICIAL_ADDRESS),
+            Some("official")
+        );
+        assert_eq!(
+            murchat_server(&super::super::host::rp_address()),
+            Some("rp")
+        );
+        assert_eq!(murchat_server(A), None);
+        assert_eq!(murchat_server("127.0.0.1:7790"), None);
+    }
+
+    #[test]
+    fn the_rp_server_plays_on_saves_of_its_own() {
+        let rp = super::super::host::rp_address();
+        // Apart from the official server's, whatever its welcome said or before it said one.
+        assert_eq!(saves_profile_for(Some(&rp), ""), Some(RP_SAVES));
+        assert_eq!(saves_profile_for(Some(&rp), "off"), Some(RP_SAVES));
+        assert_eq!(
+            saves_profile_for(Some(super::super::host::OFFICIAL_ADDRESS), ""),
+            Some(ONLINE_SAVES)
+        );
+        assert_ne!(RP_SAVES, ONLINE_SAVES);
+        // A name the build takes as a profile of its own (1-32 of a-z, 0-9, - and _).
+        assert!(
+            (1..=32).contains(&RP_SAVES.len())
+                && RP_SAVES
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
+        );
     }
 
     #[test]

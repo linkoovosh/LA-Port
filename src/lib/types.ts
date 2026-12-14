@@ -521,6 +521,8 @@ export interface OnlineServer {
   own: boolean
   /** LinkoArts' own server on MurCHAT's: always listed, not removable. */
   official?: boolean
+  /** LinkoArts' RP server on MurCHAT's: always listed after it, not removable. */
+  rp?: boolean
   online: boolean
   players: number | null
   max: number | null
@@ -554,15 +556,20 @@ export interface OnlineAccountView {
 }
 
 /** The Online page (src-tauri/src/launcher/online.rs `view`). */
+/** One of LinkoArts' servers on the Online page. */
+export interface OnlineServerCard {
+  name: string
+  address: string
+  /** Its `/status`: `up` answered, `down` did not, `checking` not asked yet. */
+  status: { state: "up" | "down" | "checking"; players: number | null; max: number | null; checking: boolean }
+  /** The game is pointed at it. */
+  chosen: boolean
+}
+
 export interface OnlinePageView {
-  server: {
-    name: string
-    address: string
-    /** Its `/status`: `up` answered, `down` did not, `checking` not asked yet. */
-    status: { state: "up" | "down" | "checking"; players: number | null; max: number | null; checking: boolean }
-    /** The game is pointed at it. */
-    chosen: boolean
-  }
+  server: OnlineServerCard
+  /** LinkoArts' RP server (a server of its own: its saves, its RP pack). */
+  rp_server: OnlineServerCard
   account: OnlineAccountView | null
   /** What the server sells, in the page's order: `title` is the server's own name (empty for the planned ones). */
   prices: { id: string; title: string; price: number }[]

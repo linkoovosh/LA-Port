@@ -6,7 +6,7 @@ import { Group } from "@/components/ui/group"
 import { Spinner } from "@/components/ui/spinner"
 import { useT } from "@/i18n"
 import { run, useStore } from "@/lib/store"
-import type { OnlinePageView } from "@/lib/types"
+import type { OnlinePageView, OnlineServerCard } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { AccountPanel } from "@/features/mods/account-panel"
 
@@ -56,9 +56,10 @@ export function OnlineView() {
         ) : (
           <>
             <div className="grid gap-4 md:grid-cols-[3fr_2fr]">
-              <ServerCard view={view} onRefresh={() => void ask(true)} />
+              <ServerCard server={view.server} label={t("online.server.label")} onRefresh={() => void ask(true)} />
               <BalanceCard view={view} />
             </div>
+            <ServerCard server={view.rp_server} label={t("online.rp.label")} hint={t("online.rp.description")} onRefresh={() => void ask(true)} />
             <ModNote view={view} />
             <Group title={t("online.account.title")} description={t("online.account.description")}>
               <div className="px-4 py-3">
@@ -74,17 +75,19 @@ export function OnlineView() {
   )
 }
 
-function ServerCard({ view, onRefresh }: { view: OnlinePageView; onRefresh: () => void }) {
+/** One of LinkoArts' servers: whether it answers, who is on it, whether the game plays there. */
+function ServerCard({ server, label, hint, onRefresh }: { server: OnlineServerCard; label: string; hint?: string; onRefresh: () => void }) {
   const t = useT()
-  const s = view.server.status
+  const s = server.status
   const up = s.state === "up"
   const fill = up && s.players != null && s.max ? Math.min(100, Math.round((s.players / s.max) * 100)) : 0
   return (
-    <section aria-label={t("online.server.label")} className="space-y-3 rounded-lg border border-line bg-fill-1 p-4">
+    <section aria-label={label} className="space-y-3 rounded-lg border border-line bg-fill-1 p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-caption font-medium tracking-[0.02em] text-fg-3 uppercase">{t("online.server.label")}</p>
-          <h2 className="truncate text-section font-semibold text-fg">{view.server.name}</h2>
+          <p className="text-caption font-medium tracking-[0.02em] text-fg-3 uppercase">{label}</p>
+          <h2 className="truncate text-section font-semibold text-fg">{server.name}</h2>
+          {hint && <p className="text-secondary text-fg-2">{hint}</p>}
         </div>
         <span
           className={cn(
@@ -110,7 +113,7 @@ function ServerCard({ view, onRefresh }: { view: OnlinePageView; onRefresh: () =
         s.state === "down" && <p className="text-secondary text-fg-3">{t("online.server.downHint")}</p>
       )}
       <div className="flex flex-wrap items-center gap-2 text-secondary">
-        <span className={cn("flex-1", view.server.chosen ? "text-ok" : "text-fg-3")}>{view.server.chosen ? t("online.server.chosen") : t("online.server.choose")}</span>
+        <span className={cn("flex-1", server.chosen ? "text-ok" : "text-fg-3")}>{server.chosen ? t("online.server.chosen") : t("online.server.choose")}</span>
         <Button size="sm" variant="ghost" disabled={s.checking} onClick={onRefresh}>
           {s.checking ? <Spinner /> : <RefreshCw />} {t("online.server.refresh")}
         </Button>

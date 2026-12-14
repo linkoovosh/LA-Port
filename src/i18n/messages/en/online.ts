@@ -16,6 +16,11 @@ export default {
     downHint: "The server does not answer now. Try later: your account and tokens are kept.",
     refresh: "Check again",
   },
+  /** LinkoArts' RP server, a server of its own. */
+  rp: {
+    label: "RP server",
+    description: "Role-play server: passport, jobs, RP rules. Your character there is its own: its saves are apart from the other server's, and its RP pack is downloaded when you pick it.",
+  },
   balance: {
     title: "Mur tokens",
     tokens: { one: "{count} Mur token", other: "{count} Mur tokens" },
