@@ -1,0 +1,53 @@
+// F10's settings to and from a file on the Mode tab of a build on larp (launcher/linko_share.rs).
+import type { LinkoMode } from "./types"
+
+/** What an import would change, or changed (`linko_settings_import`). */
+export interface F10Plan {
+  changes: { key: string; from: string | null; to: string | null }[]
+  same: number
+  /** Keys left out and why: machine (folders, budgets, DLLs, devices), path, value (not one it takes), f10_only ([menu], [controls]). */
+  skipped: [string, "machine" | "path" | "value" | "f10_only"][]
+  ignored: string[]
+}
+
+/** Where the last import is kept: its file's name and the Mode tab's choices at that moment. */
+export const IMPORTED_KEY = "linko.f10.imported"
+
+export interface Imported {
+  file: string
+  mode: string
+}
+
+/** A file's name from its path (either slash). */
+export function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path
+}
+
+/** The kept import, if it can be read. */
+export function readImported(text: string | null): Imported | null {
+  try {
+    const r = JSON.parse(text ?? "null") as Imported | null
+    return r && typeof r.file === "string" && typeof r.mode === "string" ? r : null
+  } catch {
+    return null
+  }
+}
+
+/** What to keep after an import with the Mode tab at `mode`. */
+export function keepImported(path: string, mode: LinkoMode): string {
+  return JSON.stringify({ file: fileName(path), mode: JSON.stringify(mode) } satisfies Imported)
+}
+
+/**
+ * The file a set of the player's own came from: the settings were imported and the Mode tab's
+ * choices not changed since. A set picked after it (or a choice changed) is no import any more.
+ */
+export function importedSet(kept: Imported | null, mode: LinkoMode): string | null {
+  return kept && kept.mode === JSON.stringify(mode) ? kept.file : null
+}
+
+/** The counts the window says of what an import leaves out. */
+export function leftOut(plan: F10Plan) {
+  const count = (why: F10Plan["skipped"][number][1]) => plan.skipped.filter(([, w]) => w === why).length
+  return { machine: count("machine") + count("path"), invalid: count("value"), f10Only: count("f10_only"), unknown: plan.ignored.length }
+}

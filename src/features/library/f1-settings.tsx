@@ -43,9 +43,12 @@ export function F1Settings() {
     const id = window.setInterval(() => void load(), view?.state === "loading" ? 700 : REFRESH_MS)
     const onFocus = () => void load()
     window.addEventListener("focus", onFocus)
+    // An import of F10's settings from a file (graphics-tab.tsx) wrote them.
+    window.addEventListener("linko-f10-changed", onFocus)
     return () => {
       window.clearInterval(id)
       window.removeEventListener("focus", onFocus)
+      window.removeEventListener("linko-f10-changed", onFocus)
     }
   }, [load, view?.state])
   const set = async (row: LinkoMenuRow, value: string | null) => {

@@ -695,6 +695,24 @@ async function act(a: Action): Promise<unknown> {
     case "set_linko_menu":
     case "reset_linko_menu":
       break
+    // F10's settings from a file (launcher/linko_share.rs), as the owner's "balance" file of an RTX 4060 would change a fresh settings.ini.
+    case "linko_settings_import":
+      return {
+        changes: [
+          { key: "resolution", from: null, to: "1920x1080" },
+          { key: "upscaler_mode", from: "quality", to: "balanced" },
+          { key: "texture_detail", from: null, to: "1 level down" },
+          { key: "frame_generator", from: null, to: "dlss" },
+          { key: "frame_generation", from: "off", to: "3x" },
+          { key: "directional_shadow_quality", from: "high", to: "medium" },
+          { key: "shadow_soft_shadows", from: null, to: "low" },
+        ],
+        same: 5,
+        skipped: [["settings.pipeline_cache_dir", "machine"], ["settings.frame_rate", "value"]],
+        ignored: [],
+      }
+    case "linko_settings_export":
+      break
     case "linko_nv_status":
       return { state: "ready", lines: [mockNv.mb > 512 ? `linkoarts-vi.exe: profile "Larp (shader heap)", shader heap ${mockNv.mb} MiB` : "linkoarts-vi.exe: in no profile, shader heap not set (the driver's 512 MiB)"], mb: mockNv.mb, note: mockNv.note }
     case "set_linko_heap_fallback":

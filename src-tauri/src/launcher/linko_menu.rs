@@ -330,7 +330,7 @@ fn ini_entry(line: &str) -> Option<(&str, &str)> {
 }
 
 /// The values of an ini by key (the last of a key wins).
-fn ini_values(text: &str) -> BTreeMap<String, String> {
+pub(crate) fn ini_values(text: &str) -> BTreeMap<String, String> {
     text.trim_start_matches('\u{feff}')
         .lines()
         .filter_map(ini_entry)
@@ -339,7 +339,7 @@ fn ini_values(text: &str) -> BTreeMap<String, String> {
 }
 
 /// The ini without the lines of `keys`; every other line kept.
-fn ini_without(text: &str, keys: &[&str]) -> String {
+pub(crate) fn ini_without(text: &str, keys: &[&str]) -> String {
     let mut out = String::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
         if ini_entry(line).is_some_and(|(key, _)| keys.contains(&key)) {
@@ -353,7 +353,7 @@ fn ini_without(text: &str, keys: &[&str]) -> String {
 
 /// The ini with `key` set to `value` under `[section]`: its line changed in place, else added
 /// at the end of the section (the section made when there is none); `None` takes it out.
-fn ini_with(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
+pub(crate) fn ini_with(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
     let Some(value) = value else {
         return ini_without(text, &[key]);
     };
@@ -398,7 +398,7 @@ fn ini_with(text: &str, section: &str, key: &str, value: Option<&str>) -> String
     text
 }
 
-fn write_ini(file: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_ini(file: &Path, text: &str) -> Result<(), String> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
@@ -450,12 +450,12 @@ fn ini_set(rows: &[(String, String)], key: &str, value: Option<&str>) -> Result<
 
 /// A row of F10 as the launcher writes it: key, section, the values it takes, and the variable
 /// that would fix it (`LARP_...`), if one does.
-type F10Row = (String, String, Vec<String>, Option<String>);
+pub(crate) type F10Row = (String, String, Vec<String>, Option<String>);
 
 /// The rows of a build on larp with the values each takes (its `values[].value`) and its
 /// variable: from the list the window read, else asked of the runner now. None for a build
 /// before larp or one that cannot list them.
-fn larp_rows_with_values() -> Option<Vec<F10Row>> {
+pub(crate) fn larp_rows_with_values() -> Option<Vec<F10Row>> {
     let cached = ITEMS.lock().unwrap().value.clone();
     let list = match cached {
         Some(list) if is_ini(&list) => list,

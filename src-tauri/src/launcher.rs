@@ -25,6 +25,7 @@ pub(crate) mod crash;
 pub(crate) mod host;
 pub(crate) mod linko;
 pub(crate) mod linko_menu;
+pub(crate) mod linko_share;
 pub(crate) mod linkomods;
 pub(crate) mod mod_log;
 pub(crate) mod mods;

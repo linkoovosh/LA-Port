@@ -1,12 +1,16 @@
-import { AlertTriangle, Cpu } from "lucide-react"
-import { useMemo } from "react"
+import { AlertTriangle, Cpu, Download, Upload } from "lucide-react"
+import { useEffect, useMemo, useReducer, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Dialog } from "@/components/ui/dialog"
 import { Group, Row } from "@/components/ui/group"
 import { Segmented } from "@/components/ui/segmented"
 import { Select } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useT } from "@/i18n"
 import { run, useStore } from "@/lib/store"
+import { act, inTauri, pickFile, saveFile } from "@/lib/api"
+import { fileName, IMPORTED_KEY, importedSet, keepImported, leftOut, readImported, type F10Plan } from "@/lib/f10-file"
 import { withSpec } from "@/lib/compat"
 import { LAYOUTS, layoutOf } from "@/lib/linko-keys"
 import { cardOf, DETAILS, framegenHere, larpRecommended, notesFor, PRESETS, type PresetId, presetOf, recommendedFor, suggestedDetail, suggestedMemory, suggestedPreset, withLarpRecommended, withPreset, withRecommended } from "@/lib/linko-presets"
@@ -50,7 +54,16 @@ export function GraphicsTab({ project: _ }: { project: Project }) {
   return (
     <div className="max-w-[760px] space-y-8">
       <p className="text-secondary text-fg-3">{t("linko.mode.applies")}</p>
-      <Presets mode={mode} onPick={(id) => void run({ type: "set_linko_mode", mode: withPreset(mode, id) })} />
+      <F10File mode={mode} />
+      <Presets
+        mode={mode}
+        onPick={(id) => {
+          // A set picked: no longer the settings of an imported file.
+          localStorage.removeItem(IMPORTED_KEY)
+          window.dispatchEvent(new Event("linko-f10-changed"))
+          void run({ type: "set_linko_mode", mode: withPreset(mode, id) })
+        }}
+      />
       <div className="px-1">
         <h3 className="text-body font-semibold text-fg">{t("linko.mode.presets.fine")}</h3>
         <p className="mt-0.5 text-secondary text-fg-3">{t("linko.mode.presets.fineHint")}</p>
@@ -206,7 +219,14 @@ function Presets({ mode, onPick }: { mode: LinkoMode; onPick(id: PresetId): void
   const card = cardOf(system)
   const suggested = suggestedPreset(system)
   const notes = notesFor(system)
-  const current = presetOf(mode)
+  // Settings imported from a file, the choices not changed since: a set of the player's own.
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    window.addEventListener("linko-f10-changed", redraw)
+    return () => window.removeEventListener("linko-f10-changed", redraw)
+  }, [])
+  const imported = importedSet(readImported(localStorage.getItem(IMPORTED_KEY)), mode)
+  const current = imported ? null : presetOf(mode)
   const noFramegen = framegenHere(card) === false
   const recommended = recommendedFor(system)
   // A build on larp: the recommendation is F10 settings (6x frame generation on every RTX card).
@@ -281,7 +301,7 @@ function Presets({ mode, onPick }: { mode: LinkoMode; onPick(id: PresetId): void
           ))}
         </div>
       </div>
-      {current === null && <p className="px-1 text-secondary text-fg-3">{t("linko.mode.presets.own")}</p>}
+      {current === null && <p className="px-1 text-secondary text-fg-3">{imported ? t("linko.mode.file.own", { file: imported }) : t("linko.mode.presets.own")}</p>}
       <div role="radiogroup" aria-label={t("linko.mode.presets.title")} className="grid gap-2 sm:grid-cols-2">
         {PRESETS.map((preset) => {
           const [title, who, what, expect] = texts(preset.id)
@@ -321,5 +341,116 @@ function Presets({ mode, onPick }: { mode: LinkoMode; onPick(id: PresetId): void
         })}
       </div>
     </section>
+  )
+}
+
+/** The file a browser preview pretends to have picked (there is no file dialog there). */
+const MOCK_FILE = "F10 пресет RTX 4060 - баланс.ini"
+
+/**
+ * F10's settings to and from a file, as F10's own export writes it (launcher/linko_share.rs): the
+ * import shows what it changes before it writes `settings.ini`; the export saves what F10 has now,
+ * with a line on this PC. A build on larp only: older builds have no such file.
+ */
+function F10File({ mode }: { mode: LinkoMode }) {
+  const t = useT()
+  const larp = useLarpBuild()
+  const running = useStore((s) => Boolean(s.snap?.job.running))
+  const [pending, setPending] = useState<{ path: string; plan: F10Plan } | null>(null)
+  const [busy, setBusy] = useState(false)
+  if (!larp) return null
+  const why = (e: unknown) => {
+    const code = String(e)
+    return code === "not_settings" ? t("linko.mode.file.notSettings") : code === "newer" ? t("linko.mode.file.newer") : code === "not_larp" ? t("linko.mode.file.notLarp") : code
+  }
+  const pick = async () => {
+    const path = inTauri ? await pickFile(t("linko.mode.file.import"), [{ name: t("linko.mode.file.filter"), extensions: ["ini"] }]) : MOCK_FILE
+    if (!path) return
+    try {
+      setPending({ path, plan: await act<F10Plan>({ type: "linko_settings_import", path, apply: false }) })
+    } catch (e) {
+      toast.error(t("linko.mode.file.failed"), { description: why(e) })
+    }
+  }
+  const apply = async () => {
+    if (!pending) return
+    setBusy(true)
+    try {
+      await act<F10Plan>({ type: "linko_settings_import", path: pending.path, apply: true })
+      localStorage.setItem(IMPORTED_KEY, keepImported(pending.path, mode))
+      window.dispatchEvent(new Event("linko-f10-changed"))
+      toast.success(t("linko.mode.file.applied", { file: fileName(pending.path) }))
+      setPending(null)
+    } catch (e) {
+      toast.error(t("linko.mode.file.failed"), { description: why(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = async () => {
+    const path = inTauri ? await saveFile(t("linko.mode.file.export"), t("linko.mode.file.exportName"), [{ name: t("linko.mode.file.filter"), extensions: ["ini"] }]) : "mock.ini"
+    if (!path) return
+    try {
+      await act({ type: "linko_settings_export", path })
+      toast.success(t("linko.mode.file.exported", { file: fileName(path) }))
+    } catch (e) {
+      toast.error(t("linko.mode.file.failed"), { description: why(e) })
+    }
+  }
+  const plan = pending?.plan
+  const out = plan ? leftOut(plan) : null
+  const shown = (v: string | null) => v ?? t("linko.mode.file.default")
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-fill-1 px-4 py-3">
+        <div className="min-w-48 flex-1">
+          <p className="text-body font-medium text-fg">{t("linko.mode.file.title")}</p>
+          <p className="text-secondary text-fg-3">{t("linko.mode.file.description")}</p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <Button size="sm" disabled={running} onClick={() => void pick()}><Download />{t("linko.mode.file.import")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => void save()}><Upload />{t("linko.mode.file.export")}</Button>
+        </div>
+      </div>
+      <Dialog
+        open={!!pending}
+        onOpenChange={(open) => !open && setPending(null)}
+        title={t("linko.mode.file.importTitle")}
+        description={pending ? t("linko.mode.file.from", { file: fileName(pending.path) }) : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPending(null)}>{t("common.cancel")}</Button>
+            <Button variant="primary" disabled={busy || !plan?.changes.length} onClick={() => void apply()}>{t("linko.mode.file.apply")}</Button>
+          </>
+        }
+      >
+        {plan && out && (
+          <div className="space-y-3 text-secondary">
+            {plan.changes.length ? (
+              <>
+                <p className="text-fg-2">{t("linko.mode.file.changes", { count: plan.changes.length })}</p>
+                <ul className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-line bg-fill-1 px-3 py-2 font-mono text-caption" aria-label={t("linko.mode.file.changesList")} data-selectable>
+                  {plan.changes.map((c) => (
+                    <li key={c.key} className="flex flex-wrap gap-x-2">
+                      <span className="text-fg">{c.key}</span>
+                      <span className="text-fg-4">{shown(c.from)} →</span>
+                      <span className="text-accent-fg">{shown(c.to)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-fg-2">{t("linko.mode.file.nothing")}</p>
+            )}
+            {plan.same > 0 && <p className="text-fg-3">{t("linko.mode.file.same", { count: plan.same })}</p>}
+            {out.machine > 0 && <p className="text-fg-3">{t("linko.mode.file.machine", { count: out.machine })}</p>}
+            {out.invalid > 0 && <p className="text-fg-3">{t("linko.mode.file.invalid", { count: out.invalid, keys: plan.skipped.filter(([, w]) => w === "value").map(([k]) => k.replace(/^settings\./, "")).join(", ") })}</p>}
+            {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
+            {out.f10Only > 0 && <p className="text-fg-3">{t("linko.mode.file.f10Only", { count: out.f10Only })}</p>}
+            <p className="text-fg-3">{t("linko.mode.file.next")}</p>
+          </div>
+        )}
+      </Dialog>
+    </>
   )
 }

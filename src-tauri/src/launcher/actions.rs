@@ -443,6 +443,16 @@ pub(crate) enum Action {
     SetLinkoHeapFallback {
         on: bool,
     },
+    /// F10's settings from a file the player picked (`linko_share`): what it would change, and
+    /// with `apply` that written into `settings.ini`.
+    LinkoSettingsImport {
+        path: String,
+        apply: bool,
+    },
+    /// F10's settings into a file at `path`, as F10's own export writes it.
+    LinkoSettingsExport {
+        path: String,
+    },
     /// NVIDIA's shader heap for the build (`again`: read it again).
     LinkoNvStatus {
         again: bool,
@@ -1440,6 +1450,31 @@ impl App {
             }
             Action::SetLinkoHeapFallback { on } => {
                 linko::set_heap_fallback(on)?;
+                Value::Null
+            }
+            Action::LinkoSettingsImport { path, apply } => {
+                let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;
+                let text = super::linko_share::read_file(Path::new(&path))?;
+                let current = super::linko_menu::ini_values(
+                    &std::fs::read_to_string(linko::larp_settings_file()).unwrap_or_default(),
+                );
+                let plan = super::linko_share::plan(&text, &rows, &current)?;
+                if apply {
+                    refuse_while_job(self.job_running().0)?;
+                    super::linko_share::apply(&plan)?;
+                }
+                serde_json::to_value(&plan).map_err(|e| e.to_string())?
+            }
+            Action::LinkoSettingsExport { path } => {
+                let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;
+                let current = super::linko_menu::ini_values(
+                    &std::fs::read_to_string(linko::larp_settings_file()).unwrap_or_default(),
+                );
+                let system = crate::system::known_or_detect();
+                let pc = super::linko_share::pc_line(&system, linko::installed_tag().as_deref());
+                let text = super::linko_share::export(&rows, &current, &pc);
+                std::fs::write(&path, text.replace('\n', "\r\n"))
+                    .map_err(|e| format!("cannot write {path}: {e}"))?;
                 Value::Null
             }
             Action::LinkoNvStatus { again } => super::linko_menu::nv_status(again),
