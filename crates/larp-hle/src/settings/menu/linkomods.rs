@@ -441,6 +441,27 @@ pub(in crate::settings) struct ShopItem {
     pub(in crate::settings) price: i64,
 }
 
+/// LinkoArts: the server locks the menus (`locks` has `menu`: the owner's decision of 14.12, no
+/// cheat menus on LinkoArts' servers). F10 keeps the picture, the controls, the FPS and the camera;
+/// the mods are not switched or set from the game (Linkomods says so instead).
+pub(in crate::settings) fn menu_locked() -> bool {
+    lobby().and_then(|l| l.account).is_some_and(|a| locks_menu(&a))
+}
+
+/// Whether an account's locks hold `menu`.
+pub(in crate::settings) fn locks_menu(a: &Account) -> bool {
+    a.locks.iter().any(|l| l == "menu")
+}
+
+/// What Linkomods says on a server that locks the menus.
+pub(in crate::settings) fn locked_text() -> &'static str {
+    if russian() {
+        "Моды на этом сервере не меняются из игры: отключено на сервере. Какие моды включены, решает лаунчер."
+    } else {
+        "Mods are not changed from the game on this server: disabled on the server. The launcher decides which are on."
+    }
+}
+
 pub(in crate::settings) fn lobby() -> Option<Lobby> {
     let path = manifest_path()?.with_file_name("Multi").join("status.ini");
     let age = std::fs::metadata(&path).ok()?.modified().ok()?.elapsed().ok()?;
@@ -1293,7 +1314,8 @@ fn file_name(p: &Path) -> String {
 }
 
 pub(super) fn act_on(s: &mut State, act: u32) {
-    let mods = mods();
+    // A server that locks the menus: nothing to set here.
+    let mods = if menu_locked() { Vec::new() } else { mods() };
     let list = lines(&mods);
     let at = s.menu.cursor[TAB_MODS].min(list.len() - 1);
     let cur = list[at];
@@ -1352,7 +1374,8 @@ pub(super) fn act_on(s: &mut State, act: u32) {
 }
 
 pub(super) fn show(s: &State) {
-    let mods = mods();
+    let locked = menu_locked();
+    let mods = if locked { Vec::new() } else { mods() };
     let list = lines(&mods);
     let at = s.menu.cursor[TAB_MODS].min(list.len() - 1);
     let top = s.menu.top[TAB_MODS];
@@ -1380,6 +1403,7 @@ pub(super) fn show(s: &State) {
         let selected = top + slot == at;
         let mut spans = Vec::new();
         match line {
+            Line::Nothing if locked => spans.push(span(LABEL_AT, locked_text(), Tone::Dim)),
             Line::Nothing => spans.push(span(
                 LABEL_AT,
                 if ru {
@@ -1529,6 +1553,17 @@ mod tests {
         assert_eq!(lobby.me, "Linko");
         assert_eq!(lobby.members.len(), 2);
         assert_eq!(lobby.members[1].state, "lost");
+    }
+
+    #[test]
+    fn a_server_that_locks_the_menus_says_menu_in_its_locks() {
+        let a = parse_lobby("state=connected\n[account]\naccounts=required\nlocks=god,menu,teleport\n").account.unwrap();
+        assert!(locks_menu(&a));
+        let b = parse_lobby("state=connected\n[account]\naccounts=required\nlocks=god,teleport\n").account.unwrap();
+        assert!(!locks_menu(&b), "the old locks alone: Linkomods as before");
+        assert!(!locks_menu(&Account::default()), "solo play, a host's own server");
+        // The classic panel on such a server: no mod, no setting, only the line that says why.
+        assert_eq!(lines(&[]), [Line::Nothing]);
     }
 
     #[test]

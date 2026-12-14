@@ -215,6 +215,9 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     ),
 ];
 
+/// LinkoArts: Linkomods' one row on a server that locks the menus.
+const MODS_LOCKED: usize = usize::MAX - 1;
+
 /// The untested options' tabs, by their keys.
 const UNTESTED_TABS: [&str; 4] = ["look.tab.quality", "look.tab.shadows", "look.tab.textures", "look.tab.water"];
 
@@ -313,6 +316,11 @@ fn tabs(s: &State) -> Vec<Tab> {
         .collect();
     if mod_sections.is_empty() {
         mod_sections.push(Section { title: "Linkomods".to_owned(), items: vec![Item::Mod(usize::MAX)] });
+    }
+    // A server that locks the menus: the mods are not switched or set from the game, one grey row
+    // says so (the owner's decision of 14.12).
+    if menu::linkomods::menu_locked() {
+        mod_sections = vec![Section { title: "Linkomods".to_owned(), items: vec![Item::Mod(MODS_LOCKED)] }];
     }
     // LinkoArts: online has a tab of its own, in plain sections: what is happening now, the
     // lobby (a new one, a code, invites), who is in it, open lobbies, and MurCHAT's friends.
@@ -1136,6 +1144,17 @@ fn view(s: &mut State) -> View {
                         pending: false,
                     }
                 }
+                Item::Mod(MODS_LOCKED) => {
+                    let value = (if ru { "отключено на сервере" } else { "disabled on the server" }).to_owned();
+                    Line::Row {
+                        label: (if ru { "Моды" } else { "Mods" }).to_owned(),
+                        value: value.clone(),
+                        values: vec![value],
+                        control: Control::Choice,
+                        dim: true,
+                        pending: false,
+                    }
+                }
                 Item::Mod(i) => {
                     let keys = mods.get(i).map_or_else(
                         || (if ru { "включите моды в лаунчере" } else { "switch mods on in the launcher" }).to_owned(),
@@ -1673,6 +1692,7 @@ fn view(s: &mut State) -> View {
             }
             (menu::setting_label(opt.def).to_owned(), menu::setting_about(opt.def).to_owned(), options, notes)
         }
+        Some(&Item::Mod(MODS_LOCKED)) => ("Linkomods".to_owned(), menu::linkomods::locked_text().to_owned(), Vec::new(), Vec::new()),
         Some(&Item::Mod(i)) => match mods.get(i) {
             Some(m) => (
                 m.name.clone(),
