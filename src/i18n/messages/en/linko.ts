@@ -345,6 +345,7 @@ export default {
     working: "Updating: {what}",
     progress: "{got} of {total}",
     afterGame: "Updates after the game closes",
+    built: "New build {version} installed: its first start prepares the shaders (a few minutes).",
     afterGameSub: "Nothing changes while it runs",
     failed: "Not downloaded: {what}",
     retry: "Retry",

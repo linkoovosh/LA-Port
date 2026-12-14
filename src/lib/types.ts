@@ -390,6 +390,8 @@ export interface ReadyStatus {
   got: number
   total: number
   error: string
+  /** The build the pass installed by itself ("v0.48.2"), until the next start; "" otherwise. */
+  built: string
 }
 
 /** A mod of the launcher's catalogue (src-tauri/src/launcher/mods.rs). */

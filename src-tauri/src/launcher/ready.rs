@@ -47,6 +47,9 @@ pub(crate) struct Status {
     pub got: u64,
     pub total: u64,
     pub error: String,
+    /// The build a pass installed by itself ("v0.48.2"), until the next start: its first start
+    /// prepares the shaders again (the owner's word of 15 Dec 2026: say so in the sidebar).
+    pub built: String,
 }
 
 #[derive(Debug)]
@@ -78,7 +81,21 @@ static STATUS: Mutex<Status> = Mutex::new(Status {
     got: 0,
     total: 0,
     error: String::new(),
+    built: String::new(),
 });
+
+/// The build a pass installed, kept apart from the pass's own state (which each step replaces).
+static BUILT: Mutex<String> = Mutex::new(String::new());
+
+/// The pass installed LinkoArts build `tag`: the sidebar says so until the next start.
+pub(crate) fn built(tag: &str) {
+    *BUILT.lock().unwrap_or_else(|e| e.into_inner()) = tag.to_owned();
+}
+
+/// A start: the note on a build installed by itself has been read.
+pub(crate) fn started() {
+    BUILT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
 
 /// The pause before the next pass after `failures` failed ones in a row.
 pub(crate) fn pause_after(failures: u32) -> Duration {
@@ -133,6 +150,7 @@ pub(crate) fn running() -> bool {
 /// What the sidebar says now, with the download in progress.
 pub(crate) fn status() -> Status {
     let mut now = status_mut().clone();
+    now.built = BUILT.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if now.state == "working" && now.what == "mod" {
         if let Some((name, got, total)) = super::mods::fetching() {
             now.name = name;
@@ -379,6 +397,19 @@ pub(crate) fn wait_idle(log: &dyn Fn(String)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_installed_by_itself_is_said_until_the_next_start() {
+        built("v0.48.2");
+        // The pass's next steps and its end do not take the note away.
+        working("mod", "Kerosene");
+        assert_eq!(status().built, "v0.48.2");
+        done();
+        assert_eq!(status().built, "v0.48.2");
+        // The next start does.
+        started();
+        assert_eq!(status().built, "");
+    }
 
     #[test]
     fn a_pass_at_the_start_then_every_half_hour_and_after_a_failure_with_a_pause() {

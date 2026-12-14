@@ -205,30 +205,42 @@ function ReadyLine() {
       </span>
     </>
   )
+  // A build the launcher installed by itself: its first start prepares the shaders again.
+  const built = r.built ? (
+    <p role="note" className="rounded-md bg-accent/10 px-2 py-1.5 text-caption text-fg-2">
+      {t("linko.ready.built", { version: r.built.replace(/^v/i, "") })}
+    </p>
+  ) : null
   if (!failed) {
     return (
-      <div role="status" aria-live="polite" title={sub || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5">
-        {body}
-      </div>
+      <>
+        {built}
+        <div role="status" aria-live="polite" title={sub || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5">
+          {body}
+        </div>
+      </>
     )
   }
   return (
-    <div role="alert" className="flex w-full items-start gap-3 rounded-md bg-warn/8 px-2 py-1.5">
-      <span className="grid size-4 shrink-0 place-items-center pt-0.5">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-secondary font-medium text-warn" title={label}>{label}</span>
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-caption text-fg-3" title={r.error}>{r.error}</span>
-          <button
-            type="button"
-            onClick={() => void run({ type: "retry_ready" })}
-            className="shrink-0 cursor-pointer rounded px-1 text-caption font-medium text-accent-fg hover:bg-fill-2"
-          >
-            {t("linko.ready.retry")}
-          </button>
+    <>
+      {built}
+      <div role="alert" className="flex w-full items-start gap-3 rounded-md bg-warn/8 px-2 py-1.5">
+        <span className="grid size-4 shrink-0 place-items-center pt-0.5">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-secondary font-medium text-warn" title={label}>{label}</span>
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-caption text-fg-3" title={r.error}>{r.error}</span>
+            <button
+              type="button"
+              onClick={() => void run({ type: "retry_ready" })}
+              className="shrink-0 cursor-pointer rounded px-1 text-caption font-medium text-accent-fg hover:bg-fill-2"
+            >
+              {t("linko.ready.retry")}
+            </button>
+          </span>
         </span>
-      </span>
-    </div>
+      </div>
+    </>
   )
 }
 

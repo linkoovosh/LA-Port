@@ -1639,7 +1639,10 @@ impl App {
                 );
                 return;
             }
-            Some(_) => true,
+            Some(tag) => {
+                super::ready::built(&tag);
+                true
+            }
             None => false,
         };
         if !after_build && !super::ready::due_now(since_open) {

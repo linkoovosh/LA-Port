@@ -75,7 +75,7 @@ const mode = params.get("state") ?? "ready"
 /** The sidebar's line of the background pass: `?ready=working|failed|after_game|build|pack`, else ready. */
 let readyRetried = false
 function mockReady(): import("@/lib/types").ReadyStatus {
-  const none = { state: "ready", what: "", name: "", got: 0, total: 0, error: "" } as const
+  const none = { state: "ready", what: "", name: "", got: 0, total: 0, error: "", built: params.has("built") ? "v0.48.2" : "" } as const
   switch (readyRetried ? "working" : params.get("ready")) {
     case "working":
       return { ...none, state: "working", what: "mod", name: "Kerosene Multiplayer", got: 14_200_000, total: 31_500_000 }

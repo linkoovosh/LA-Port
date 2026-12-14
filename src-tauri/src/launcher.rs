@@ -5001,6 +5001,7 @@ fn play(
         // A background pass at work (ready.rs) is waited for: it may be putting a mod or the RP
         // pack in place.
         ready::wait_idle(&|line| job.lock().unwrap().log.push(line));
+        ready::started();
         let notes = mods::update_before_play();
         job.lock().unwrap().log.extend(notes);
         let notes = mods::deploy();
