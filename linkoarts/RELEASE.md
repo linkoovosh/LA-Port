@@ -1,5 +1,13 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.12: LinkoArts Online, stage 2.** A greeting window of its own when you are in the world (not on the loading
+> screen), with «Далее» and then «Изменить внешность?». A new **Home** menu: vehicles (5 Mur tokens, helicopters and
+> planes 10), teleports (places 5, map waypoint 15, the spawn point free), balance with game $ for tokens, players,
+> rules, report, and an admin panel for admins. Notifications top right, the balance by the corner, lobby chat on **T**.
+> On a server with accounts the game plays on saves of its own (`LARP_SAVES_PROFILE=online`), started for everyone from
+> one shared save (`runner\online-base`); single-player saves are never read for it or changed. With LinkoArts Launcher
+> 0.8.1 and Kerosene Multi linkoarts.9.
+
 > **0.48.11: LinkoArts Online (test).** The LinkoArts server is now a full online server for 50: a greeting with the
 > server's text and rules when you join, sign-in by nick and password, a character that is kept, and a player menu on
 > **Home** (character with a preview, shop, players online, rules, report a player, settings, leave the server).
@@ -376,6 +384,14 @@
 ---
 
 ## Русский
+
+> **0.48.12: онлайн LinkoArts, этап 2.** Отдельное окно приветствия, когда вы уже в мире (не на загрузке), с «Далее»
+> и «Изменить внешность?». Новое меню **Home**: транспорт (машины 5 Mur-токенов, вертолёты и самолёты 10), телепорт
+> (места 5, метка карты 15, точка появления бесплатно), баланс с покупкой игровых $ за токены, игроки, правила,
+> жалоба и админ-панель для админов. Уведомления справа сверху, баланс в углу, чат лобби на **T**. На сервере с
+> аккаунтами игра пишет свои сохранения (`LARP_SAVES_PROFILE=online`), и у всех один общий старт
+> (`runner\online-base`); одиночные сохранения онлайн не читает и не меняет. Вместе с LinkoArts Launcher 0.8.1 и
+> Kerosene Multi linkoarts.9.
 
 > **0.48.11: онлайн LinkoArts (тест).** Сервер LinkoArts теперь полноценный онлайн на 50 человек: при входе
 > приветствие с текстом и правилами сервера, вход по нику и паролю, персонаж сохраняется, меню игрока на **Home**
