@@ -2077,14 +2077,16 @@ fn place(
             }
             if updating {
                 std::fs::create_dir_all(&previous).map_err(|error| error.to_string())?;
-                std::fs::rename(&package, previous_package())
-                    .map_err(|error| format!("could not move the installed build aside: {error}"))?;
+                rename_patiently(&package, &previous_package(), &log, &|| {
+                    stop_programs_under(&package)
+                })
+                .map_err(|error| still_open(&package, &error))?;
                 let _ = std::fs::write(previous_tag_file(), installed_tag().unwrap_or_default());
             } else {
                 remove_tree_forcibly(&package, &log)?;
             }
         }
-        if let Err(error) = std::fs::rename(&fresh, &package) {
+        if let Err(error) = rename_patiently(&fresh, &package, &log, &|| {}) {
             // Put the old build back, so a failed update leaves it installed.
             if updating && previous_package().is_dir() {
                 let _ = std::fs::rename(previous_package(), &package);
@@ -2108,6 +2110,110 @@ fn place(
         package.display()
     ));
     Ok(())
+}
+
+/// How many times a rename Windows refuses is tried, and the pause before the first try again
+/// (each one longer): some twenty seconds in all.
+#[cfg(not(test))]
+const RENAME_TRIES: u64 = 10;
+#[cfg(not(test))]
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(400);
+#[cfg(test)]
+const RENAME_TRIES: u64 = 6;
+#[cfg(test)]
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(60);
+
+/// Whether Windows refused because a program has a file in the folder open (access denied, or
+/// the file in use), which ends when that program lets go.
+fn held(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5 | 32))
+        || error.kind() == std::io::ErrorKind::PermissionDenied
+}
+
+/// `from` renamed to `to`, tried again while a program still holds a file in it: the game's runner
+/// just stopped and not gone yet, an antivirus looking at the files, a folder window. `before_again`
+/// runs before each try again (stopping the programs of the folder). A player's update of
+/// 15 Dec 2026 failed at the first refusal ("access denied", os error 5) and kept nothing new.
+fn rename_patiently(
+    from: &Path,
+    to: &Path,
+    log: &dyn Fn(String),
+    before_again: &dyn Fn(),
+) -> std::io::Result<()> {
+    let mut last = None;
+    for attempt in 1..=RENAME_TRIES {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) if held(&error) && attempt < RENAME_TRIES => {
+                log(format!(
+                    "{} is still in use ({attempt}/{RENAME_TRIES}): {error}",
+                    from.display()
+                ));
+                std::thread::sleep(RENAME_PAUSE * attempt as u32);
+                before_again();
+                last = Some(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("not renamed")))
+}
+
+/// The files under `dir` a program has open (up to `most`, by their paths under it): Windows does
+/// not let them be opened alone. None elsewhere.
+fn open_files(dir: &Path, most: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARING_VIOLATION: i32 = 32;
+        let mut stack = vec![dir.to_path_buf()];
+        let mut seen = 0usize;
+        while let Some(folder) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                seen += 1;
+                if seen > 50_000 || found.len() >= most {
+                    return found;
+                }
+                let path = entry.path();
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => stack.push(path),
+                    Ok(kind) if kind.is_file() => {
+                        let alone = std::fs::OpenOptions::new()
+                            .read(true)
+                            .share_mode(0)
+                            .open(&path);
+                        if matches!(&alone, Err(error) if error.raw_os_error() == Some(SHARING_VIOLATION))
+                        {
+                            let rel = path.strip_prefix(dir).unwrap_or(&path);
+                            found.push(rel.display().to_string());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (dir, most);
+    found
+}
+
+/// What the player reads when the installed build could not be moved aside: which files are held,
+/// and what to do. The installed build is as it was.
+fn still_open(package: &Path, error: &std::io::Error) -> String {
+    let files = open_files(package, 3);
+    let files = if files.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", files.join(", "))
+    };
+    msg!(
+        "The installed build could not be moved aside: a program still has its files open{files}. Close the game and any window of the build's folder, then press Update again; the installed build is as it was. ({error})"
+    )
 }
 
 /// Swaps the installed build with the one the last update replaced.
@@ -3032,5 +3138,64 @@ mod tests {
         assert!(to.join("7952987A/storage/settings/settings.xml").is_file());
         assert!(carry_title_settings(&from, &from).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod swap_tests {
+    use super::*;
+
+    /// A folder with one file held open without delete sharing, as a running program holds it.
+    fn held_folder(name: &str) -> (PathBuf, std::fs::File) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("linko-swap-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let package = root.join("package");
+        std::fs::create_dir_all(package.join("runner")).unwrap();
+        std::fs::write(package.join("runner").join("larp.exe"), b"x").unwrap();
+        const FILE_SHARE_READ: u32 = 1;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(package.join("runner").join("larp.exe"))
+            .unwrap();
+        (root, file)
+    }
+
+    #[test]
+    fn the_installed_build_is_moved_aside_once_the_program_holding_it_lets_go() {
+        let (root, file) = held_folder("late");
+        let (from, to) = (root.join("package"), root.join("previous"));
+        // Held: Windows refuses at once, as on the player's PC.
+        let refused = std::fs::rename(&from, &to).unwrap_err();
+        assert!(held(&refused), "{refused:?}");
+        assert_eq!(
+            open_files(&from, 3),
+            vec![format!("runner{}larp.exe", std::path::MAIN_SEPARATOR)]
+        );
+        // Let go a moment later (a stopped runner going away): the rename gets through.
+        let letting_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(file);
+        });
+        let again = std::sync::Mutex::new(0);
+        rename_patiently(&from, &to, &|_| {}, &|| *again.lock().unwrap() += 1).unwrap();
+        letting_go.join().unwrap();
+        assert!(to.join("runner").join("larp.exe").is_file() && !from.exists());
+        assert!(*again.lock().unwrap() >= 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_build_held_all_along_is_left_as_it_was_and_the_file_is_named() {
+        let (root, file) = held_folder("held");
+        let (from, to) = (root.join("package"), root.join("previous"));
+        let error = rename_patiently(&from, &to, &|_| {}, &|| {}).unwrap_err();
+        assert!(held(&error));
+        assert!(from.join("runner").join("larp.exe").is_file() && !to.exists());
+        let said = still_open(&from, &error);
+        assert!(said.contains("larp.exe"), "{said}");
+        drop(file);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

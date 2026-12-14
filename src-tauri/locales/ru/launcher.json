@@ -265,5 +265,6 @@
   "AMD's files for FSR are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.": "Файлы AMD для FSR ещё не скачаны, лаунчер скачивает их сейчас (ход виден в «Настройки» → «Игра»). Когда закончится, нажмите «Играть» ещё раз.",
   "The download did not finish in an hour.": "Загрузка не закончилась за час.",
   "The background download stopped unexpectedly.": "Фоновая загрузка неожиданно остановилась.",
-  "LinkoArts build was not installed: the job's log says why.": "Сборка LinkoArts не установилась: причина — в журнале задачи."
+  "LinkoArts build was not installed: the job's log says why.": "Сборка LinkoArts не установилась: причина — в журнале задачи.",
+  "The installed build could not be moved aside: a program still has its files open{files}. Close the game and any window of the build's folder, then press Update again; the installed build is as it was. ({error})": "Установленную сборку не удалось убрать в сторону: какая-то программа ещё держит её файлы открытыми{files}. Закройте игру и окна с папкой сборки, затем снова нажмите «Обновить»; установленная сборка осталась как была. ({error})"
 }
