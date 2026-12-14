@@ -340,7 +340,19 @@ const system: Snapshot["system"] = weakPc
       commit_limit_gb: 18.4,
       commit_used_gb: 9,
     }
-  : {
+  : params.has("olddriver")
+    ? {
+        // An RTX 50 on a driver older than 621 (lib/nv-driver.ts).
+        gpus: [{ name: "NVIDIA GeForce RTX 5070", vendor: "NVIDIA", vram_gb: 12 }],
+        ram_gb: 32,
+        cpu: "AMD Ryzen 5 7500F 6-Core Processor",
+        cpu_cores: 12,
+        translated: false,
+        commit_limit_gb: 57.6,
+        commit_used_gb: 14,
+        gpu_driver: "32.0.16.1692",
+      }
+    : {
       gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vram_gb: 8 }],
       ram_gb: 32,
       cpu: "AMD Ryzen 5 7500F 6-Core Processor",

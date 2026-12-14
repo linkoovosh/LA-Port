@@ -10,6 +10,7 @@ import type { ModsView, PlayNext, Project, Snapshot } from "@/lib/types"
 import { requestInstall } from "@/features/dialogs/trust-dialog"
 import { loadInputPrefs } from "@/lib/pad-check"
 import { recommendOnFirstPlay } from "@/lib/auto-recommended"
+import { oldRtx50Driver } from "@/lib/nv-driver"
 import { UpdateButton } from "./update-button"
 
 export type ActionState =
@@ -47,11 +48,20 @@ export function actionState(p: Project, snap: Snapshot, name: (p: Project) => st
   return { kind: "play" }
 }
 
+/** Whether this run of the launcher said already that the RTX 50's driver is too old. */
+let oldDriverSaid = false
+
 /**
  * Play: first the question how the player plays (gamepad or keyboard), unless they chose
  * not to be asked; their earlier answer is then already in the build's F10 menu file.
  */
-export async function startPlay(repo: string) {
+export async function startPlay(repo: string, driverSaid = false) {
+  // An RTX 50 on an NVIDIA driver older than 621: said once a run of the launcher, before Play.
+  if (!driverSaid && !oldDriverSaid && oldRtx50Driver(useStore.getState().snap?.system)) {
+    oldDriverSaid = true
+    useStore.getState().open({ kind: "old_driver", repo })
+    return
+  }
   const prefs = loadInputPrefs()
   if (prefs.ask || !prefs.choice) {
     useStore.getState().open({ kind: "input", repo })

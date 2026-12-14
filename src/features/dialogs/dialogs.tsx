@@ -11,7 +11,8 @@ import { ResponsibilityDialog } from "@/features/shared/responsibility"
 import { formatBytes, formatList, useT } from "@/i18n"
 import { openUrl, pickFile, pickFolder, saveFile } from "@/lib/api"
 import { mainGpu } from "@/lib/compat"
-import { MURCHAT_URL } from "@/lib/links"
+import { MURCHAT_URL, NVIDIA_DRIVERS_URL } from "@/lib/links"
+import { oldRtx50Driver } from "@/lib/nv-driver"
 import { allProjects, run, useAlias, useStore } from "@/lib/store"
 import type { PlayChoice, PlayNext, SaveOption, SavesList } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -35,6 +36,7 @@ export function Dialogs() {
       {dialog?.kind === "uninstall" && <UninstallDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "setup" && <SetupDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "first_run" && <FirstRunDialog onClose={close} />}
+      {dialog?.kind === "old_driver" && <OldDriverDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "trust" && <TrustDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "presets" && <PresetsDialog repo={dialog.repo} choice={dialog.choice} onClose={close} />}
@@ -350,6 +352,36 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
         )}
       </ol>
     </Dialog>
+  )
+}
+
+/** An RTX 50 on an NVIDIA driver older than 621, before Play (once a run): the game hangs with it. */
+function OldDriverDialog({ repo, onClose }: { repo: string; onClose(): void }) {
+  const t = useT()
+  const version = useStore((s) => oldRtx50Driver(s.snap?.system)?.version ?? "")
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("dialogs.oldDriver.title")}
+      description={t("dialogs.oldDriver.text", { version })}
+      footer={
+        <>
+          <Button variant="primary" onClick={() => void openUrl(NVIDIA_DRIVERS_URL)}>
+            <ExternalLink /> {t("dialogs.oldDriver.download")}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onClose()
+              void startPlay(repo, true)
+            }}
+          >
+            {t("dialogs.oldDriver.playAnyway")}
+          </Button>
+        </>
+      }
+    />
   )
 }
 

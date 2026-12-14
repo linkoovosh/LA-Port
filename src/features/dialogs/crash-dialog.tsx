@@ -4,7 +4,9 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { useT } from "@/i18n"
-import { act, inTauri } from "@/lib/api"
+import { act, inTauri, openUrl } from "@/lib/api"
+import { NVIDIA_DRIVERS_URL } from "@/lib/links"
+import { oldRtx50Driver } from "@/lib/nv-driver"
 import { withSpec } from "@/lib/compat"
 import { cardOf } from "@/lib/linko-presets"
 import { HEAP_KEPT, HEAP_NOS, heapFor, heapKept, heapNos, heapNosAfter, type HeapKept } from "@/lib/nv-heap"
@@ -172,6 +174,8 @@ function OverlayLoop() {
 export function CrashDialog() {
   const t = useT()
   const crash = useStore((s) => s.snap!.job.crash)
+  // An RTX 50 on an NVIDIA driver older than 621: its hangs (0x887A0006) are told as such.
+  const oldDriver = useStore((s) => oldRtx50Driver(s.snap?.system)?.version ?? null)
   const repo = useStore((s) => s.snap!.job.repo)
   const project = useStore((s) => (repo ? allProjects(s.snap!).find((p) => p.repo === repo) ?? null : null))
   const setTab = useStore((s) => s.setTab)
@@ -243,6 +247,14 @@ export function CrashDialog() {
               close()
             }}
           />
+        )}
+        {crash.code?.toLowerCase() === "0x887a0006" && oldDriver != null && (
+          <div className="space-y-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2">
+            <p className="text-secondary text-fg">{t("dialogs.oldDriver.text", { version: oldDriver })}</p>
+            <Button size="sm" variant="primary" onClick={() => void openUrl(NVIDIA_DRIVERS_URL)}>
+              {t("dialogs.oldDriver.download")}
+            </Button>
+          </div>
         )}
         {crash.vicemon_off && (
           <p className="rounded-lg border border-warn/30 bg-warn/8 px-3 py-2 text-secondary text-fg">{t("linko.crash.vicemon.off")}</p>

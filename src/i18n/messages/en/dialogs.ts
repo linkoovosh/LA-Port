@@ -32,6 +32,12 @@ export default {
     to: "To",
   },
   importError: "The build couldn't be imported",
+  oldDriver: {
+    title: "Old graphics driver",
+    text: "Old graphics driver ({version}): on RTX 50 the game hangs with it (device hung). Update the NVIDIA driver to 621.47 or newer, best with a \u201cClean installation\u201d.",
+    download: "Download the driver",
+    playAnyway: "Play anyway",
+  },
   firstRun: {
     eyebrow: "Welcome",
     title: "Everything downloads by itself",

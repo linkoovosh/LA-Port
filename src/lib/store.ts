@@ -13,6 +13,7 @@ export type Dialog =
   | { kind: "uninstall"; repo: string }
   | { kind: "setup"; repo: string }
   | { kind: "first_run" }
+  | { kind: "old_driver"; repo: string }
   | { kind: "trust"; repo: string }
   | { kind: "saves"; repo: string }
   | { kind: "presets"; repo: string; choice: PlayChoice }
