@@ -682,14 +682,26 @@ fn refusal(code: &str, price: i64, have: Option<i64>) -> String {
         "bad_arg" | "unknown_item" | "not_sold" | "bad arg" | "bad item" => "player.refused.not_sold",
         "accounts_off" => "player.refused.accounts_off",
         "no_waypoint" => "player.refused.no_waypoint",
-        "no_room" | "blocked" => "player.refused.no_room",
+        "no_room" | "blocked" | "no_ground" => "player.refused.no_room",
         "busy" => "player.refused.busy",
         "previewing" => "player.refused.previewing",
+        "not_in_world" => "player.refused.not_in_world",
+        "perks_off" => "player.refused.perks_off",
         "not_connected" => "player.refused.not_connected",
         "timeout" => "player.refused.timeout",
         other => return larp_core::i18n::format("player.refused.other", &[&other]),
     };
     t(key).to_owned()
+}
+
+/// Why a paid purchase could not be carried out (world-sync's `grant_reason`), the end of a
+/// sentence.
+fn grant_why(code: &str) -> String {
+    match code {
+        "no_waypoint" | "no_model" | "no_place" | "no_ground" | "not_in_world" | "timeout" => t(&format!("player.grant.why.{code}")).to_owned(),
+        "no_vehicle" => t("player.grant.why.no_model").to_owned(),
+        other => larp_core::i18n::format("player.grant.why.other", &[&other]),
+    }
 }
 
 /// The menu's own keys, newly down: 1–9 on the first page, Tab (the kind of transport), Page Up
@@ -837,7 +849,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         let m = &mut s.menu.look.player;
         if seen != m.grant_seen {
             if a.grant_state == "failed" && !m.grant_seen.is_empty() {
-                let why = refusal(&a.grant_reason, 0, None);
+                let why = grant_why(&a.grant_reason);
                 m.event = Some((larp_core::i18n::format("player.grant.failed", &[&why]), now));
             }
             m.grant_seen = seen;
@@ -1742,14 +1754,16 @@ mod tests {
         let _g = crate::settings::test_globals();
         let mut s = opened();
         let with = |state: &str| Lobby {
-            account: Some(Account { grant: "g1".into(), grant_state: state.into(), grant_reason: "no_room".into(), ..lobby("required").account.unwrap() }),
+            account: Some(Account { grant: "g1".into(), grant_state: state.into(), grant_reason: "no_ground".into(), ..lobby("required").account.unwrap() }),
             ..lobby("required")
         };
         let now = Instant::now();
         poll(&mut s, Some(&with("pending")), now);
         assert!(s.menu.look.player.event.is_none());
         poll(&mut s, Some(&with("failed")), now);
-        assert!(s.menu.look.player.event.as_ref().is_some_and(|(e, _)| e.contains(t("player.refused.no_room"))));
+        assert!(s.menu.look.player.event.as_ref().is_some_and(|(e, _)| e.contains(t("player.grant.why.no_ground"))));
+        assert_eq!(grant_why("no_ground"), t("player.grant.why.no_ground"));
+        assert_eq!(refusal("not_in_world", 0, None), t("player.refused.not_in_world"));
     }
 
     #[test]
