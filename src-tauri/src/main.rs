@@ -298,8 +298,26 @@ fn main() {
             log,
             project_update_notes
         ])
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("LinkoArts Launcher could not start");
+}
+
+/// The app's context. A test launcher (`testbuild`) has an identifier of its own, so its WebView2
+/// data (the window's localStorage) and its window's place (`.window-state.json`), which Tauri keeps
+/// under the identifier in the system's folders, are apart from the player's own launcher's (a
+/// test exe of 15 Dec 2026 shared both). A release keeps its identifier.
+fn context() -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    if cfg!(feature = "testbuild") {
+        let identifier = test_identifier(&context.config().identifier);
+        context.config_mut().identifier = identifier;
+    }
+    context
+}
+
+/// The test launcher's identifier beside the release's.
+fn test_identifier(release: &str) -> String {
+    format!("{release}-test")
 }
 
 /// Why `--fix` may not run now, or `Ok` when it may: AI agent access must be on in
@@ -408,4 +426,19 @@ fn glass(window: &tauri::WebviewWindow) {
         );
     }
     let _ = window;
+}
+
+#[cfg(test)]
+mod context_tests {
+    #[test]
+    fn a_test_launcher_keeps_its_window_data_apart_and_a_release_keeps_its_own() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let release = conf["identifier"].as_str().unwrap();
+        assert_eq!(release, "io.github.linkoovosh.linkoarts-launcher");
+        assert_eq!(
+            super::test_identifier(release),
+            "io.github.linkoovosh.linkoarts-launcher-test"
+        );
+    }
 }

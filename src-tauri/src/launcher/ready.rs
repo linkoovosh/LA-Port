@@ -8,8 +8,8 @@
 //!    job of the launcher, unless the player put it off ("Later") or chose another release.
 //! 2. The mods that are on (the online mod, Kerosene, Modmee and the others): each brought to its
 //!    newest release, in the launcher's own folder (Play puts them in the game).
-//! 3. The RP pack of the server the online mod joins, when the online is on and the server is one
-//!    of ours: the server is asked for it, as picking its card does, and it is put in the build.
+//! 3. The RP server's pack, when the online is on: the RP server is asked for it, as picking its
+//!    card does, and it is put in the build.
 //! 4. NVIDIA's files for DLSS, or AMD's for FSR, by the card, unless the upscaler is off.
 //!
 //! One download at a time (the MurCHAT mirror serves one to an address). Nothing while a job of the
@@ -364,15 +364,14 @@ fn follow(look: impl Fn() -> (bool, u64, u64, Option<String>)) -> String {
     msg_str!("The download did not finish in an hour.").to_string()
 }
 
-/// The RP pack, when the online is on and points at one of our servers that names one.
+/// The RP server's pack (the «LinkoArts RP» card's), when the online is on: whichever server the
+/// player picks later, the RP is ready and its card waits for no download (a build has one pack in
+/// at a time, which the other servers do not use).
 fn pack(ctx: &Ctx) -> Result<(), Failure> {
     if !super::mods::online_on() {
         return Ok(());
     }
-    let Some(address) = super::mods::current_server().filter(|a| super::accounts::our_server(a))
-    else {
-        return Ok(());
-    };
+    let address = super::host::rp_address();
     working("pack", "");
     ctx.request_repaint();
     let pack = match super::accounts::pack_for(&address, true) {

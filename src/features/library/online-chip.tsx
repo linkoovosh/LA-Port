@@ -43,7 +43,10 @@ export function OnlineChip() {
       : !on
         ? t("library.online.off")
         : m.state !== "on"
-          ? t("library.online.murchat", { state: (t(`mods.murchat.state.${m.state}` as never) as string) || m.state })
+          ? // MurCHAT is not needed for the plain online: only its refusals are said as they are.
+            ["revoked", "denied", "error"].includes(m.state)
+            ? t("library.online.murchat", { state: (t(`mods.murchat.state.${m.state}` as never) as string) || m.state })
+            : t("library.online.murchatOptional")
           : status?.state === "connected" && status.code
             ? t("library.online.lobby", { code: status.code, players: status.players })
             : status?.state === "connecting"

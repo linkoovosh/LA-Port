@@ -11,6 +11,7 @@ export default {
     installing: "Getting Kerosene and Kerosene Multi…",
     failed: "It did not work — see Mods",
     murchat: "MurCHAT: {state}",
+    murchatOptional: "For purchases with tokens and for the RP, start MurCHAT",
     ready: "On — start the game",
     connecting: "Joining the lobby…",
     lobby: "Lobby {code} · players: {players}",

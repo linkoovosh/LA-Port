@@ -11,6 +11,7 @@ export default {
     installing: "Ставим Kerosene и Kerosene Multi…",
     failed: "Не получилось — подробности в «Моды»",
     murchat: "MurCHAT: {state}",
+    murchatOptional: "Для покупок за токены и для РП запустите MurCHAT",
     ready: "Включён — запустите игру",
     connecting: "Подключаемся к лобби…",
     lobby: "Лобби {code} · игроков: {players}",
