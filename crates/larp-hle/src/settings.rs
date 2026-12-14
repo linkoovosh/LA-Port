@@ -19,6 +19,7 @@
 //! (`larp_game::settings::When::Reset`).
 
 mod extra;
+mod heap_ask;
 mod file;
 mod look;
 mod menu;
@@ -669,7 +670,7 @@ fn ours_status(target: Target) -> String {
     }
 }
 
-pub use extra::{env_chooses, set_by_menu, shader_heap_is};
+pub use extra::{env_chooses, own_exe_is, set_by_menu, shader_heap_is};
 
 /// The menu's own file beside the settings file (`menu::menu_file`).
 fn menu_path(settings: &Path) -> PathBuf {

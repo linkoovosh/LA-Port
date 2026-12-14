@@ -552,6 +552,23 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
+    // LinkoArts: NVIDIA's shader heap below what the card wants: asked in a window of its own,
+    // once a run, after the first start's question (`super::heap_ask`, `super::look::heap`).
+    if !s.menu.open
+        && !s.menu.prompt_due
+        && s.menu.review.is_none()
+        && !s.menu.look.heap.checked
+        && let Some(ask) = super::heap_ask::check(s)
+    {
+        super::look::heap::open(s, ask);
+        open_ours(s, held);
+        return true;
+    }
+    // How the raise went, once Windows' prompt is answered and `nv-profile` ended.
+    if s.menu.look.heap.open && super::look::heap::poll(s) {
+        show(s);
+    }
+
     // LinkoArts: the chat's field takes every key while it is open; T opens it.
     super::look::hud::tick(s, now);
     if s.menu.look.hud.chat_open {
@@ -715,6 +732,7 @@ pub(super) fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.look.player.open = false;
     s.menu.look.greet.open = false;
+    s.menu.look.heap.open = false;
     if s.menu.look.hud.chat_open {
         super::look::hud::close_chat(s);
     }
@@ -749,7 +767,12 @@ fn keep_cursor_in_view(s: &mut State) {
 }
 
 fn act_on(s: &mut State, act: u32) {
-    // LinkoArts: the welcome window, then the player menu (Home), take the press while open.
+    // LinkoArts: the shader heap's window, the welcome window, then the player menu (Home), take
+    // the press while open.
+    if s.menu.look.heap.open {
+        super::look::heap::act_on(s, act);
+        return;
+    }
     if s.menu.look.greet.open {
         super::look::greet::act_on(s, act);
         return;
@@ -1492,6 +1515,9 @@ fn show(s: &mut State) {
     if s.menu.look.hud.chat_open {
         // The chat draws itself on the left; nothing in the middle.
         overlay::hide();
+        return;
+    }
+    if s.menu.look.heap.open && super::look::heap::show(s) {
         return;
     }
     if s.menu.look.greet.open && super::look::greet::show(s) {

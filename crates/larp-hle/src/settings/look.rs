@@ -32,6 +32,9 @@ pub(super) mod greet;
 /// LinkoArts: a LinkoArts server's notices, token balance and chat over the game.
 pub(super) mod hud;
 
+/// LinkoArts: the window that asks to raise NVIDIA's shader heap.
+pub(super) mod heap;
+
 /// LinkoArts Online's line icons.
 mod icons;
 
@@ -64,6 +67,8 @@ pub(super) struct Place {
     pub(super) greet: greet::Greet,
     /// LinkoArts: the notices, the balance and the chat ([`hud`]).
     pub(super) hud: hud::Hud,
+    /// LinkoArts: the shader heap's window ([`heap`]).
+    pub(super) heap: heap::Heap,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2345,6 +2350,9 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
     // The chat's field is open: the mouse does nothing in a menu that is not shown.
     if s.menu.look.hud.chat_open {
         return false;
+    }
+    if s.menu.look.heap.open {
+        return heap::mouse(s, ev);
     }
     if s.menu.look.greet.open {
         return greet::mouse(s, ev);

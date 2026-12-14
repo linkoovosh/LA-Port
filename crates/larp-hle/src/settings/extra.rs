@@ -690,17 +690,37 @@ unsafe extern "system" {
     ) -> isize;
 }
 
-/// Runs `larp nv-profile --mb <mb>` as Administrator (Windows asks first)
-/// for larp.exe and the title's executable. True if it was started.
-pub(super) fn set_heap(mb: u32) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
+/// This program (larp.exe; LinkoArts-VI.exe in LinkoArts' build) as found at the start, before
+/// `LARP_HOST_NAME` gives the process the title's name: `current_exe` names the title after.
+static OWN_EXE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Keeps this program's own path for [`set_heap`] and [`raise_heap`]; `apps/larp` says it at the
+/// start, where it reads the heap.
+pub fn own_exe_is(path: Option<std::path::PathBuf>) {
+    *OWN_EXE.lock().unwrap_or_else(|e| e.into_inner()) = path;
+}
+
+fn own_exe() -> Option<std::path::PathBuf> {
+    OWN_EXE.lock().unwrap_or_else(|e| e.into_inner()).clone().or_else(|| std::env::current_exe().ok())
+}
+
+/// `nv-profile --mb <mb>` for this program and the title's executable (`larp run <title exe>
+/// ...`: by its name).
+fn heap_params(mb: u32) -> String {
     let mut params = format!("nv-profile --mb {mb}");
-    // `larp run <title exe> ...`: the title's executable by its name.
     if let Some(title) = std::env::args().nth(2).as_deref().and_then(|a| std::path::Path::new(a).file_name().map(|n| n.to_string_lossy().into_owned()))
         && title.to_ascii_lowercase().ends_with(".exe")
     {
         params.push_str(&format!(" --exe \"{title}\""));
     }
+    params
+}
+
+/// Runs `larp nv-profile --mb <mb>` as Administrator (Windows asks first)
+/// for larp.exe and the title's executable. True if it was started.
+pub(super) fn set_heap(mb: u32) -> bool {
+    let Some(exe) = own_exe() else { return false };
+    let params = heap_params(mb);
     let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&params));
     // SAFETY: zero-ended strings that live through the call; no window.
@@ -711,6 +731,111 @@ pub(super) fn set_heap(mb: u32) -> bool {
     }
     println!("settings       menu: shader heap {mb} MiB {}", if started { "asked as Administrator" } else { "not asked (refused)" });
     started
+}
+
+/// How [`raise_heap`] went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Raised {
+    /// `nv-profile` set it: from the next start.
+    Done,
+    /// No administrator rights given (Windows' prompt answered No).
+    Cancelled,
+    /// Why not: Windows' error, or `nv-profile`'s exit code.
+    Failed(String),
+}
+
+/// `SHELLEXECUTEINFOW` (shellapi.h).
+#[repr(C)]
+struct ShellExecuteInfo {
+    size: u32,
+    mask: u32,
+    hwnd: *mut std::ffi::c_void,
+    verb: *const u16,
+    file: *const u16,
+    params: *const u16,
+    dir: *const u16,
+    show: i32,
+    inst_app: *mut std::ffi::c_void,
+    id_list: *mut std::ffi::c_void,
+    class: *const u16,
+    hkey_class: *mut std::ffi::c_void,
+    hot_key: u32,
+    icon_or_monitor: *mut std::ffi::c_void,
+    process: *mut std::ffi::c_void,
+}
+
+/// `SEE_MASK_NOCLOSEPROCESS`: the started process's handle is handed back.
+const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
+/// `SEE_MASK_FLAG_NO_UI`: Windows shows no error box of its own.
+const SEE_MASK_FLAG_NO_UI: u32 = 0x400;
+/// `ERROR_CANCELLED`: the administrator prompt answered No.
+const ERROR_CANCELLED: i32 = 1223;
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn ShellExecuteExW(info: *mut ShellExecuteInfo) -> i32;
+}
+
+/// LinkoArts: [`set_heap`] waited for: `nv-profile --mb <mb>` as Administrator, and how it went.
+/// Blocks until Windows' prompt is answered and `nv-profile` ends (a second or two after); run it
+/// off the game's threads.
+pub(super) fn raise_heap(mb: u32) -> Raised {
+    let Some(exe) = own_exe() else { return Raised::Failed("no path of this program".into()) };
+    let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&heap_params(mb)));
+    let mut info = ShellExecuteInfo {
+        size: std::mem::size_of::<ShellExecuteInfo>() as u32,
+        mask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
+        hwnd: std::ptr::null_mut(),
+        verb: verb.as_ptr(),
+        file: file.as_ptr(),
+        params: params.as_ptr(),
+        dir: std::ptr::null(),
+        show: 0,
+        inst_app: std::ptr::null_mut(),
+        id_list: std::ptr::null_mut(),
+        class: std::ptr::null(),
+        hkey_class: std::ptr::null_mut(),
+        hot_key: 0,
+        icon_or_monitor: std::ptr::null_mut(),
+        process: std::ptr::null_mut(),
+    };
+    // SAFETY: `info` is a whole SHELLEXECUTEINFOW with its size; its strings are zero-ended and
+    // live through the call.
+    let ok = unsafe { ShellExecuteExW(&mut info) } != 0;
+    let raised = if !ok {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_CANCELLED) { Raised::Cancelled } else { Raised::Failed(error.to_string()) }
+    } else if info.process.is_null() {
+        Raised::Failed("Windows gave no process to wait for".into())
+    } else {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+        let mut code = 0u32;
+        // SAFETY: the process handle ShellExecuteExW handed back (SEE_MASK_NOCLOSEPROCESS), waited
+        // for, read and closed once here.
+        let read = unsafe {
+            WaitForSingleObject(info.process, INFINITE);
+            let read = GetExitCodeProcess(info.process, &mut code) != 0;
+            CloseHandle(info.process);
+            read
+        };
+        raised_by_exit(read.then_some(code))
+    };
+    if raised == Raised::Done {
+        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mb);
+    }
+    println!("settings       shader heap {mb} MiB asked as Administrator: {raised:?}");
+    raised
+}
+
+/// What `nv-profile`'s exit code says (`None`: not read).
+fn raised_by_exit(code: Option<u32>) -> Raised {
+    match code {
+        Some(0) => Raised::Done,
+        Some(code) => Raised::Failed(format!("nv-profile ended with {code}")),
+        None => Raised::Failed("nv-profile's end not read".into()),
+    }
 }
 
 #[cfg(test)]
