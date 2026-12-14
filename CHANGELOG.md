@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.7
+
+- **VIctory-NVIDIA убран из лаунчера полностью.** В списке билдов остался только LinkoArts build. Если VIctory-NVIDIA был установлен, лаунчер один раз удаляет его папки (исходники, сборку, прежний билд, его сохранения, кэш и журналы) и записи о нём в настройках. Сохранения и кэш шейдеров LinkoArts build не трогаются.
+
 ## 0.8.6
 
 - **«Windows не запустила программу игры».** Если игра не стартовала вовсе (карантин антивируса, «Интеллектуальное управление приложениями» Windows 11, нет доступа), окно вылета теперь называет причину, которую дала Windows, и подсказывает, что сделать. Раньше отчёт был пустым.
