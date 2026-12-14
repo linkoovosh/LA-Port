@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.16: the game itself offers to raise a small NVIDIA shader cache.** In players' reports a 512 MB shader heap
+> gave 21 "device lost" crashes in 10 sessions (2048 MB: 10 in 173), and most such players run an old launcher that never
+> asks. Now on NVIDIA, when the heap is below 2048 MB (1024 MB for cards under 12 GB), a window in the game offers to
+> raise it with administrator rights; it takes effect from the next start. Two «Not now» and it stops asking.
+
 > **0.48.15: no more `+0x4aad563` crash when a vehicle without a known model is looked at.** The game's search for
 > entities near a point read the model of a vehicle whose model it did not know (a trainer's half-made plane) and
 > crashed; now, only there and only on the known 1.0.2.1 code, that entity is skipped the function's own way.
@@ -398,6 +403,11 @@
 ---
 
 ## Русский
+
+> **0.48.16: игра сама предлагает поднять маленький кэш шейдеров NVIDIA.** В отчётах игроков кэш 512 МБ дал 21 вылет
+> «видеокарта отвалилась» на 10 сессий (2048 МБ — 10 на 173), и почти у всех таких игроков старый лаунчер, который не
+> спрашивает. Теперь на NVIDIA, если кэш меньше 2048 МБ (1024 МБ для карт меньше 12 ГБ), окно в игре предлагает поднять
+> его с правами администратора; действует со следующего запуска. После двух «Не сейчас» больше не спрашивает.
 
 > **0.48.15: вылет `+0x4aad563` при поиске машин рядом.** Игра читала модель машины, которую не знает (недоделанный
 > самолёт стороннего тренера), и вылетала; теперь, только в этом месте и только на известном коде 1.0.2.1, такая
