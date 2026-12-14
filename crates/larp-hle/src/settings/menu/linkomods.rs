@@ -419,6 +419,12 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) grant_arg: String,
     pub(in crate::settings) grant_state: String,
     pub(in crate::settings) grant_reason: String,
+    /// Jason or Lucia (`lead`: `jason`, `lucia`, empty), whether this Kerosene can swap
+    /// (`lead_can`) and the answer to Home's «Сменить персонажа» (`lead_answer`: `<id>:going`,
+    /// `<id>:ok`, `<id>:error:<why>`).
+    pub(in crate::settings) lead: String,
+    pub(in crate::settings) lead_can: bool,
+    pub(in crate::settings) lead_answer: String,
     pub(in crate::settings) rules: Vec<String>,
     pub(in crate::settings) shop: Vec<ShopItem>,
 }
@@ -589,6 +595,9 @@ fn parse_lobby(text: &str) -> Lobby {
                     "grant_arg" => a.grant_arg = v,
                     "grant_state" => a.grant_state = v,
                     "grant_reason" => a.grant_reason = v,
+                    "lead" => a.lead = v,
+                    "lead_can" => a.lead_can = v == "1",
+                    "lead_answer" => a.lead_answer = v,
                     _ => {}
                 }
             }

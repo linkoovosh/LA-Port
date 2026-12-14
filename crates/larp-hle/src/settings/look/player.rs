@@ -167,6 +167,8 @@ pub(in crate::settings) struct Menu {
     hint: String,
     /// The order back to the spawn point, waiting for the mod's answer.
     spawn_asked: Option<u64>,
+    /// «Сменить персонажа» (Jason <-> Lucia), waiting for the mod's answer.
+    lead_asked: Option<u64>,
     /// The admin's panel: the player and the report looked at, when the lists were last asked
     /// for, the order waiting for the server.
     admin_player: Option<(String, String)>,
@@ -187,6 +189,8 @@ enum Kind {
     Waypoint,
     /// Back to the server's spawn point, free (`spawn_point`: the server moves the player).
     SpawnPoint,
+    /// Jason <-> Lucia where the player stands (`switch_lead`: the mod asks Kerosene).
+    SwitchLead,
     /// A row of the welcome page's character section.
     Welcome(Item),
     Player(String),
@@ -422,10 +426,13 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Character => {
             let items = if a.preview { [Item::Editor, Item::Keep, Item::Cancel].to_vec() } else { [Item::Editor, Item::SaveCharacter].to_vec() };
-            items
+            let mut out: Vec<Row> = items
                 .into_iter()
                 .filter_map(|item| welcome::row(item, a, &welcome::Page::default()).map(|(label, value, dim, pending)| Row { dim, pending, ..row(label, value, Kind::Welcome(item)) }))
-                .collect()
+                .collect();
+            // Jason <-> Lucia, after the look's rows.
+            out.push(Row { rule_above: true, ..lead_row(a) });
+            out
         }
         Page::Balance => {
             let mut out = Vec::new();
@@ -665,6 +672,19 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 return;
             }
             ask_buy(s, TELEPORT_WAYPOINT, String::new(), t("player.waypoint").to_owned(), t("player.effect.waypoint").to_owned(), a);
+        }
+        Kind::SwitchLead => {
+            if !a.lead_can {
+                s.menu.note = Some(t("player.lead.old_kerosene").to_owned());
+                return;
+            }
+            s.menu.note = Some(match linkomods::multi_command("switch_lead", &[]) {
+                Ok(id) => {
+                    m.lead_asked = Some(id);
+                    t("player.lead.going").to_owned()
+                }
+                Err(e) => e,
+            });
         }
         Kind::SpawnPoint => {
             s.menu.note = Some(match linkomods::multi_command("spawn_point", &[]) {
@@ -1027,6 +1047,38 @@ fn admin_poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
 
 /// Why a purchase was refused, in the player's words (`LinkoArts-Online-дизайн.md`, 2.3): the
 /// server's code, or the mod's own.
+/// Main's «Сменить персонажа»: to the other of Jason and Lucia; dim, saying why, when this Kerosene
+/// cannot swap or the player is neither.
+fn lead_row(a: &Account) -> Row {
+    let to = match a.lead.as_str() {
+        "jason" => t("player.lead.to_lucia"),
+        "lucia" => t("player.lead.to_jason"),
+        _ => "",
+    };
+    let reason = if !a.lead_can {
+        Some(t("player.lead.old_kerosene").to_owned())
+    } else if to.is_empty() {
+        Some(t("player.lead.not_lead").to_owned())
+    } else {
+        None
+    };
+    Row { icon: "users", sub: t("player.lead.sub").to_owned(), dim: reason.is_some(), reason, ..row(t("player.lead"), to, Kind::SwitchLead) }
+}
+
+/// Why the swap could not be: the mod's codes, or Kerosene's own words.
+fn lead_refusal(why: &str) -> String {
+    match why {
+        "downed" => t("player.lead.downed").to_owned(),
+        "jailed" => t("player.lead.jailed").to_owned(),
+        "in_vehicle" => t("player.lead.in_vehicle").to_owned(),
+        "not_lead" => t("player.lead.not_lead").to_owned(),
+        "old_kerosene" => t("player.lead.old_kerosene").to_owned(),
+        "busy" => t("player.refused.busy").to_owned(),
+        "not_in_world" => t("player.refused.not_in_world").to_owned(),
+        other => larp_core::i18n::format("player.lead.failed", &[&other]),
+    }
+}
+
 fn refusal(code: &str, price: i64, have: Option<i64>) -> String {
     let key = match code {
         "insufficient_tokens" => {
@@ -1232,6 +1284,28 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
                 s.menu.note = Some(why);
             } else {
                 super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), why, now);
+            }
+        }
+    }
+    // «Сменить персонажа»: refused by the mod at once, or what Kerosene answered.
+    if let Some(id) = s.menu.look.player.lead_asked {
+        let prefix = format!("{id}:");
+        let at_once = lobby.and_then(|l| l.command.strip_prefix(&prefix)).and_then(|r| r.strip_prefix("error:")).map(str::to_owned);
+        let answer = a.and_then(|a| a.lead_answer.strip_prefix(&prefix)).map(str::to_owned);
+        let said = match (at_once, answer.as_deref()) {
+            (Some(why), _) => Some((false, lead_refusal(&why))),
+            (None, Some("ok")) => Some((true, t("player.lead.done").to_owned())),
+            (None, Some(r)) if r.starts_with("error:") => Some((false, lead_refusal(&r["error:".len()..]))),
+            _ => None,
+        };
+        if let Some((ok, text)) = said {
+            s.menu.look.player.lead_asked = None;
+            if s.menu.look.player.open {
+                s.menu.note = Some(text);
+            } else if ok {
+                super::hud::push(s, super::hud::Kind::Ok, t("player.lead").to_owned(), text, now);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), text, now);
             }
         }
     }
@@ -2124,6 +2198,55 @@ mod tests {
 
     fn waiting(item: &'static str, arg: &str, price: i64, id: u64, since: Instant) -> Option<Dialog> {
         Some(Dialog::Buy(Buy { item, arg: arg.into(), title: arg.into(), detail: String::new(), price, state: BuyState::Waiting { id, since } }))
+    }
+
+    #[test]
+    fn the_lead_row_says_who_comes_and_why_not() {
+        let l = lobby("required");
+        let mut a = l.account.clone().unwrap();
+        let on_character = Menu { page: Page::Character, ..Menu::default() };
+        let find = |a: &Account| rows(&on_character, &l, a).into_iter().find(|r| r.kind == Kind::SwitchLead).unwrap();
+        assert!(!rows(&Menu::default(), &l, &a).iter().any(|r| r.kind == Kind::SwitchLead), "on the Character page, not the first");
+        // An old Kerosene: dim, says so.
+        let r = find(&a);
+        assert!(r.dim && r.reason.as_deref() == Some(t("player.lead.old_kerosene")));
+        a.lead_can = true;
+        a.lead = "jason".into();
+        let r = find(&a);
+        assert!(!r.dim && r.value == t("player.lead.to_lucia"));
+        a.lead = "lucia".into();
+        assert_eq!(find(&a).value, t("player.lead.to_jason"));
+        a.lead.clear();
+        assert_eq!(find(&a).reason.as_deref(), Some(t("player.lead.not_lead")), "a model: neither");
+        assert_eq!(lead_refusal("downed"), t("player.lead.downed"));
+        assert_eq!(lead_refusal("in_vehicle"), t("player.lead.in_vehicle"));
+        assert_eq!(lead_refusal("Сначала выйдите из машины"), tf("player.lead.failed", &[&"Сначала выйдите из машины"]));
+    }
+
+    #[test]
+    fn the_lead_answer_is_said_once() {
+        let _g = crate::settings::test_globals();
+        let mut l = lobby("required");
+        let mut s = opened();
+        s.menu.look.player.lead_asked = Some(42);
+        let now = Instant::now();
+        l.account.as_mut().unwrap().lead_answer = "42:going".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.look.player.lead_asked, Some(42), "still going");
+        l.account.as_mut().unwrap().lead_answer = "42:error:Сначала выйдите из машины".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.look.player.lead_asked, None);
+        assert_eq!(s.menu.note.as_deref(), Some(tf("player.lead.failed", &[&"Сначала выйдите из машины"]).as_str()));
+        // Refused by the mod at once.
+        s.menu.look.player.lead_asked = Some(43);
+        l.command = "43:error:jailed".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.note.as_deref(), Some(t("player.lead.jailed")));
+        s.menu.look.player.lead_asked = Some(44);
+        l.command.clear();
+        l.account.as_mut().unwrap().lead_answer = "44:ok".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!((s.menu.look.player.lead_asked, s.menu.note.as_deref()), (None, Some(t("player.lead.done"))));
     }
 
     #[test]
