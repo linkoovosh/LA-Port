@@ -1,5 +1,8 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.13: the shared online start, cleaned.** The save every player starts online from keeps only the game's own
+> two blocks and is numbered from 1; nothing of mods, no personal data in it. Players who already have it keep theirs.
+
 > **0.48.12: LinkoArts Online, stage 2.** A greeting window of its own when you are in the world (not on the loading
 > screen), with «Далее» and then «Изменить внешность?». A new **Home** menu: vehicles (5 Mur tokens, helicopters and
 > planes 10), teleports (places 5, map waypoint 15, the spawn point free), balance with game $ for tokens, players,
@@ -384,6 +387,9 @@
 ---
 
 ## Русский
+
+> **0.48.13: общий старт онлайна почищен.** В сохранении, с которого все начинают онлайн, только два блока самой
+> игры, версии с 1; данных модов и личных данных нет. У кого он уже есть, остаётся прежний.
 
 > **0.48.12: онлайн LinkoArts, этап 2.** Отдельное окно приветствия, когда вы уже в мире (не на загрузке), с «Далее»
 > и «Изменить внешность?». Новое меню **Home**: транспорт (машины 5 Mur-токенов, вертолёты и самолёты 10), телепорт
