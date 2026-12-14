@@ -1081,6 +1081,53 @@ pub(crate) fn before_play() -> Vec<String> {
     notes
 }
 
+/// The game saves' profile of a start online (the build's `LARP_SAVES_PROFILE`): what the
+/// online mod puts on the player there (money, weapons, a place) and the game's autosaves must
+/// not reach the single-player saves, nor these the server's character.
+pub(crate) const ONLINE_SAVES: &str = "online";
+
+/// The saves profile for a start whose online mod joins `address` (none: online off, or
+/// ROCKNITE's shared servers): [`ONLINE_SAVES`] on a server with accounts (the official one
+/// always, another as its `welcome` says), none on this PC's own server and on one without
+/// accounts, which play as before.
+fn saves_profile_for(address: Option<&str>, accounts: &str) -> Option<&'static str> {
+    let address = address?;
+    if is_own(address) {
+        return None;
+    }
+    (is_official(address) || matches!(accounts, "optional" | "required")).then_some(ONLINE_SAVES)
+}
+
+/// The saves profile of the coming start (see [`saves_profile_for`]), and a line for the job's
+/// log. With `ask`, a server whose `welcome` the launcher has not seen yet is asked for it first (a
+/// few seconds at most), so a first start there does not write into the single-player saves
+/// (`--print-launch` asks nothing).
+pub(crate) fn saves_profile(ask: bool) -> (Option<&'static str>, Option<String>) {
+    let server = super::mods::current_server().filter(|_| super::mods::online_on());
+    let Some(address) = server else {
+        return (None, None);
+    };
+    let known = with_store(|s| s.get(&address).map(|e| e.accounts.clone())).unwrap_or_default();
+    let accounts = if ask && known.is_empty() && !is_own(&address) && !is_official(&address) {
+        match talk(&address, None) {
+            Ok(t) => {
+                if let Some(w) = &t.welcome {
+                    with_store(|s| s.take_welcome(&address, w));
+                }
+                with_store(|s| s.get(&address).map(|e| e.accounts.clone())).unwrap_or_default()
+            }
+            Err(_) => String::new(),
+        }
+    } else {
+        known
+    };
+    let profile = saves_profile_for(Some(&address), &accounts);
+    let note = profile.map(|p| {
+        format!("Online saves of their own (VICTORY_SAVES_PROFILE={p}): the single-player saves are not touched.")
+    });
+    (profile, note)
+}
+
 /// After the game closed: the MurCHAT token is taken out of the mod's settings, and what the
 /// mod said of the account (the name, the balance) is kept for the window.
 pub(crate) fn after_play() {
@@ -1116,6 +1163,21 @@ mod tests {
     use super::*;
 
     const A: &str = "95.12.34.56:7790";
+
+    #[test]
+    fn a_server_with_accounts_plays_on_saves_of_its_own() {
+        let official = super::super::host::OFFICIAL_ADDRESS;
+        // The official server: always, even before its welcome was seen.
+        assert_eq!(saves_profile_for(Some(official), ""), Some("online"));
+        assert_eq!(saves_profile_for(Some(A), "optional"), Some("online"));
+        assert_eq!(saves_profile_for(Some(A), "required"), Some("online"));
+        // A server without accounts (a host's), one not known, this PC's own, no online:
+        // the single-player saves, as before.
+        assert_eq!(saves_profile_for(Some(A), "off"), None);
+        assert_eq!(saves_profile_for(Some(A), ""), None);
+        assert_eq!(saves_profile_for(Some("127.0.0.1:7790"), "required"), None);
+        assert_eq!(saves_profile_for(None, "required"), None);
+    }
 
     #[test]
     fn a_sign_in_keeps_the_account_and_its_token_and_sign_out_forgets_them() {

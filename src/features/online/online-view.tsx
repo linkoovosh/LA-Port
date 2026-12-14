@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { AlertTriangle, Coins, Plane, RefreshCw, MapPin, Navigation, Palette, CarFront, ShoppingBag, Users, Wallet } from "lucide-react"
+import { AlertTriangle, Coins, Plane, RefreshCw, MapPin, Navigation, Palette, CarFront, Save, ShoppingBag, Users, Wallet } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Group } from "@/components/ui/group"
@@ -205,6 +205,7 @@ function HowToPlay() {
     [<Key key="f2">{t("online.how.keys.f2")}</Key>, t("online.how.f2")],
     [<Key key="f5">{t("online.how.keys.f5")}</Key>, t("online.how.f5")],
     [<ShoppingBag key="buy" className="mx-4 size-4 shrink-0 text-fg-3" />, t("online.how.buy")],
+    [<Save key="saves" className="mx-4 size-4 shrink-0 text-fg-3" />, t("online.how.saves")],
   ]
   return (
     <Group title={t("online.how.title")}>

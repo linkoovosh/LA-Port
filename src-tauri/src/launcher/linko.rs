@@ -1370,7 +1370,13 @@ pub(crate) fn preview(
     let mut command = Command::new(&runner);
     command.args(play_args(game_dir)?);
     command.args(args);
-    let notes = environment(&mut command, true, mode, extra, card)?;
+    let mut notes = environment(&mut command, true, mode, extra, card)?;
+    // The game saves' profile, as Play sets it (launcher.rs; nothing is asked of a server here).
+    let (profile, note) = super::accounts::saves_profile(false);
+    if let Some(profile) = profile {
+        command.env("VICTORY_SAVES_PROFILE", profile);
+    }
+    notes.extend(note);
     let text = |value: &std::ffi::OsStr| value.to_string_lossy().into_owned();
     let mut lines = vec![
         format!(

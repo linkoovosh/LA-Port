@@ -4989,6 +4989,13 @@ fn play(
         command.args(&l.args);
         let notes = linko::environment(&mut command, true, &l.linko, &l.extra, linko_card(l))?;
         job.lock().unwrap().log.extend(notes);
+        // On a server with accounts the game saves go to a profile of their own, so the online
+        // character and the single-player game never write over each other (accounts.rs).
+        let (profile, note) = accounts::saves_profile(true);
+        if let Some(profile) = profile {
+            command.env("VICTORY_SAVES_PROFILE", profile);
+        }
+        job.lock().unwrap().log.extend(note);
         // A mod that opens its menu on F5 gets the key: the build's F5 would also turn keyboard
         // driving and flight off (build 0.38 and newer read this; older ones ignore it).
         if mods::frees_f5() {
