@@ -424,6 +424,132 @@ unsafe fn past_streaming_deadlock_break(info: *mut EXCEPTION_POINTERS) -> bool {
     true
 }
 
+/// Where a script call the title made is ended, when [`script_call_end`] says so.
+#[derive(Debug, PartialEq, Eq)]
+struct ScriptCallEnd {
+    /// The script thread whose byte at `state_field` gets `returned`.
+    thread: usize,
+    /// Where the interpreter goes on: its exit.
+    resume: usize,
+}
+
+/// Addresses below this are the empty pointer and a field of it (no process
+/// maps them).
+const NULL_PAGE_END: usize = 0x1_0000;
+
+/// Whether an access violation is a script, run by the title's interpreter in
+/// a script call the title made, reading or writing through an empty pointer
+/// (`address` in the first 64 KiB), and where that call is ended if so.
+/// `rip` and `rsp` are the faulting thread's, `base` the title image's,
+/// `kind` the access (0 read, 1 write). `read` fills its buffer from an
+/// address or says it cannot. Every part of the layout `vm` describes is
+/// checked first: the title's code bytes, and the frame's own slots (the
+/// thread and its stack field, the thread running, the call's return
+/// addresses), so a frame that is not the interpreter's is never touched.
+fn script_call_end(
+    vm: &crate::hooks::ScriptVm,
+    base: usize,
+    rip: usize,
+    rsp: usize,
+    kind: usize,
+    address: usize,
+    read: impl Fn(usize, &mut [u8]) -> bool,
+) -> Option<ScriptCallEnd> {
+    if !matches!(kind, 0 | 1) || address >= NULL_PAGE_END || !vm.body.contains(&rip.checked_sub(base)?) {
+        return None;
+    }
+    let word = |at: usize| {
+        let mut b = [0u8; 8];
+        read(at, &mut b).then(|| usize::from_le_bytes(b))
+    };
+    // No allocation here: this runs in the exception handler.
+    let mut found = [0u8; 16];
+    for &(rva, want) in vm.code {
+        let found = found.get_mut(..want.len())?;
+        if !read(base.checked_add(rva)?, found) || found != want {
+            return None;
+        }
+    }
+    let thread = word(rsp.checked_add(vm.thread_slot)?)?;
+    let stack = word(rsp.checked_add(vm.stack_slot)?)?;
+    let mut state = [0u8];
+    if thread < NULL_PAGE_END
+        || stack != thread.checked_add(vm.stack_field)?
+        || !read(thread.checked_add(vm.state_field)?, &mut state)
+        || state[0] != vm.running
+        || word(rsp.checked_add(vm.return_slot)?)? != base.checked_add(vm.called_from)?
+        || word(rsp.checked_add(vm.wrapper_slot)?)? != base.checked_add(vm.wrapper_return)?
+    {
+        return None;
+    }
+    Some(ScriptCallEnd { thread, resume: base.checked_add(vm.exit)? })
+}
+
+/// LinkoArts: a script of the title's that reads or writes through an empty
+/// pointer, in a script call the title made, ends that call and not the run.
+/// The players' `0xc0000005` at title+0x3de5030 (`mov edx, [rdx]`: the
+/// interpreter's load, rdx = 0x2c) and +0x3de5cea (`mov rdi, [r15]`: its call
+/// into another script program, r15 = 0) are such faults, at the same story
+/// scenes on every PC and build (0.40 to 0.48.11), each time in a call the
+/// game made into the script. Here the call returns as a script function
+/// that has returned does (`hooks::ScriptVm`): the game takes the call as
+/// done, and the script thread runs on as before the call. Said at the 1st,
+/// 2nd, 4th, 8th... time. `LARP_SCRIPT_FAULT=1` leaves the fault to end the
+/// run as before.
+///
+/// # Safety
+/// `info` is the exception being dispatched, non-null with its record and context.
+unsafe fn past_script_null_pointer(info: *mut EXCEPTION_POINTERS) -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static ENDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // SAFETY: by the contract.
+    let (record, context) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record.NumberParameters < 2 {
+        return false;
+    }
+    if *OFF.get_or_init(|| std::env::var("LARP_SCRIPT_FAULT").is_ok_and(|v| v.trim() == "1")) {
+        return false;
+    }
+    let rip = context.Rip as usize;
+    let Some((name, rva)) = module_and_offset(rip) else {
+        return false;
+    };
+    let Some(vm) = crate::hooks::script_vm(&name) else {
+        return false;
+    };
+    let (kind, address) = (record.ExceptionInformation[0], record.ExceptionInformation[1]);
+    let read = |at: usize, buf: &mut [u8]| {
+        if at == 0 || !readable(at, buf.len()) {
+            return false;
+        }
+        // SAFETY: `buf.len()` bytes at `at` are committed readable memory per `readable`.
+        unsafe { std::ptr::copy_nonoverlapping(at as *const u8, buf.as_mut_ptr(), buf.len()) };
+        true
+    };
+    let Some(end) = script_call_end(vm, rip - rva, rip, context.Rsp as usize, kind, address, read) else {
+        return false;
+    };
+    let state = end.thread + vm.state_field;
+    if !writable(state) {
+        return false;
+    }
+    // SAFETY: the thread's state byte, which `script_call_end` read and found
+    // running, in committed writable memory per `writable`; the title writes
+    // it from this thread too.
+    unsafe { (state as *mut u8).write_volatile(vm.returned) };
+    context.Rip = end.resume as u64;
+    let n = ENDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        let access = if kind == 1 { "wrote" } else { "read" };
+        println!(
+            "larp: a script of the title's {access} through an empty pointer (address {address:#x}) at {name}+{rva:#x}, \
+             in a script call the game made: that call ended there and the game goes on ({n} so far; \
+             LARP_SCRIPT_FAULT=1 ends the run there instead)"
+        );
+    }
+    true
+}
+
 unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     if info.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
@@ -449,6 +575,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     }
     // SAFETY: as above.
     if unsafe { past_streaming_deadlock_break(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // SAFETY: as above.
+    if unsafe { past_script_null_pointer(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
@@ -850,6 +980,23 @@ fn readable(address: usize, len: usize) -> bool {
         at = next;
     }
     true
+}
+
+/// Whether the byte at `address` is committed memory a write does not fault
+/// on, by the address space's bookkeeping.
+fn writable(address: usize) -> bool {
+    use windows_sys::Win32::System::Memory::{
+        MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READWRITE, PAGE_GUARD, PAGE_READWRITE,
+        VirtualQuery,
+    };
+    // SAFETY: a zeroed MEMORY_BASIC_INFORMATION is valid.
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: reads the address space's bookkeeping, not `address` itself.
+    let n = unsafe { VirtualQuery(address as *const _, &mut info, size_of_val(&info)) };
+    n != 0
+        && info.State == MEM_COMMIT
+        && info.Protect & PAGE_GUARD == 0
+        && matches!(info.Protect & 0xff, PAGE_READWRITE | PAGE_EXECUTE_READWRITE)
 }
 
 /// The [`WORDS_NEAR`] 8-byte words around `address`, from [`WORDS_BEFORE`]
@@ -1671,5 +1818,110 @@ mod stderr_tests {
         }));
         assert!(result.is_ok(), "a failed stderr write must not panic");
         assert!(writer.attempted, "the failing writer must be exercised");
+    }
+}
+
+#[cfg(test)]
+mod script_call_tests {
+    use super::*;
+
+    /// Memory for [`script_call_end`]: the title's code where the
+    /// interpreter's layout was read from, and words on a stack and in a
+    /// script thread.
+    struct Memory(Vec<(usize, Vec<u8>)>);
+
+    impl Memory {
+        /// The title's code at `base`, and the interpreter's frame at `rsp`
+        /// in a call the game made into the script `thread` (the frame's
+        /// slots, the thread's state byte running).
+        fn of_a_script_call(base: usize, rsp: usize, thread: usize) -> Memory {
+            let vm = crate::hooks::script_vm("larp-image-b99f876b74d4a77f.dll").unwrap();
+            let mut regions: Vec<(usize, Vec<u8>)> =
+                vm.code.iter().map(|&(rva, bytes)| (base + rva, bytes.to_vec())).collect();
+            let mut word = |at: usize, value: usize| regions.push((at, value.to_le_bytes().to_vec()));
+            word(rsp + 0x58, thread);
+            word(rsp + 0x70, thread + 0x90);
+            // The interpreter's return into +0x3de1f10, and that one's into
+            // the wrapper: frames #1 and #2 of every report.
+            word(rsp + 0x518, base + 0x3de2054);
+            word(rsp + 0x588, base + 0x5188f);
+            regions.push((thread + 0x10, vec![1]));
+            Memory(regions)
+        }
+
+        fn set(&mut self, at: usize, bytes: &[u8]) {
+            self.0.retain(|(start, b)| at + bytes.len() <= *start || *start + b.len() <= at);
+            self.0.push((at, bytes.to_vec()));
+        }
+
+        fn read(&self, at: usize, buf: &mut [u8]) -> bool {
+            let Some((start, bytes)) =
+                self.0.iter().find(|(start, b)| at >= *start && at + buf.len() <= start + b.len())
+            else {
+                return false;
+            };
+            buf.copy_from_slice(&bytes[at - start..at - start + buf.len()]);
+            true
+        }
+    }
+
+    fn end_of(memory: &Memory, base: usize, rva: usize, rsp: usize, kind: usize, address: usize) -> Option<ScriptCallEnd> {
+        let vm = crate::hooks::script_vm("larp-image-b99f876b74d4a77f.dll").unwrap();
+        script_call_end(vm, base, base + rva, rsp, kind, address, |at, buf| memory.read(at, buf))
+    }
+
+    /// The players' two faults, with the values of their reports: where the
+    /// image was mapped, rsp, and the thread (rbp beside r13 = rbp + 0x90 at
+    /// +0x3de5030; r13 - 0x90 at +0x3de5cea, where rbp holds an operand).
+    #[test]
+    fn a_script_reading_through_an_empty_pointer_in_a_call_the_game_made_ends_that_call() {
+        // 09deae, 0.48.11, RX 7600 XT: read 0x2c at +0x3de5030.
+        let (base, rsp, thread) = (0x7ffd2f090000, 0x84b54fdf30, 0x93aba1230);
+        let memory = Memory::of_a_script_call(base, rsp, thread);
+        assert_eq!(
+            end_of(&memory, base, 0x3de5030, rsp, 0, 0x2c),
+            Some(ScriptCallEnd { thread, resume: base + 0x3de7d66 })
+        );
+        // 5cf8ce, 0.48.8, RTX 2060: read 0 at +0x3de5cea.
+        let (base, rsp, thread) = (0x7ffca34b0000, 0x3877f0ded0, 0x117becf20 - 0x90);
+        let memory = Memory::of_a_script_call(base, rsp, thread);
+        assert_eq!(
+            end_of(&memory, base, 0x3de5cea, rsp, 0, 0),
+            Some(ScriptCallEnd { thread, resume: base + 0x3de7d66 })
+        );
+        // A write through it too (4bf9d8's +0x3de5f4f).
+        assert!(end_of(&memory, base, 0x3de5f4f, rsp, 1, 0x8).is_some());
+    }
+
+    #[test]
+    fn any_other_fault_or_frame_is_left_to_end_the_run() {
+        let (base, rsp, thread) = (0x7ffd2f090000, 0x84b54fdf30, 0x93aba1230);
+        let memory = Memory::of_a_script_call(base, rsp, thread);
+        // Not the empty pointer, an execute fault, or outside the interpreter's
+        // body (its prologue, which another mod may patch; its padding).
+        assert!(end_of(&memory, base, 0x3de5030, rsp, 0, 0x1_0000).is_none());
+        assert!(end_of(&memory, base, 0x3de5030, rsp, 8, 0x2c).is_none());
+        assert!(end_of(&memory, base, 0x3de2563, rsp, 0, 0x2c).is_none());
+        assert!(end_of(&memory, base, 0x3de9bab, rsp, 0, 0x2c).is_none());
+        assert!(end_of(&memory, base, 0x3de2054, rsp, 0, 0x2c).is_none());
+
+        let changed = |at: usize, bytes: &[u8]| {
+            let mut m = Memory::of_a_script_call(base, rsp, thread);
+            m.set(at, bytes);
+            end_of(&m, base, 0x3de5030, rsp, 0, 0x2c)
+        };
+        // Another build's code where the exit was.
+        assert!(changed(base + 0x3de7d62, &[0xc6, 0x45, 0x10, 0x03]).is_none());
+        // A frame whose slots do not agree, or a thread not running.
+        assert!(changed(rsp + 0x70, &(thread + 0x98).to_le_bytes()).is_none());
+        assert!(changed(thread + 0x10, &[2]).is_none());
+        // The thread's own run, not a call the game made: no wrapper puts
+        // its state back, so it is not ended here.
+        assert!(changed(rsp + 0x518, &(base + 0x3de10d0).to_le_bytes()).is_none());
+        assert!(changed(rsp + 0x588, &(base + 0x29d17f4).to_le_bytes()).is_none());
+        // A slot that cannot be read.
+        let mut m = Memory::of_a_script_call(base, rsp, thread);
+        m.0.retain(|(at, _)| *at != rsp + 0x58);
+        assert!(end_of(&m, base, 0x3de5030, rsp, 0, 0x2c).is_none());
     }
 }
