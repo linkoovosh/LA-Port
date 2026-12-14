@@ -767,6 +767,38 @@ fn the_players_game_settings_come_into_the_online_profile_once_and_then_stay_its
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The base the package ships (`linkoarts/online-base`, `runner\online-base`
+/// in the ZIP): a profile made from it opens, and the title reads its story
+/// slot and its player whole. It holds no game settings (the player's own
+/// come in), and opening the profile leaves the base as it is.
+#[cfg(test)]
+#[test]
+fn the_shipped_online_base_opens_as_a_profile_the_title_reads() {
+    const CONFIG: &str = "00000000-0000-0000-0000-00007952987a";
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../linkoarts/online-base");
+    let before = snapshot(&shipped);
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-shipped-{}-{unique}", std::process::id()));
+    let online = dir.join(runtime::saves_folder(Some("online")));
+
+    let put = seed_profile(Some(&shipped), &online).unwrap();
+    assert!(put.contains("shared base 1 put in (8 files)"), "{put}");
+    let net = Provider::open(&online, Some(CONFIG)).unwrap();
+    let mut names: Vec<String> = containers(&net.root).into_iter().map(|(name, _)| name).collect();
+    names.sort();
+    assert_eq!(names, ["Player", "SARC0015"]);
+    for (slot, size) in [("SARC0015", 324_976), ("Player", 2012)] {
+        let blobs = read(&net.container(slot), None).unwrap();
+        let got: Vec<(&str, usize)> = blobs.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
+        assert_eq!(got, [("Save Game Data", size), ("Save Game Header", 296)], "{slot}");
+        assert_eq!(&blobs[0].1[..4], b"ASAV", "{slot}");
+    }
+    assert_eq!(seed_profile(Some(&shipped), &online), None);
+
+    assert_eq!(snapshot(&shipped), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn a_bad_newer_version_does_not_displace_the_last_complete_save() {

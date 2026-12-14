@@ -7,3 +7,5 @@ linux/*.sh text eol=lf
 linux/tests/*.sh text eol=lf
 linux/*.env text eol=lf
 docs/linux.md text eol=lf
+# The online saves profile's shared base: the title's save files, byte for byte.
+linkoarts/online-base/** -text
