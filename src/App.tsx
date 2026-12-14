@@ -4,7 +4,7 @@ import { Sidebar } from "@/components/shell/sidebar"
 import { WindowControls } from "@/components/shell/window-controls"
 import { WinterGarland, WinterHost } from "@/components/shell/winter"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { Dialogs } from "@/features/dialogs/dialogs"
+import { Dialogs, FIRST_RUN_DONE } from "@/features/dialogs/dialogs"
 import { useT } from "@/i18n"
 import { LibrarySkeleton, LibraryView } from "@/features/library/library-view"
 import { SettingsView } from "@/features/settings/settings-view"
@@ -17,6 +17,8 @@ import { scheduleRefresh, useStore } from "@/lib/store"
 
 /** Whether this run offered to raise NVIDIA's shader heap already. */
 let heapOffered = false
+/** Whether this run showed the first-run screen already. */
+let firstRunShown = false
 
 export function App() {
   const t = useT()
@@ -26,6 +28,14 @@ export function App() {
   const view = useStore((s) => s.view)
   // The PC's card is known once the launcher looked: NVIDIA's shader heap is offered then, once.
   const gpuKnown = useStore((s) => (s.snap?.system?.gpus?.length ?? 0) > 0)
+  // A new player's first start: the first-run screen, once a run, until it was seen through.
+  const firstRun = useStore((s) => s.snap?.linko.first_run ?? false)
+  useEffect(() => {
+    if (firstRun && !firstRunShown && !localStorage.getItem(FIRST_RUN_DONE)) {
+      firstRunShown = true
+      useStore.getState().open({ kind: "first_run" })
+    }
+  }, [firstRun])
   useEffect(() => {
     if (gpuKnown && !heapOffered) {
       heapOffered = true

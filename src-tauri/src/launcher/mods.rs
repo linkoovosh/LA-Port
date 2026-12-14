@@ -1349,6 +1349,131 @@ pub(crate) fn bring_up_to_date(now: &dyn Fn(&str)) -> (Vec<String>, Option<(Stri
 }
 
 // ---------------------------------------------------------------------------------------------
+// A new player's mods (first_run.rs): the set our servers allow, got and switched on by
+// themselves, never against the player's own choice.
+
+fn player_off_file() -> PathBuf {
+    root().join("player-off.json")
+}
+
+/// The mods the player turned off or removed themselves: the launcher never turns them on again.
+pub(crate) fn player_off() -> BTreeSet<String> {
+    std::fs::read_to_string(player_off_file())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// The player turned `id` on (`on`) or off or removed it.
+pub(crate) fn note_player_choice(id: &str, on: bool) {
+    let mut off = player_off();
+    let changed = if on {
+        off.remove(id)
+    } else {
+        off.insert(id.to_owned())
+    };
+    if changed {
+        let _ = std::fs::create_dir_all(root());
+        let _ = std::fs::write(
+            player_off_file(),
+            serde_json::to_string(&off).unwrap_or_default(),
+        );
+    }
+}
+
+/// Whether the launcher has any mod of a player: installed, or a list of those on.
+pub(crate) fn any_mods() -> bool {
+    enabled_file().is_file() || CATALOGUE.iter().any(|d| installed(d.id))
+}
+
+/// Of `wanted`, those still to get or to switch on: not turned off by the player, and not both
+/// installed and on.
+fn defaults_left<'a>(
+    wanted: &[&'a str],
+    off: &BTreeSet<String>,
+    installed: impl Fn(&str) -> bool,
+    on: &BTreeSet<String>,
+) -> Vec<&'a str> {
+    wanted
+        .iter()
+        .copied()
+        .filter(|id| !off.contains(*id))
+        .filter(|id| !(installed(id) && on.contains(*id)))
+        .collect()
+}
+
+/// Whether the set our servers allow is in and on (or turned off by the player).
+pub(crate) fn defaults_ready() -> bool {
+    defaults_left(
+        super::accounts::DEFAULT_MODS_ALLOWED,
+        &player_off(),
+        installed,
+        &enabled(),
+    )
+    .is_empty()
+}
+
+/// The set our servers allow (Kerosene, Kerosene Multi, Modmee, VISE), each got when missing
+/// (with what it needs) and switched on, one download at a time; `now` is told each. What the
+/// player turned off is left. The first that failed.
+pub(crate) fn install_defaults(now: &dyn Fn(&str)) -> Option<(String, String)> {
+    let left = defaults_left(
+        super::accounts::DEFAULT_MODS_ALLOWED,
+        &player_off(),
+        installed,
+        &enabled(),
+    );
+    let mut failed = None;
+    for id in left {
+        let Some(def) = find(id) else {
+            continue;
+        };
+        let chain: Vec<&'static ModDef> = def
+            .requires
+            .iter()
+            .filter_map(|r| find(r))
+            .chain([def])
+            .collect();
+        let mut got = true;
+        for d in chain {
+            if installed(d.id) || matches!(WORK.lock().unwrap().get(d.id), Some(Work::Busy)) {
+                continue;
+            }
+            now(d.name);
+            WORK.lock().unwrap().insert(d.id.to_owned(), Work::Busy);
+            match install_now(d) {
+                Ok(()) => {
+                    WORK.lock().unwrap().remove(d.id);
+                }
+                Err(error) => {
+                    WORK.lock()
+                        .unwrap()
+                        .insert(d.id.to_owned(), Work::Failed(error.clone()));
+                    failed.get_or_insert((d.name.to_owned(), error));
+                    got = false;
+                    break;
+                }
+            }
+        }
+        if got && installed(id) {
+            if let Err(error) = set_enabled(id, true) {
+                failed.get_or_insert((def.name.to_owned(), error));
+            }
+        }
+    }
+    failed
+}
+
+/// A name for the online mod when it has none: `Player` and four digits (not the Windows user,
+/// which can be a real name).
+pub(crate) fn default_multi_name() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    format!("Player{:04}", nanos % 10_000)
+}
+
+// ---------------------------------------------------------------------------------------------
 // F10 asks for a mod (Linkomods).
 
 /// The mods F10's Linkomods tab may ask the launcher to get and switch on: the multiplayer (and
@@ -3339,6 +3464,38 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_players_mods_are_got_and_switched_on_but_never_against_their_choice() {
+        let wanted = ["kerosene", "kerosene-multi", "modmee", "vise"];
+        let set = |ids: &[&str]| ids.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>();
+        // Nothing yet: all four.
+        assert_eq!(
+            defaults_left(&wanted, &set(&[]), |_| false, &set(&[])),
+            wanted.to_vec()
+        );
+        // Installed and on: done; installed but off (not by the player): switched on again.
+        let in_ = |id: &str| id != "vise";
+        assert_eq!(
+            defaults_left(
+                &wanted,
+                &set(&[]),
+                in_,
+                &set(&["kerosene", "kerosene-multi"])
+            ),
+            vec!["modmee", "vise"]
+        );
+        // Turned off or removed by the player: left as it is.
+        assert_eq!(
+            defaults_left(
+                &wanted,
+                &set(&["modmee", "vise"]),
+                in_,
+                &set(&["kerosene", "kerosene-multi"])
+            ),
+            Vec::<&str>::new()
+        );
+    }
 
     #[test]
     fn a_release_list_is_asked_for_once_a_minute_at_most() {

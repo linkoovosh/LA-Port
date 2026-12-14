@@ -157,7 +157,8 @@ function ReadyLine() {
   const t = useT()
   const r = useStore(useShallow((s) => s.snap?.linko.ready ?? null))
   const job = useJob()
-  const installed = useStore((s) => (s.snap ? allProjects(s.snap).some((p) => p.kind === "release" && p.installed) : false))
+  // Shown once the build is in, or on a new player's profile, where the pass installs it.
+  const installed = useStore((s) => (s.snap ? s.snap.linko.first_run || allProjects(s.snap).some((p) => p.kind === "release" && p.installed) : false))
   if (!r || !installed) return null
   const what = (status: ReadyStatus) => (status.what ? t(`linko.ready.what.${status.what}`, { name: status.name }).trim() : "")
   const progress = r.total > 0 ? t("linko.ready.progress", { got: formatBytes(r.got), total: formatBytes(r.total) }) : ""

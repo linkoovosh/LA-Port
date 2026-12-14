@@ -22,6 +22,7 @@ pub(crate) mod accounts;
 mod actions;
 pub(crate) mod cleanup;
 pub(crate) mod crash;
+mod first_run;
 pub(crate) mod host;
 pub(crate) mod linko;
 pub(crate) mod linko_menu;

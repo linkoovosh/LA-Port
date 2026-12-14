@@ -956,6 +956,8 @@ impl App {
             }
             Action::SetModEnabled { id, enabled } => {
                 super::mods::set_enabled(&id, enabled)?;
+                // The player's own choice: a mod turned off is not turned on again by itself.
+                super::mods::note_player_choice(&id, enabled);
                 if id == "vicemon" && enabled {
                     super::vicemon_guard::note_turned_on();
                 }
@@ -966,6 +968,7 @@ impl App {
                     return Err(msg_str!("Close the game first.").into());
                 }
                 super::mods::remove(&id)?;
+                super::mods::note_player_choice(&id, false);
                 super::mods::view()
             }
             Action::SetMulti {
@@ -1617,7 +1620,10 @@ impl App {
         let Some(p) = self.all_projects().into_iter().find(|p| linko::is(&p.repo)) else {
             return;
         };
-        if !project_installed(&p.repo) || super::ready::running() {
+        let installed = project_installed(&p.repo);
+        // A new player's profile (first_run.rs): the build is installed by the pass too.
+        let fresh = super::first_run::fresh(installed);
+        if (!installed && !fresh) || super::ready::running() {
             return;
         }
         let since_open = self.started.elapsed();
@@ -1631,16 +1637,17 @@ impl App {
         }
         // A build update the pass began: installed now, or said why not.
         let after_build = match super::ready::take_build() {
-            Some(tag) if self.update_for(&p).as_deref() == Some(tag.as_str()) => {
+            Some(tag) if !installed || self.update_for(&p).as_deref() == Some(tag.as_str()) => {
                 super::ready::fail(
                     "build",
                     &tag,
-                    msg!("LinkoArts build {tag} was not installed: the job's log says why."),
+                    msg_str!("LinkoArts build was not installed: the job's log says why.")
+                        .to_string(),
                 );
                 return;
             }
             Some(tag) => {
-                super::ready::built(&tag);
+                super::ready::built(&linko::installed_tag().unwrap_or(tag));
                 true
             }
             None => false,
@@ -1657,11 +1664,17 @@ impl App {
         super::ready::wait_for(false, since_open);
         // The build's newest release is looked up first (auto_check): a pass begun before that
         // would not see a newer build until the next one, half an hour later.
-        if !after_build && self.state_of(&p.repo).is_none_or(|s| s.checking) {
+        if !after_build && installed && self.state_of(&p.repo).is_none_or(|s| s.checking) {
             return;
         }
         if !after_build {
             if !super::ready::begin(since_open) {
+                return;
+            }
+            // A new player's first build: the newest release, as Install does.
+            if !installed {
+                super::ready::building("");
+                self.start(ctx, p, Kind::Install);
                 return;
             }
             // A newer build, not put off and not another release chosen: installed as the
@@ -1685,6 +1698,7 @@ impl App {
         let upscaler = self.saved.linko_mode.dlss != linko::Dlss::Off;
         super::ready::spawn(super::ready::Plan {
             ctx: ctx.clone(),
+            fresh,
             nvidia: (nvidia && upscaler).then(|| (self.streamline.clone(), linko::nvidia_dir())),
             amd: (other && upscaler).then(|| (self.fidelityfx.clone(), linko::amd_dir())),
         });

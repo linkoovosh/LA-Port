@@ -376,6 +376,12 @@ export interface Snapshot {
     low_free: number
     /** Everything the online and the RP need, made ready in the background (launcher/ready.rs). */
     ready: ReadyStatus
+    /** A new player's profile: everything is got by itself, the first-run screen shows it (launcher/first_run.rs). */
+    first_run: boolean
+    /** The online is on (the online mod in and switched on). */
+    online: boolean
+    /** The mods our servers allow are in and on (or turned off by the player). */
+    defaults_ready: boolean
   }
 }
 

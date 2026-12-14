@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCircle2, Download, FileArchive, FolderOpen, Link2, Plus, Search, Star, Trash2 } from "lucide-react"
+import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, FileArchive, FolderOpen, Link2, Plus, Search, Star, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -8,8 +8,10 @@ import { Segmented } from "@/components/ui/segmented"
 import { Spinner } from "@/components/ui/spinner"
 import { firstStartOfBuild, playNow, startPlay } from "@/features/library/primary-action"
 import { ResponsibilityDialog } from "@/features/shared/responsibility"
-import { formatList, useT } from "@/i18n"
-import { pickFile, pickFolder, saveFile } from "@/lib/api"
+import { formatBytes, formatList, useT } from "@/i18n"
+import { openUrl, pickFile, pickFolder, saveFile } from "@/lib/api"
+import { mainGpu } from "@/lib/compat"
+import { MURCHAT_URL } from "@/lib/links"
 import { allProjects, run, useAlias, useStore } from "@/lib/store"
 import type { PlayChoice, PlayNext, SaveOption, SavesList } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -32,6 +34,7 @@ export function Dialogs() {
       <ImportDialog open={dialog?.kind === "import"} onClose={close} />
       {dialog?.kind === "uninstall" && <UninstallDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "setup" && <SetupDialog repo={dialog.repo} onClose={close} />}
+      {dialog?.kind === "first_run" && <FirstRunDialog onClose={close} />}
       {dialog?.kind === "trust" && <TrustDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "presets" && <PresetsDialog repo={dialog.repo} choice={dialog.choice} onClose={close} />}
@@ -350,11 +353,167 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
   )
 }
 
-function Step({ n, done, title, detail, children }: { n: number; done: boolean; title: string; detail: string; children?: React.ReactNode }) {
+/** Where the first-run screen keeps that the player saw it through (or played from it). */
+export const FIRST_RUN_DONE = "linko.firstRun.v1"
+
+/**
+ * A new player's first start (launcher/first_run.rs): the game's folder is the one thing to give,
+ * and everything else comes by itself, each step with where it stands. MurCHAT is offered, not
+ * asked for: the official server lets players in without an account.
+ */
+function FirstRunDialog({ onClose }: { onClose(): void }) {
+  const t = useT()
+  const snap = useStore((s) => s.snap)!
+  const p = allProjects(snap).find((q) => q.kind === "release")
+  const r = snap.linko.ready
+  const working = (what: string) => r.state === "working" && r.what === what
+  const failedAt = (what: string) => r.state === "failed" && r.what === what
+  const progress = r.total > 0 ? t("dialogs.firstRun.progress", { got: formatBytes(r.got), total: formatBytes(r.total) }) : ""
+  const nvidia = (mainGpu(snap.system)?.vendor ?? "NVIDIA") === "NVIDIA"
+  const upscalerOff = snap.linko.mode.dlss === "off"
+  const filesReady = upscalerOff || (nvidia ? snap.linko.nvidia_ready : snap.linko.amd_ready)
+  const passDone = r.state === "ready"
+  const steps: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode }[] = [
+    {
+      done: snap.files.ok,
+      busy: snap.files.searching,
+      title: t("dialogs.firstRun.game.title"),
+      detail: snap.files.ok
+        ? t("dialogs.setup.files.found")
+        : snap.files.unplugged
+          ? t("dialogs.setup.files.unplugged")
+          : (snap.files.find_error ?? (snap.files.chosen ? t("dialogs.setup.files.missing", { files: formatList(snap.files.missing) }) : t("dialogs.firstRun.game.hint"))),
+      extra: !snap.files.ok && (
+        <>
+          <Button size="sm" variant="ghost" disabled={snap.files.searching} onClick={() => void run({ type: "find_game_files" })}>
+            {snap.files.searching ? <Spinner /> : <Search />} {t("common.find")}
+          </Button>
+          <Button size="sm" onClick={async () => { const d = await pickFolder(t("dialogs.setup.files.pick")); if (d) void run({ type: "set_game_dir", path: d }) }}>
+            <FolderOpen /> {t("dialogs.firstRun.game.pick")}
+          </Button>
+        </>
+      ),
+    },
+    {
+      done: !!snap.linko.installed,
+      busy: working("build"),
+      title: t("dialogs.firstRun.build.title"),
+      detail: snap.linko.installed
+        ? (snap.linko.installed ?? "")
+        : failedAt("build")
+          ? r.error
+          : working("build")
+            ? snap.job.running
+              ? snap.job.stage
+              : t("dialogs.firstRun.downloading")
+            : t("dialogs.firstRun.waiting"),
+    },
+    {
+      done: snap.linko.defaults_ready,
+      busy: working("mod"),
+      title: t("dialogs.firstRun.mods.title"),
+      detail: snap.linko.defaults_ready
+        ? t("dialogs.firstRun.mods.done")
+        : failedAt("mod")
+          ? r.error
+          : working("mod")
+            ? [r.name, progress].filter(Boolean).join(" · ")
+            : t("dialogs.firstRun.waiting"),
+    },
+    {
+      done: snap.linko.online,
+      busy: false,
+      title: t("dialogs.firstRun.online.title"),
+      detail: snap.linko.online ? t("dialogs.firstRun.online.done") : t("dialogs.firstRun.online.after"),
+    },
+    {
+      done: snap.linko.online && passDone,
+      busy: working("pack"),
+      title: t("dialogs.firstRun.pack.title"),
+      detail: failedAt("pack") ? r.error : working("pack") ? [r.name, progress].filter(Boolean).join(" · ") : snap.linko.online && passDone ? t("dialogs.firstRun.pack.done") : t("dialogs.firstRun.waiting"),
+    },
+    {
+      done: filesReady,
+      busy: working("nvidia") || working("amd"),
+      title: nvidia ? t("dialogs.firstRun.nvidia") : t("dialogs.firstRun.amd"),
+      detail: filesReady
+        ? t("dialogs.firstRun.filesDone")
+        : failedAt("nvidia") || failedAt("amd")
+          ? r.error
+          : working("nvidia") || working("amd")
+            ? progress
+            : t("dialogs.firstRun.waiting"),
+    },
+  ]
+  const done = steps.filter((s) => s.done).length
+  const all = done === steps.length
+  const failed = r.state === "failed"
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      eyebrow={t("dialogs.firstRun.eyebrow")}
+      title={t("dialogs.firstRun.title")}
+      description={all ? t("dialogs.firstRun.ready") : t("dialogs.firstRun.description", { done: String(done), all: String(steps.length) })}
+      className="w-[min(640px,calc(100vw-48px))]"
+      footer={
+        <>
+          <Button
+            variant="primary"
+            disabled={!all || !p || snap.job.running}
+            onClick={() => {
+              localStorage.setItem(FIRST_RUN_DONE, "played")
+              onClose()
+              if (p) void startPlay(p.repo)
+            }}
+          >
+            {t("common.play")}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (all) localStorage.setItem(FIRST_RUN_DONE, "closed")
+              onClose()
+            }}
+          >
+            {all ? t("common.close") : t("dialogs.firstRun.background")}
+          </Button>
+        </>
+      }
+    >
+      <ol className="space-y-2">
+        {steps.map((s, i) => (
+          <Step key={s.title} n={i + 1} done={s.done} busy={s.busy} title={s.title} detail={s.detail}>
+            {s.extra}
+          </Step>
+        ))}
+      </ol>
+      {failed && (
+        <div role="alert" className="mt-3 flex items-center gap-3 rounded-lg border border-warn/40 bg-warn/8 px-3 py-2">
+          <AlertTriangle className="size-4 shrink-0 text-warn" />
+          <p className="min-w-0 flex-1 text-secondary text-fg-2">{t("dialogs.firstRun.failed")}</p>
+          <Button size="sm" variant="secondary" onClick={() => void run({ type: "retry_ready" })}>
+            {t("linko.ready.retry")}
+          </Button>
+        </div>
+      )}
+      {snap.files.ok && (
+        <div className="mt-3 flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2">
+          <p className="min-w-0 flex-1 text-secondary text-fg-2">{t("dialogs.firstRun.murchat")}</p>
+          <Button size="sm" variant="ghost" onClick={() => void openUrl(MURCHAT_URL)}>
+            <ExternalLink /> {t("dialogs.firstRun.openMurchat")}
+          </Button>
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
+function Step({ n, done, busy = false, title, detail, children }: { n: number; done: boolean; busy?: boolean; title: string; detail: string; children?: React.ReactNode }) {
   return (
     <li className="flex items-center gap-3.5 rounded-lg border border-line bg-fill-1 p-3.5">
       <span className={cn("grid size-7 shrink-0 place-items-center rounded-full text-secondary font-semibold", done ? "bg-ok/15 text-ok" : "bg-fill-3 text-fg-2")}>
-        {done ? <Check className="size-4" /> : n}
+        {done ? <Check className="size-4" /> : busy ? <Spinner className="size-4" /> : n}
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium text-fg">{title}</p>

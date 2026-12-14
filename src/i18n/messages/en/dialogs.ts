@@ -32,6 +32,43 @@ export default {
     to: "To",
   },
   importError: "The build couldn't be imported",
+  firstRun: {
+    eyebrow: "Welcome",
+    title: "Everything downloads by itself",
+    description: "Show the launcher your game's folder; everything else comes by itself. {done} of {all} ready.",
+    ready: "Everything is ready: press Play.",
+    progress: "{got} of {total}",
+    waiting: "Waiting its turn",
+    downloading: "Downloading…",
+    background: "Keep downloading in the background",
+    failed: "Something did not download: the launcher tries again in a few minutes.",
+    murchat: "For purchases with tokens and for the RP, open MurCHAT and sign in (or make an account). Not needed to play on the official server.",
+    openMurchat: "Open MurCHAT",
+    nvidia: "NVIDIA files (DLSS)",
+    amd: "AMD files (FSR)",
+    filesDone: "Ready",
+    game: {
+      title: "The game's folder",
+      hint: "The one thing to give: the folder of your copy of the game. The launcher may find it itself.",
+      pick: "Choose the game's folder",
+    },
+    build: {
+      title: "LinkoArts build",
+    },
+    mods: {
+      title: "Mods for the online",
+      done: "Kerosene, Kerosene Multi, Modmee, VISE",
+    },
+    online: {
+      title: "Online",
+      done: "On: the official server",
+      after: "Turned on once the mods are in",
+    },
+    pack: {
+      title: "RP pack",
+      done: "Ready",
+    },
+  },
   setup: {
     titlePlay: "Get ready to play",
     titleInstall: "Get ready to install",

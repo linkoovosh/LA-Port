@@ -247,6 +247,9 @@ fn log(text: &str) {
 /// takes them and the upscaler is on.
 pub(crate) struct Plan {
     pub ctx: Ctx,
+    /// A new player's profile (first_run.rs): the mods our servers allow are got and switched on,
+    /// and the online turned on, once.
+    pub fresh: bool,
     pub nvidia: Option<(crate::streamline::Shared, PathBuf)>,
     pub amd: Option<(crate::fidelityfx::Shared, PathBuf)>,
 }
@@ -281,6 +284,22 @@ type Failure = (&'static str, String, String);
 /// One pass; the first failure, after every step was tried.
 fn pass(plan: Plan) -> Option<Failure> {
     let mut first: Option<Failure> = None;
+    // A new player's mods and online (first_run.rs).
+    if plan.fresh {
+        if let Some((name, error)) = super::mods::install_defaults(&|name| {
+            working("mod", name);
+            plan.ctx.request_repaint();
+        }) {
+            first.get_or_insert(("mod", name, error));
+        }
+        match super::first_run::online_default() {
+            Ok(Some(note)) => log(&note),
+            Ok(None) => {}
+            Err(error) => {
+                first.get_or_insert(("mod", "Kerosene Multi".to_owned(), error));
+            }
+        }
+    }
     // The mods that are on, each to its newest release.
     let (notes, failed) = super::mods::bring_up_to_date(&|name| {
         working("mod", name);
