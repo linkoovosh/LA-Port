@@ -1782,11 +1782,13 @@ pub(crate) fn crash(
         // all of a report of 11 Dec, and nothing of the GPU's loss was left in it.
         let log = crash_text(&head, &tail, &super::mod_log::part());
         let log = crate::report::scrub(&log, &private);
-        let summary: String = format!("{kind} {code} {detail}")
-            .trim()
-            .chars()
-            .take(200)
-            .collect();
+        // The detail can name a file in the player's folders (a start Windows refused, the
+        // build's own error): taken out as in the log.
+        let summary: String =
+            crate::report::scrub(format!("{kind} {code} {detail}").trim(), &private)
+                .chars()
+                .take(200)
+                .collect();
         let report = report_json("crash", &summary, &info, log);
         with(|l| {
             let seq = l.report_ask.as_ref().map_or(1, |(n, _)| n + 1);

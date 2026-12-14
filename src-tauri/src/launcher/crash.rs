@@ -104,6 +104,42 @@ fn exit_code(error: &str) -> Option<String> {
     (!code.is_empty()).then(|| code.to_ascii_lowercase())
 }
 
+/// What Windows said when it did not start the build's program at all (the launcher's `could not
+/// start "C:\\…\\LinkoArts-VI.exe": Access is denied. (os error 5)`), with the program's file name
+/// and not its folder (`LinkoArts-VI.exe: Access is denied. (os error 5)`); any other failed start
+/// without an exit code as it is. Cut to a readable length.
+fn no_start_reason(error: &str) -> String {
+    let text = match error
+        .strip_prefix("could not start ")
+        .and_then(|rest| rest.rsplit_once("\": "))
+    {
+        Some((program, reason)) => {
+            let file = program
+                .trim_start_matches('"')
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or_default();
+            format!("{file}: {}", reason.trim())
+        }
+        None => error.trim().to_owned(),
+    };
+    let mut out: String = text.chars().take(400).collect();
+    if text.chars().count() > 400 {
+        out.push('…');
+    }
+    out
+}
+
+/// The line a crash report's log gets from the launcher when the game wrote none (a start Windows
+/// refused): two players' reports of 14 Dec 2026 came with an empty log and no reason at all.
+pub(crate) fn launcher_line(crash: &Crash) -> String {
+    format!(
+        "launcher: the game's program wrote nothing; {}: {}",
+        crash.kind,
+        crash.detail.as_deref().unwrap_or("no reason given")
+    )
+}
+
 /// The place in the game's image an unhandled exception names (`…dll+0x4da6315` → `4da6315`).
 fn crash_place(lines: &[String]) -> Option<String> {
     let line = lines
@@ -240,7 +276,11 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
     let small_heap = has(&["shader heap: 512 MiB", "Shader heap NVIDIA стоит на 512"]);
     let short_tdr = has(&["with a short GPU timeout (TdrDelay)"]);
     let error_line = runner_error(lines);
-    let (kind, detail) = if code_is(&["78"]) || has(&["unsupported GPU"]) {
+    let (kind, detail) = if code.is_none() {
+        // No exit code: the program did not run (Windows refused to start it: an antivirus, Smart
+        // App Control, no rights), and the game wrote nothing.
+        ("no_start", Some(no_start_reason(error)))
+    } else if code_is(&["78"]) || has(&["unsupported GPU"]) {
         ("no_rt", None)
     } else if overlay_loop(code.as_deref(), lines) {
         (
@@ -639,6 +679,30 @@ larp: unhandled exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
             .replace("0xc00000fd", "0xc0000005")
             .replace("has overflowed its stack", "panicked");
         assert_ne!(read_with("0xc0000005", &access).kind, "overlay_loop");
+    }
+
+    #[test]
+    fn a_start_windows_refused_says_why_without_the_folder() {
+        let error = r#"could not start "C:\\Users\\Player Name\\AppData\\Local\\LinkoArts-Launcher\\repos\\linkoovosh_LinkoArts-build\\runner\\LinkoArts-VI.exe": An Application Control policy has blocked this file. (os error 4551)"#;
+        let crash = read(error, &[]);
+        assert_eq!(crash.kind, "no_start");
+        assert_eq!(crash.code, None);
+        assert_eq!(
+            crash.detail.as_deref(),
+            Some("LinkoArts-VI.exe: An Application Control policy has blocked this file. (os error 4551)")
+        );
+        assert!(!launcher_line(&crash).contains("Player Name"));
+        assert_eq!(
+            launcher_line(&crash),
+            "launcher: the game's program wrote nothing; no_start: LinkoArts-VI.exe: An Application Control policy has blocked this file. (os error 4551)"
+        );
+        // Another failure without an exit code is given as it is.
+        assert_eq!(
+            read("the wait for the game failed", &[]).detail.as_deref(),
+            Some("the wait for the game failed")
+        );
+        // With an exit code it is a crash as before.
+        assert_eq!(read_with("0xc0000005", "").kind, "unknown");
     }
 
     #[test]

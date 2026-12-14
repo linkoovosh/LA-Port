@@ -5120,6 +5120,10 @@ fn play(
         crash.mods = crash::mods_loaded(&j.run_head);
         // The report also takes the game's own crash log (its state at the crash), if it wrote one.
         let mut tail = tail;
+        // A start Windows refused wrote nothing: the report says why instead of an empty log.
+        if tail.is_empty() {
+            tail.push(crash::launcher_line(&crash));
+        }
         tail.extend(linko::game_crash_log());
         linko::set_dred_next(crash.kind == "device_lost");
         j.log.push(format!(

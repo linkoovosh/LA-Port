@@ -519,6 +519,11 @@ export default {
         what: "The game stopped by itself: the memory the build sets aside for streaming textures and models was full. It happens on 8 GB cards in busy places, by clothes shops, on the map and in the pause menu. The same shortage can also leave the map and the menu hanging.",
         steps: "1. Update the build to 0.43 or newer: there this room grows by itself while the card has memory free.\n2. In the game F10, Memory limits, Streaming budget: default. With a number set there, the room does not grow.\n3. On an 8 GB card DLSS frame generation takes video memory that streaming lacks: F10, Frames, generator MVFG (or frame generation off), upscaling Performance. An RTX 5060 8 GB laptop played an hour so after two crashes.\n4. Close the browser, Discord with video and screen recording: they take video memory too.\n5. Page file: system managed, on an SSD.",
       },
+      no_start: {
+        title: "Windows did not start the game's program",
+        what: "The launcher asked Windows to start the build's program (LinkoArts-VI.exe) and Windows refused, before the game began. Its reason is below. The game wrote nothing, so it has no log of this.",
+        steps: "1. An antivirus or Windows Security may have removed or blocked LinkoArts-VI.exe: look at its quarantine or protection history, restore and allow the file, add the build's folder to its exclusions, then press Reinstall on the build's page.\n2. \"An Application Control policy has blocked this file\": Windows 11 Smart App Control does not let the program run. It is in Windows Security, App & browser control.\n3. \"Access is denied\" or \"requires elevation\": keep the build out of protected folders such as Program Files, and start the launcher as yourself, not as administrator.\n4. If it happens again, send the report: it carries Windows' reason.",
+      },
       runner: {
         title: "The build stopped with an error",
         what: "This is not a crash of the game: the build could not start or go on. It wrote the reason to the log, shown below.",
