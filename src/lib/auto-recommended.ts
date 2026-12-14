@@ -85,7 +85,9 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     await act({ type: "set_linko_heap_fallback", on: false }).catch(() => undefined)
     return
   }
-  let view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
+  // Read again now, not the answer kept from earlier in this run: the heap may have been raised
+  // since (in the game's own window, or F10), and the A/B is decided by it.
+  let view = await act<LinkoNvView>({ type: "linko_nv_status", again: true })
   for (let i = 0; i < 20 && view.state === "busy"; i++) {
     await new Promise((resolve) => window.setTimeout(resolve, 500))
     view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })

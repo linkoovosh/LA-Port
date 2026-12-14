@@ -1124,7 +1124,20 @@ pub(crate) fn environment(
     // `LARP_KEEP_DRAWN_PIPELINES=0`), to see whether fewer pipelines held lose the GPU less often.
     // Their first draw makes them again from their blob on disk (a hitch, not fewer frames on
     // average). Reports carry [`HEAP_FALLBACK_LINE`]; a player's own line wins.
-    let fallback = playing && card.nvidia && heap_fallback();
+    // The window decided it before Play from what it read then; the heap is read again now (a
+    // player's report of 14 Dec 2026 had the A/B with 2048 MiB in the driver's profile).
+    let mut fallback = playing && card.nvidia && heap_fallback();
+    if fallback {
+        let now = super::linko_menu::heap_now();
+        if !ab_still_holds(now) {
+            fallback = false;
+            let _ = set_heap_fallback(false);
+            notes.push(format!(
+                "NVIDIA's shader heap is {} MiB now: no A/B for this start, and none until it is 512 again and refused twice.",
+                now.unwrap_or_default()
+            ));
+        }
+    }
     HEAP_FALLBACK_NOW.store(fallback, std::sync::atomic::Ordering::Relaxed);
     if fallback {
         command.env("VICTORY_KEEP_DRAWN_PIPELINES", "0");
@@ -1268,6 +1281,12 @@ fn heap_fallback() -> bool {
 
 /// Whether the last start [`environment`] made went without the drawn pipelines kept.
 static HEAP_FALLBACK_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the A/B still holds with the heap read now (`None`: not read, the window's word stands):
+/// only at the driver's 512 MiB.
+fn ab_still_holds(heap_mb: Option<u32>) -> bool {
+    heap_mb.is_none_or(|mb| mb <= 512)
+}
 
 /// The line a start's session and crash reports carry when it went without them (the A/B of
 /// 15 Dec 2026), at the top of the game's lines.
@@ -2569,6 +2588,16 @@ mod tests {
         {"when":{"dlss":"balanced"},"set":{"VICTORY_UPSCALER_SCALE":"0.58"}},
         {"when":{"dlss":"off"},"set":{"VICTORY_UPSCALER":"off"}},
         {"when":{"dlss":["quality","balanced","performance"],"framegen":"on"},"set":{"VICTORY_FRAME_GENERATION":"2x"}}]}"#;
+
+    #[test]
+    fn the_ab_holds_only_with_the_heap_at_512_as_read_at_the_start() {
+        // 14 Dec 2026: the A/B with 2048 MiB in the driver's profile.
+        assert!(!ab_still_holds(Some(2048)));
+        assert!(!ab_still_holds(Some(1024)));
+        assert!(ab_still_holds(Some(512)));
+        // Not read (no runner's answer): the window's word stands.
+        assert!(ab_still_holds(None));
+    }
 
     #[test]
     fn fsr_stands_in_for_dlss_on_a_card_without_it() {
