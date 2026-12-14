@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.13
+
+- **ViceMon больше не роняет игру при запуске.** Если игра теряет видеокарту при запуске с ViceMon, лаунчер сам выключает ViceMon и говорит об этом в окне вылета; включить обратно — «Моды». Если без ViceMon игра падает так же, окно подскажет, что причина в другом (кэш шейдеров, таймаут видеокарты, драйвер).
+
 ## 0.8.12
 
 - **FSR для видеокарт AMD и Intel.** Лаунчер сам скачивает файлы AMD FSR с GitHub AMD (около 83 МБ, с проверкой). На картах AMD и Intel апскейл и генерация кадров теперь работают через FSR; на любой карте FSR можно выбрать в F10. Файлы и их состояние — в «Настройки» → «Апскейл» и в боковой панели.
