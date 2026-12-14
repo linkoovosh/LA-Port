@@ -1396,7 +1396,12 @@ pub(crate) fn deploy() -> Vec<String> {
         .filter_map(|id| record(id).map(|rec| (id.clone(), rec.files)))
         .collect();
     let mut wanted: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let ours = super::accounts::mods_allowed_for_run().is_some();
     for (rel, id) in deploy_files(&records) {
+        // On our servers a mod's cheat menu stays out (VISE's, `OUR_SERVER_LEFT_OUT`).
+        if ours && left_out_on_our_server(&id, &rel) {
+            continue;
+        }
         // A test launcher takes a file of `mods\overrides` over the mod's own (LinkoArts'
         // Kerosene Multi over its author's, say).
         let over = root().join("overrides").join(&rel);
@@ -1473,7 +1478,7 @@ pub(crate) fn deploy() -> Vec<String> {
             let moved = text != original;
             let (text, mut set) = with_keys(&text, &[("editor_key", MODMEE_KEY)]);
             if moved {
-                set.push(format!("editor_key={MODMEE_KEY} (was Home)"));
+                set.push(format!("editor_key={MODMEE_KEY} (was Home or F5)"));
             }
             if !set.is_empty() && file.parent().is_some_and(Path::is_dir) {
                 match std::fs::write(&file, text) {
@@ -1518,6 +1523,26 @@ pub(crate) fn deploy() -> Vec<String> {
     // Programs put aside before a start on one of our servers come back for a start elsewhere.
     if super::accounts::mods_allowed_for_run().is_none() {
         notes.extend(bring_back_foreign(&Places::now(), &disabled_dir()));
+    }
+    // On one of our servers VISE runs no Luau script (freecam and the like) and keeps no copy of
+    // its menu to load: the scripts go aside with the programs put in by hand, back at a start
+    // elsewhere.
+    if ours {
+        let runner = super::linko::package_dir().join("runner");
+        let scripts = luau_scripts(&runner);
+        if !scripts.is_empty() {
+            match move_aside(&Places::now(), &disabled_dir(), &scripts) {
+                Ok(n) => notes.push(format!(
+                    "mods: {n} Luau scripts of VISE aside for this start on our server"
+                )),
+                Err(error) => {
+                    notes.push(format!("mods: VISE's Luau scripts not put aside: {error}"))
+                }
+            }
+        }
+        for copy in vise_menu_copies(&runner) {
+            let _ = std::fs::remove_file(copy);
+        }
     }
     // On one of our servers ViceHook's console and plugin reload are off for this start.
     if super::accounts::mods_allowed_for_run().is_some() {
@@ -1968,6 +1993,48 @@ pub(crate) fn put_foreign_aside(server: &str) -> Result<usize, String> {
     move_aside(&Places::now(), &disabled_dir(), &files)
 }
 
+/// A mod's files a start on one of our servers does not get: VISE's menu, a trainer of its own
+/// (world-sync, 14 Dec 2026); Modmee needs only VISE's core, xinput1_4.dll, vise-luau and vise-vfs.
+const OUR_SERVER_LEFT_OUT: &[(&str, &str)] = &[("vise", "runner/plugins/vise-menu.asi")];
+
+fn left_out_on_our_server(id: &str, rel: &str) -> bool {
+    OUR_SERVER_LEFT_OUT
+        .iter()
+        .any(|(mod_id, file)| *mod_id == id && file.eq_ignore_ascii_case(rel))
+}
+
+/// The Luau scripts VISE runs by itself: the `.luau` files at the top of `runner\scripts\`
+/// (its Luau plugin does not look in the folders under it: `examples\`, `lib\`). As `runner/...`.
+fn luau_scripts(runner: &Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(runner.join("scripts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".luau"))
+        .map(|name| format!("runner/scripts/{name}"))
+        .collect();
+    found.sort();
+    found
+}
+
+/// VISE's copies of its menu in `plugins\.vise-hot\` (`vise-menu.<pid>.<n>.asi`, made when it
+/// loads a plugin): none is to be left for a start on our server.
+fn vise_menu_copies(runner: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(runner.join("plugins").join(".vise-hot"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .is_some_and(|n| n.starts_with("vise-menu.") && n.ends_with(".asi"))
+        })
+        .collect()
+}
+
 /// ViceHook's keys a start on one of our servers has: no console, no plugin reload.
 const LOCKED_KEYS: [(&str, &str); 2] = [("console_key", "none"), ("reload_key", "none")];
 
@@ -2238,13 +2305,17 @@ fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<Stri
 const MODMEE_KEY: &str = "F2";
 
 /// `text` (Modmee's ini) with an editor key of Home put on [`MODMEE_KEY`]; anything else kept.
+/// Also an editor on F5, Kerosene's menu (locked on our servers): it would never open there.
 fn editor_off_home(text: &str) -> String {
     let home = text
         .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with(['#', ';', '[']))
         .filter_map(|line| line.split_once('='))
-        .any(|(k, v)| k.trim() == "editor_key" && v.trim().eq_ignore_ascii_case("HOME"));
+        .any(|(k, v)| {
+            k.trim() == "editor_key"
+                && (v.trim().eq_ignore_ascii_case("HOME") || v.trim().eq_ignore_ascii_case("F5"))
+        });
     if home {
         with_ini_value(text, "editor_key", MODMEE_KEY)
     } else {
@@ -3532,6 +3603,83 @@ mod tests {
         )
         .is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn on_our_server_vise_runs_without_its_menu_and_scripts() {
+        assert!(left_out_on_our_server(
+            "vise",
+            "runner/plugins/vise-menu.asi"
+        ));
+        assert!(left_out_on_our_server(
+            "vise",
+            "runner/plugins/VISE-MENU.asi"
+        ));
+        // What Modmee needs of VISE stays, and another mod's file of that name is not VISE's.
+        for rel in [
+            "runner/vise_core.dll",
+            "runner/xinput1_4.dll",
+            "runner/plugins/vise-luau.asi",
+            "runner/plugins/vise-vfs.asi",
+        ] {
+            assert!(!left_out_on_our_server("vise", rel), "{rel}");
+        }
+        assert!(!left_out_on_our_server(
+            "modmee",
+            "runner/plugins/vise-menu.asi"
+        ));
+        let dir = std::env::temp_dir().join(format!("linko-vise-menu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let runner = dir.join("runner");
+        for rel in [
+            "scripts/freecam.luau",
+            "scripts/My Trainer.LUAU",
+            "scripts/notes.txt",
+            "scripts/examples/freecam.luau",
+            "scripts/lib/ui_kit.luau",
+            "plugins/.vise-hot/vise-menu.4242.1.asi",
+            "plugins/.vise-hot/vise-luau.4242.1.asi",
+        ] {
+            let path = runner.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        // Only the scripts VISE runs by itself; the examples and the library are not run.
+        assert_eq!(
+            luau_scripts(&runner),
+            [
+                "runner/scripts/My Trainer.LUAU",
+                "runner/scripts/freecam.luau"
+            ]
+        );
+        assert_eq!(
+            vise_menu_copies(&runner),
+            [runner
+                .join("plugins")
+                .join(".vise-hot")
+                .join("vise-menu.4242.1.asi")]
+        );
+        // The scripts go aside and come back as the programs put in by hand do.
+        let places = Places {
+            package: dir.clone(),
+            local: None,
+        };
+        let store = dir.join("disabled-mods");
+        assert_eq!(
+            move_aside(&places, &store, &luau_scripts(&runner)).unwrap(),
+            2
+        );
+        assert!(luau_scripts(&runner).is_empty());
+        bring_back_foreign(&places, &store);
+        assert_eq!(luau_scripts(&runner).len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn modmee_never_opens_on_kerosenes_f5() {
+        assert!(editor_off_home("[keys]\neditor_key = F5\n").contains("editor_key = F2"));
+        assert!(editor_off_home("editor_key=Home\n").contains("editor_key = F2"));
+        assert_eq!(editor_off_home("editor_key = F4\n"), "editor_key = F4\n");
     }
 
     #[test]
