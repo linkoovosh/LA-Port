@@ -330,6 +330,13 @@ export default {
     shared: "Shared ROCKNITE servers",
     sharedHint: "Lobbies of up to 8, by code or from the list in the game (F10 → Online).",
     locked: "On our server only the allowed mods run; F5 and the console are off.",
+    /** Programs put in the build by hand that our server would not let in. */
+    foreign: {
+      title: "These files will keep you off our server:",
+      ask: "Move them to a separate folder? Nothing is deleted: they come back when you play alone again.",
+      move: "Move them and play",
+      cancel: "Cancel",
+    },
     editor: "On LinkoArts servers everyone makes their own character: the launcher switches on the Modmee editor (Home in the game). Every player sees your clothes, figure, height and face shape (head, eyes, ears, neck). Modmee changes the jaw, chin, cheeks, nose and lips in the shared head model, so only you see those.",
     single: "Single player",
     refresh: "Refresh",

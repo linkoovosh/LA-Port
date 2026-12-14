@@ -77,6 +77,8 @@ const promo = params.has("promo")
 /** NVIDIA's shader heap as the runner would say it (`linko_nv_status`). */
 const mockNv: { mb: number; note: "done" | "cancelled" | null } = { mb: 512, note: null }
 const weakPc = params.get("pc") === "weak"
+/** Whether the mock's programs put in by hand were put aside (`?foreign`). */
+const mockForeignAside = { done: false }
 /** `?versions=64`: that many releases of the build, newest first, as a long list to choose from. */
 const manyVersions = Math.min(Number(params.get("versions")) || 0, 200)
 const mockVersions = manyVersions > 0
@@ -488,6 +490,12 @@ async function act(a: Action): Promise<unknown> {
               ]),
         ].map((s) => ({ ...s, account: mockAccounts[s.address] ? { name: mockAccounts[s.address].name, mur_tokens: mockAccounts[s.address].mur_tokens } : null })),
       }
+    // `?foreign`: programs put in the build by hand, until put aside.
+    case "foreign_mods":
+      return { files: params.has("foreign") && !mockForeignAside.done ? ["mods/CptnTrainer.dll", "runner/plugins/MenyooDX12.asi"] : [] }
+    case "put_foreign_mods_aside":
+      mockForeignAside.done = true
+      return { moved: 2 }
     case "set_multi_server":
       state.multi = { ...state.multi, account_server: a.server || null }
       return modsView()

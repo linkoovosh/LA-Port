@@ -206,6 +206,10 @@ pub(crate) enum Action {
     HostStatus,
     /// The servers to pick from at Play when online is on.
     OnlineServers,
+    /// Programs in the build our servers would not let in (a trainer, a menu put in by hand).
+    ForeignMods,
+    /// Puts those aside in `<workspace>\disabled-mods` (back at a start elsewhere).
+    PutForeignModsAside,
     /// Adds a server to the player's list.
     AddOnlineServer {
         name: String,
@@ -942,6 +946,8 @@ impl App {
             }
             Action::HostStatus => super::host::view(),
             Action::OnlineServers => super::host::servers(),
+            Action::ForeignMods => json!({ "files": super::mods::foreign_files() }),
+            Action::PutForeignModsAside => json!({ "moved": super::mods::put_foreign_aside()? }),
             Action::AddOnlineServer {
                 name,
                 address,

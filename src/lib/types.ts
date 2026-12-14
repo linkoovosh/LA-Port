@@ -726,6 +726,8 @@ export type Action =
   | { type: "host_server"; on: boolean; code: string; port: number }
   | { type: "host_status" }
   | { type: "online_servers" }
+  | { type: "foreign_mods" }
+  | { type: "put_foreign_mods_aside" }
   | { type: "add_online_server"; name: string; address: string; code: string }
   | { type: "remove_online_server"; address: string }
   | { type: "online_account"; address: string; refresh?: boolean }

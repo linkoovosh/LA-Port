@@ -24,6 +24,8 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
   const [busy, setBusy] = useState(false)
   // The server whose account panel is open.
   const [open, setOpen] = useState<string | null>(null)
+  // Programs in the build our server would not let in, and the pick that waits on them.
+  const [foreign, setForeign] = useState<{ files: string[]; pick: { server: string; code: string; online: boolean; ours?: boolean } } | null>(null)
   // The list again without the spinner (a sign-in or out changed a row's account).
   const reload = useCallback(async () => {
     const servers = await run<{ servers: OnlineServer[] }>({ type: "online_servers" })
@@ -39,8 +41,18 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
     void load()
   }, [load])
   const name = mods?.multi.name ?? ""
-  const go = async (pick: { server: string; code: string; online: boolean }) => {
+  const go = async (pick: { server: string; code: string; online: boolean; ours?: boolean }) => {
     setBusy(true)
+    setForeign(null)
+    // Our servers let in only the allowed mods: programs put in by hand are asked to go aside.
+    if (pick.online && pick.ours) {
+      const found = await run<{ files: string[] }>({ type: "foreign_mods" })
+      if (found && found.files.length > 0) {
+        setForeign({ files: found.files, pick })
+        setBusy(false)
+        return
+      }
+    }
     // On a LinkoArts server each player makes their own character: the editor (Modmee, F5 in the
     // game) is installed or switched on, and the clothes chosen in it reach everyone.
     if (pick.online && pick.server) {
@@ -85,6 +97,33 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
       }
     >
       <div className="space-y-2">
+        {foreign && (
+          <div className="space-y-2 rounded-lg border border-warn/40 bg-warn/8 px-3 py-2">
+            <p className="text-secondary font-medium text-fg">{t("linko.servers.foreign.title")}</p>
+            <ul className="list-disc pl-5 font-mono text-caption text-fg-2" data-selectable>
+              {foreign.files.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+            <p className="text-secondary text-fg-2">{t("linko.servers.foreign.ask")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={async () => {
+                  const pick = foreign.pick
+                  if (await run({ type: "put_foreign_mods_aside" })) await go(pick)
+                }}
+              >
+                {t("linko.servers.foreign.move")}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setForeign(null)}>
+                {t("linko.servers.foreign.cancel")}
+              </Button>
+            </div>
+          </div>
+        )}
         <p className="rounded-lg border border-line bg-fill-1 px-3 py-2 text-secondary text-fg-2">{t("linko.servers.editor")}</p>
         {list === null ? (
           <div className="flex justify-center py-6">
@@ -113,7 +152,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                 <Users className="size-3.5" />
                 {s.online ? `${s.players ?? 0}/${s.max ?? 30}` : t("linko.servers.offline")}
               </span>
-              <Button size="sm" variant="primary" disabled={busy || !s.online} onClick={() => void go({ server: s.address, code: s.code, online: true })}>
+              <Button size="sm" variant="primary" disabled={busy || !s.online} onClick={() => void go({ server: s.address, code: s.code, online: true, ours: s.official })}>
                 {t("linko.servers.join")}
               </Button>
               {!s.own && (
