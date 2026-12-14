@@ -813,7 +813,8 @@ pub(crate) fn mods_allowed_for_run() -> Option<Vec<String>> {
     our_server(&address).then(|| allowed_on(&address))
 }
 
-fn allowed_on(address: &str) -> Vec<String> {
+/// The mods the server at `address` lets in: its `mods_allowed`, else [`DEFAULT_MODS_ALLOWED`].
+pub(crate) fn allowed_on(address: &str) -> Vec<String> {
     with_store(|s| s.get(address).and_then(|e| e.mods_allowed.clone())).unwrap_or_else(|| {
         DEFAULT_MODS_ALLOWED
             .iter()

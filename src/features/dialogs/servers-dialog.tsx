@@ -46,7 +46,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
     setForeign(null)
     // Our servers let in only the allowed mods: programs put in by hand are asked to go aside.
     if (pick.online && pick.ours) {
-      const found = await run<{ files: string[] }>({ type: "foreign_mods" })
+      const found = await run<{ files: string[] }>({ type: "foreign_mods", server: pick.server })
       if (found && found.files.length > 0) {
         setForeign({ files: found.files, pick })
         setBusy(false)
@@ -113,7 +113,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                 disabled={busy}
                 onClick={async () => {
                   const pick = foreign.pick
-                  if (await run({ type: "put_foreign_mods_aside" })) await go(pick)
+                  if (await run({ type: "put_foreign_mods_aside", server: pick.server })) await go(pick)
                 }}
               >
                 {t("linko.servers.foreign.move")}

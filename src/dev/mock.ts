@@ -492,7 +492,7 @@ async function act(a: Action): Promise<unknown> {
       }
     // `?foreign`: programs put in the build by hand, until put aside.
     case "foreign_mods":
-      return { files: params.has("foreign") && !mockForeignAside.done ? ["mods/CptnTrainer.dll", "runner/plugins/MenyooDX12.asi"] : [] }
+      return { files: params.has("foreign") && !mockForeignAside.done ? ["mods/CptnTrainer.dll", "runner/plugins/MenyooDX12.asi", "LOCALAPPDATA/larp/mods/worldsmith.dll"] : [] }
     case "put_foreign_mods_aside":
       mockForeignAside.done = true
       return { moved: 2 }

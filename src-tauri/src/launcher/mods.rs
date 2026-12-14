@@ -1504,10 +1504,7 @@ pub(crate) fn deploy() -> Vec<String> {
     }
     // Programs put aside before a start on one of our servers come back for a start elsewhere.
     if super::accounts::mods_allowed_for_run().is_none() {
-        notes.extend(bring_back_foreign(
-            &super::linko::package_dir(),
-            &disabled_dir(),
-        ));
+        notes.extend(bring_back_foreign(&Places::now(), &disabled_dir()));
     }
     // On one of our servers ViceHook's console and plugin reload are off for this start.
     if super::accounts::mods_allowed_for_run().is_some() {
@@ -1725,11 +1722,44 @@ const LOADER_NAMES: &[&str] = &[
     "binkw64.dll",
 ];
 
-/// The files in `package` (the build's folder) a game started from it loads as a plugin and that
-/// `known` (the launcher's mods' files, `mods/...` and `runner/...`, lower case) does not name:
-/// `.asi` and `.dll` in `mods\` (larp loads every one), `.asi` and the loaders' names in `runner\`,
-/// and `.asi` and `.dll` in `runner\plugins\` and `runner\scripts\`. As `mods/...`, `runner/...`.
-fn foreign_in(package: &Path, known: &BTreeSet<String>) -> Vec<String> {
+/// Where the places [`foreign_in`] names are: the build's folder (`mods/...`, `runner/...`) and
+/// `%LOCALAPPDATA%` (`LOCALAPPDATA/larp/mods/...`: larp loads the mods there too).
+struct Places {
+    package: PathBuf,
+    local: Option<PathBuf>,
+}
+
+impl Places {
+    fn now() -> Places {
+        Places {
+            package: super::linko::package_dir(),
+            local: std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        }
+    }
+
+    /// The file a place names; none for `LOCALAPPDATA/...` without one.
+    fn path(&self, rel: &str) -> Option<PathBuf> {
+        let (base, rest) = match rel.strip_prefix("LOCALAPPDATA/") {
+            Some(rest) => (self.local.clone()?, rest),
+            None => (self.package.clone(), rel),
+        };
+        Some(rest.split('/').fold(base, |p, part| p.join(part)))
+    }
+}
+
+/// The files a game started from the build loads as a plugin, in the folders larp and the
+/// plugin hosts look in (world-sync 22740a8: the online mod sees them too, and the server refuses
+/// by them), that neither `known` (the launcher's mods' files, `mods/...` and `runner/...`, lower
+/// case) nor the server's `allowed` list (a file's name or its name without extension, as
+/// `mods_allowed` has `achievements`, `winmm`) names: `.asi` and `.dll` in the build's `mods\`
+/// (larp loads every one), `runner\mods\` (beside the program) and `%LOCALAPPDATA%\larp\mods\`;
+/// `.asi` and the loaders' names in `runner\`; `.asi` and `.dll` in `runner\plugins\` and
+/// `runner\scripts\`. As `mods/...`, `runner/...`, `LOCALAPPDATA/larp/mods/...`.
+fn foreign_in(places: &Places, known: &BTreeSet<String>, allowed: &[String]) -> Vec<String> {
+    let allowed: Vec<String> = allowed
+        .iter()
+        .map(|a| a.trim().to_ascii_lowercase())
+        .collect();
     let mut found = Vec::new();
     let mut look = |dir: &Path, rel: &str, take: &dyn Fn(&str) -> bool| {
         let Ok(entries) = std::fs::read_dir(dir) else {
@@ -1741,17 +1771,25 @@ fn foreign_in(package: &Path, known: &BTreeSet<String>) -> Vec<String> {
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             let lower = name.to_ascii_lowercase();
+            let stem = lower
+                .rsplit_once('.')
+                .map_or(lower.as_str(), |(stem, _)| stem);
             let path = format!("{rel}/{name}");
-            if take(&lower) && !known.contains(&path.to_ascii_lowercase()) {
+            if take(&lower)
+                && !known.contains(&path.to_ascii_lowercase())
+                && !allowed.iter().any(|a| *a == lower || a == stem)
+            {
                 found.push(path);
             }
         }
     };
     let plugin = |n: &str| n.ends_with(".asi") || n.ends_with(".dll");
+    let package = &places.package;
     look(&package.join("mods"), "mods", &plugin);
     look(&package.join("runner"), "runner", &|n| {
         n.ends_with(".asi") || LOADER_NAMES.contains(&n)
     });
+    look(&package.join("runner").join("mods"), "runner/mods", &plugin);
     look(
         &package.join("runner").join("plugins"),
         "runner/plugins",
@@ -1762,6 +1800,13 @@ fn foreign_in(package: &Path, known: &BTreeSet<String>) -> Vec<String> {
         "runner/scripts",
         &plugin,
     );
+    if let Some(local) = &places.local {
+        look(
+            &local.join("larp").join("mods"),
+            "LOCALAPPDATA/larp/mods",
+            &plugin,
+        );
+    }
     found.sort();
     found
 }
@@ -1787,15 +1832,20 @@ fn known_files() -> BTreeSet<String> {
     known
 }
 
-/// The programs in the build our servers would not let in (see [`foreign_in`]).
-pub(crate) fn foreign_files() -> Vec<String> {
-    foreign_in(&super::linko::package_dir(), &known_files())
+/// The programs our server at `server` would not let in (see [`foreign_in`]): not the launcher's
+/// mods, nor in its list of allowed mods.
+pub(crate) fn foreign_files(server: &str) -> Vec<String> {
+    foreign_in(
+        &Places::now(),
+        &known_files(),
+        &super::accounts::allowed_on(server),
+    )
 }
 
-/// Moves `files` (as [`foreign_in`] names them) from `package` into `store`, each at its place,
-/// and adds them to its list. Nothing is deleted; a file already in `store` under that name is
-/// kept and the new one put beside it as `name (2).ext`. How many were moved.
-fn move_aside(package: &Path, store: &Path, files: &[String]) -> Result<usize, String> {
+/// Moves `files` (as [`foreign_in`] names them) from their `places` into `store`, each at its
+/// place, and adds them to its list. Nothing is deleted; a file already in `store` under that
+/// name is kept and the new one put beside it as `name (2).ext`. How many were moved.
+fn move_aside(places: &Places, store: &Path, files: &[String]) -> Result<usize, String> {
     let list_file = store.join("moved.json");
     let mut list: Vec<(String, String)> = std::fs::read_to_string(&list_file)
         .ok()
@@ -1809,9 +1859,9 @@ fn move_aside(package: &Path, store: &Path, files: &[String]) -> Result<usize, S
         {
             continue;
         }
-        let from = rel
-            .split('/')
-            .fold(package.to_path_buf(), |p, part| p.join(part));
+        let Some(from) = places.path(rel) else {
+            continue;
+        };
         if !from.is_file() {
             continue;
         }
@@ -1848,7 +1898,7 @@ fn move_aside(package: &Path, store: &Path, files: &[String]) -> Result<usize, S
 
 /// Before a start that is not on one of our servers: what was put aside goes back to its place,
 /// unless a file is there now (then it stays aside, said). Notes for the log.
-fn bring_back_foreign(package: &Path, store: &Path) -> Vec<String> {
+fn bring_back_foreign(places: &Places, store: &Path) -> Vec<String> {
     let list_file = store.join("moved.json");
     let Some(list) = std::fs::read_to_string(&list_file)
         .ok()
@@ -1862,15 +1912,16 @@ fn bring_back_foreign(package: &Path, store: &Path) -> Vec<String> {
         let from = kept_as
             .split('/')
             .fold(store.to_path_buf(), |p, part| p.join(part));
-        let to = rel
-            .split('/')
-            .fold(package.to_path_buf(), |p, part| p.join(part));
+        let Some(to) = places.path(&rel) else {
+            left.push((rel, kept_as));
+            continue;
+        };
         if !from.is_file() {
             continue;
         }
         if to.exists() {
             notes.push(format!(
-                "mods: {rel} stays in disabled-mods: the build has a file of that name now"
+                "mods: {rel} stays in disabled-mods: there is a file of that name there now"
             ));
             left.push((rel, kept_as));
             continue;
@@ -1899,9 +1950,9 @@ fn bring_back_foreign(package: &Path, store: &Path) -> Vec<String> {
 }
 
 /// «Убрать их в отдельную папку»: the programs [`foreign_files`] finds now go aside. How many.
-pub(crate) fn put_foreign_aside() -> Result<usize, String> {
-    let files = foreign_files();
-    move_aside(&super::linko::package_dir(), &disabled_dir(), &files)
+pub(crate) fn put_foreign_aside(server: &str) -> Result<usize, String> {
+    let files = foreign_files(server);
+    move_aside(&Places::now(), &disabled_dir(), &files)
 }
 
 /// ViceHook's keys a start on one of our servers has: no console, no plugin reload.
@@ -3237,9 +3288,14 @@ mod tests {
     fn programs_put_in_by_hand_go_aside_for_our_server_and_come_back() {
         let dir = std::env::temp_dir().join(format!("linko-foreign-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (package, store) = (dir.join("package"), dir.join("disabled-mods"));
+        let store = dir.join("disabled-mods");
+        let places = Places {
+            package: dir.join("package"),
+            local: Some(dir.join("AppData-Local")),
+        };
+        let path = |rel: &str| places.path(rel).unwrap();
         let put = |rel: &str, text: &[u8]| {
-            let path = rel.split('/').fold(package.clone(), |p, part| p.join(part));
+            let path = path(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
@@ -3251,15 +3307,23 @@ mod tests {
             "runner/xinput1_4.dll",
             "runner/plugins/modmee.asi",
             "runner/LinkoArts-VI.exe",
+            // What the server's list lets in, by name or by name without extension.
+            "runner/winmm.dll",
+            "mods/Achievements.dll",
+            "LOCALAPPDATA/larp/mods/mgv_voice.dll",
+            "LOCALAPPDATA/larp/mods/readme.txt",
         ] {
             put(rel, b"ours");
         }
-        for rel in [
+        let foreign = [
+            "LOCALAPPDATA/larp/mods/worldsmith.dll",
             "mods/CptnTrainer.dll",
             "runner/dinput8.dll",
+            "runner/mods/Trainer.asi",
             "runner/plugins/MenyooDX12.asi",
             "runner/scripts/x.asi",
-        ] {
+        ];
+        for rel in foreign {
             put(rel, rel.as_bytes());
         }
         let known: BTreeSet<String> = [
@@ -3271,71 +3335,93 @@ mod tests {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
-        let found = foreign_in(&package, &known);
+        let allowed = names(&[
+            "achievements",
+            "button-icons-dxgi",
+            "keyboardart",
+            "mgv_voice",
+            "mfgunlocker",
+            "winmm",
+        ]);
+        let found = foreign_in(&places, &known, &allowed);
+        assert_eq!(found, foreign);
+        // Without the server's list, its files are foreign too.
+        assert_eq!(foreign_in(&places, &known, &[]).len(), foreign.len() + 3);
+        // Aside: out of their folders, kept whole in the store; nothing deleted.
+        assert_eq!(move_aside(&places, &store, &found).unwrap(), 6);
+        assert!(foreign_in(&places, &known, &allowed).is_empty());
         assert_eq!(
-            found,
-            [
-                "mods/CptnTrainer.dll",
-                "runner/dinput8.dll",
-                "runner/plugins/MenyooDX12.asi",
-                "runner/scripts/x.asi"
-            ]
+            std::fs::read(
+                store
+                    .join("LOCALAPPDATA")
+                    .join("larp")
+                    .join("mods")
+                    .join("worldsmith.dll")
+            )
+            .unwrap(),
+            b"LOCALAPPDATA/larp/mods/worldsmith.dll"
         );
-        // Aside: out of the build, kept whole in the store; nothing deleted.
-        assert_eq!(move_aside(&package, &store, &found).unwrap(), 4);
-        assert!(foreign_in(&package, &known).is_empty());
-        assert_eq!(
-            std::fs::read(store.join("mods").join("CptnTrainer.dll")).unwrap(),
-            b"mods/CptnTrainer.dll"
+        assert!(
+            path("mods/Kerosene.asi").is_file()
+                && path("LOCALAPPDATA/larp/mods/mgv_voice.dll").is_file()
         );
-        assert!(package.join("mods").join("Kerosene.asi").is_file());
         // A second one of the same name later is kept beside the first.
         put("mods/CptnTrainer.dll", b"again");
         assert_eq!(
-            move_aside(&package, &store, &names(&["mods/CptnTrainer.dll"])).unwrap(),
+            move_aside(&places, &store, &names(&["mods/CptnTrainer.dll"])).unwrap(),
             1
         );
         assert_eq!(
             std::fs::read(store.join("mods").join("CptnTrainer (2).dll")).unwrap(),
             b"again"
         );
-        // Back at a start elsewhere; where the build has a file of that name now, it stays aside.
+        // Back at a start elsewhere; where there is a file of that name now, it stays aside.
         put("runner/dinput8.dll", b"the build's own now");
-        let notes = bring_back_foreign(&package, &store);
+        let notes = bring_back_foreign(&places, &store);
         assert!(
             notes.iter().any(|n| n.contains("runner/dinput8.dll stays")),
             "{notes:?}"
         );
         assert_eq!(
-            std::fs::read(
-                package
-                    .join("runner")
-                    .join("plugins")
-                    .join("MenyooDX12.asi")
-            )
-            .unwrap(),
+            std::fs::read(path("runner/plugins/MenyooDX12.asi")).unwrap(),
             b"runner/plugins/MenyooDX12.asi"
         );
         assert_eq!(
-            std::fs::read(package.join("runner").join("dinput8.dll")).unwrap(),
+            std::fs::read(path("LOCALAPPDATA/larp/mods/worldsmith.dll")).unwrap(),
+            b"LOCALAPPDATA/larp/mods/worldsmith.dll"
+        );
+        assert_eq!(
+            std::fs::read(path("runner/mods/Trainer.asi")).unwrap(),
+            b"runner/mods/Trainer.asi"
+        );
+        assert_eq!(
+            std::fs::read(path("runner/dinput8.dll")).unwrap(),
             b"the build's own now"
         );
         assert!(store.join("runner").join("dinput8.dll").is_file());
         // The second CptnTrainer finds the first back in its place: it stays aside too.
-        assert!(
-            std::fs::read(package.join("mods").join("CptnTrainer.dll")).unwrap()
-                == b"mods/CptnTrainer.dll"
+        assert_eq!(
+            std::fs::read(path("mods/CptnTrainer.dll")).unwrap(),
+            b"mods/CptnTrainer.dll"
         );
         assert!(store.join("mods").join("CptnTrainer (2).dll").is_file());
-        // Paths that leave the build are never moved.
+        // Paths that leave their folders are never moved; without %LOCALAPPDATA% none is named.
         assert_eq!(
             move_aside(
-                &package,
+                &places,
                 &store,
                 &names(&["../outside.dll", "mods/../x.dll"])
             )
             .unwrap(),
             0
+        );
+        assert_eq!(
+            Places {
+                package: dir.clone(),
+                local: None
+            }
+            .path("LOCALAPPDATA/larp/mods/x.dll"),
+            None
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
