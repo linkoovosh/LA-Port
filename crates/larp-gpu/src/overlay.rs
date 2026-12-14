@@ -152,9 +152,15 @@ enum Place {
     Top = 2,
     /// LinkoArts: the bottom left corner (a hint such as «Home — меню», `larp_hle::settings`).
     BottomLeft = 3,
+    /// LinkoArts: the top right corner, 40 reference pixels in (a LinkoArts server's
+    /// notifications, the token balance).
+    TopRight = 4,
+    /// LinkoArts: the left side, 40 in and 340 down (a LinkoArts server's chat).
+    Left = 5,
 }
 
-const PLACES: [Place; 4] = [Place::Middle, Place::Corner, Place::Top, Place::BottomLeft];
+/// In the order they are drawn: the corners of the game's own play first, the menu over them.
+const PLACES: [Place; 6] = [Place::TopRight, Place::Left, Place::Middle, Place::Corner, Place::Top, Place::BottomLeft];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -175,7 +181,7 @@ enum Content {
     Painted(Painter),
 }
 
-static SLOTS: [Slot; 4] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 4];
+static SLOTS: [Slot; 6] = [const { Slot { shown: AtomicBool::new(false), panel: Mutex::new(None) } }; 6];
 /// Whether any panel shows: the one thing the present reads while none does.
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// Held while a place's flag and [`SHOWN`] change together, so that one
@@ -244,6 +250,28 @@ pub fn show_painted_bottom_left(painter: Painter) {
 /// Shows nothing in the bottom left corner from the next present on.
 pub fn hide_bottom_left() {
     take_away(Place::BottomLeft);
+}
+
+/// LinkoArts: shows in the top right corner, from the next present on, the picture `painter`
+/// paints (a LinkoArts server's notifications and token balance).
+pub fn show_painted_top_right(painter: Painter) {
+    put_content(Place::TopRight, Content::Painted(painter));
+}
+
+/// Shows nothing in the top right corner from the next present on.
+pub fn hide_top_right() {
+    take_away(Place::TopRight);
+}
+
+/// LinkoArts: shows on the left, from the next present on, the picture `painter` paints (a
+/// LinkoArts server's chat).
+pub fn show_painted_left(painter: Painter) {
+    put_content(Place::Left, Content::Painted(painter));
+}
+
+/// Shows nothing on the left from the next present on.
+pub fn hide_left() {
+    take_away(Place::Left);
 }
 
 /// Shows `panel` in the middle of the top from the next present on, in
@@ -1093,7 +1121,7 @@ mod copy {
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * 8.0).round() / 8.0).clamp(0.5, 4.0)
     }
 
-    static DRAWN: [Mutex<Option<Drawn>>; 4] = [const { Mutex::new(None) }; 4];
+    static DRAWN: [Mutex<Option<Drawn>>; 6] = [const { Mutex::new(None) }; 6];
 
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
         Some(match format {
@@ -1162,7 +1190,7 @@ mod copy {
                     (s > 0).then_some(())?;
                     (raster(panel, Look::menu(s)), 0)
                 }
-                Place::Corner | Place::Top | Place::BottomLeft => {
+                Place::Corner | Place::Top | Place::BottomLeft | Place::TopRight | Place::Left => {
                     let look = Look::corner(corner_scale(height));
                     let (w, h) = size(panel, &look);
                     (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
@@ -1230,6 +1258,8 @@ mod copy {
             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), inset),
             Place::Top => ((width - f.Width) / 2, inset),
             Place::BottomLeft => (inset, height - f.Height - inset),
+            Place::TopRight => (width - f.Width - inset, inset),
+            Place::Left => (inset, (340 * height / 1080).min(height - f.Height)),
         };
         let from = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
@@ -1272,6 +1302,11 @@ mod copy {
                 let margin = (14 * height).div_ceil(941);
                 (margin.min(width - f.Width), (height - f.Height).saturating_sub(margin))
             }
+            Place::TopRight => {
+                let margin = 40 * height / 1080;
+                ((width - f.Width).saturating_sub(margin), margin.min(height - f.Height))
+            }
+            Place::Left => ((40 * height / 1080).min(width - f.Width), (340 * height / 1080).min(height - f.Height)),
             _ => ((width - f.Width) / 2, (height - f.Height) / 2),
         };
         super::blend::draw(host, list, back, format, (width, height), &slot.resource, f.RowPitch, at, (f.Width, f.Height))

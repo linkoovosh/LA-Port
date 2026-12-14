@@ -111,6 +111,7 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     // The player menu's purchase waiting for the server, and the «Home — меню» hint.
     super::look::player::poll(s, lobby.as_ref(), now);
     super::look::player::hint(s, lobby.as_ref());
+    super::look::hud::poll(s, lobby.as_ref(), now);
     poll_with(s, lobby.as_ref(), open)
 }
 

@@ -269,6 +269,46 @@ pub(in crate::settings) struct Lobby {
     /// LinkoArts: the player is in the world, past the loading screen (`in_world`, release 9 on);
     /// `None` from a mod that does not say.
     pub(in crate::settings) in_world: Option<bool>,
+    /// LinkoArts: the lobby's chat (`[chat]`, `[chat_line]`), `None` from a mod without one.
+    pub(in crate::settings) chat: Option<Chat>,
+    /// LinkoArts: the server's and the mod's notices (`[notice]`), oldest first.
+    pub(in crate::settings) notices: Vec<Notice>,
+}
+
+/// LinkoArts: the lobby's chat as the online mod writes it (`[chat]` then a `[chat_line]` per
+/// line, up to 30, oldest first): `seq` grows with each new line; a refusal of the server's is
+/// `error_code`, `error_text` and `retry_ms`; `muted_until` is a unix time, `perm`, or empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Chat {
+    pub(in crate::settings) seq: u64,
+    pub(in crate::settings) muted_until: String,
+    pub(in crate::settings) error: String,
+    pub(in crate::settings) error_code: String,
+    pub(in crate::settings) error_text: String,
+    pub(in crate::settings) retry_ms: Option<u64>,
+    pub(in crate::settings) lines: Vec<ChatLine>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct ChatLine {
+    pub(in crate::settings) n: u64,
+    /// Unix seconds.
+    pub(in crate::settings) at: u64,
+    /// `all` or `near`.
+    pub(in crate::settings) ch: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) admin: bool,
+    pub(in crate::settings) mine: bool,
+    pub(in crate::settings) text: String,
+}
+
+/// LinkoArts: a notice to show at the top right (`[notice]`): `kind` is info, ok, warn or bad.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Notice {
+    pub(in crate::settings) n: u64,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) text: String,
 }
 
 /// LinkoArts: a LinkoArts server's greeting, the sign-in, the Mur-token balance and the
@@ -398,6 +438,21 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "shop";
                 continue;
             }
+            "[chat]" => {
+                lobby.chat.get_or_insert_with(Chat::default);
+                section = "chat";
+                continue;
+            }
+            "[chat_line]" => {
+                lobby.chat.get_or_insert_with(Chat::default).lines.push(ChatLine::default());
+                section = "chat_line";
+                continue;
+            }
+            "[notice]" => {
+                lobby.notices.push(Notice::default());
+                section = "notice";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -453,6 +508,42 @@ fn parse_lobby(text: &str) -> Lobby {
                     "grant_arg" => a.grant_arg = v,
                     "grant_state" => a.grant_state = v,
                     "grant_reason" => a.grant_reason = v,
+                    _ => {}
+                }
+            }
+            ("chat", _) => {
+                let Some(c) = lobby.chat.as_mut() else { continue };
+                match k {
+                    "seq" => c.seq = v.parse().unwrap_or(0),
+                    "muted_until" => c.muted_until = v,
+                    "error" => c.error = v,
+                    "error_code" => c.error_code = v,
+                    "error_text" => c.error_text = v,
+                    "retry_ms" => c.retry_ms = v.parse().ok(),
+                    _ => {}
+                }
+            }
+            ("chat_line", _) => {
+                let Some(l) = lobby.chat.as_mut().and_then(|c| c.lines.last_mut()) else { continue };
+                match k {
+                    "n" => l.n = v.parse().unwrap_or(0),
+                    "at" => l.at = v.parse().unwrap_or(0),
+                    "ch" => l.ch = v,
+                    "name" => l.name = v,
+                    "admin" => l.admin = v == "1",
+                    "mine" => l.mine = v == "1",
+                    // The text as it is: what follows `text=` is the message, `=` and all.
+                    "text" => l.text = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
+                    _ => {}
+                }
+            }
+            ("notice", _) => {
+                let Some(n) = lobby.notices.last_mut() else { continue };
+                match k {
+                    "n" => n.n = v.parse().unwrap_or(0),
+                    "kind" => n.kind = v,
+                    "title" => n.title = v,
+                    "text" => n.text = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
                     _ => {}
                 }
             }
@@ -1366,6 +1457,21 @@ mod tests {
         assert_eq!(a.locks, ["god", "teleport"]);
         assert_eq!((a.grant.as_str(), a.grant_item.as_str(), a.grant_arg.as_str()), ("g7", "spawn_car", "banshee"));
         assert_eq!((a.grant_state.as_str(), a.grant_reason.as_str()), ("failed", "no_room"));
+        // The chat and the notices (world-sync's sections, after the account).
+        let chat = parse_lobby(
+            "state=connected\n[account]\nserver=S\n[chat]\nseq=12\nmuted_until=\nerror=rate_limited:Слишком часто: подождите:11\n\
+             error_code=rate_limited\nerror_text=Слишком часто: подождите\nretry_ms=1500\n\
+             [chat_line]\nn=11\nat=1797000000\nch=near\nname=Оля\nadmin=0\nmine=0\ntext=a=b ;)\n\
+             [chat_line]\nn=12\nat=1797000001\nch=all\nname=Linko\nadmin=1\nmine=1\ntext=привет\n\
+             [notice]\nn=4\nkind=ok\ntitle=Оля зашла на сервер\ntext=Сейчас онлайн: 18\n",
+        );
+        let c = chat.chat.unwrap();
+        assert_eq!((c.seq, c.retry_ms, c.error_code.as_str()), (12, Some(1500), "rate_limited"));
+        assert_eq!(c.lines.len(), 2);
+        assert_eq!((c.lines[0].ch.as_str(), c.lines[0].text.as_str()), ("near", "a=b ;)"));
+        assert!(c.lines[1].admin && c.lines[1].mine);
+        assert_eq!(chat.notices[0].title, "Оля зашла на сервер");
+        assert_eq!(chat.account.unwrap().server, "S", "the account read before them");
         // No MurCHAT: no balance.
         let none = parse_lobby("[account]\nserver=Home\nmur_tokens=\nwelcome=0\n");
         assert_eq!(none.account.unwrap().mur_tokens, None);

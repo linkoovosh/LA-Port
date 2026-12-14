@@ -37,6 +37,9 @@ static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// LinkoArts: the key of the player menu on a LinkoArts server (Home).
 const HOME_VK: u8 = 0x24;
 
+/// LinkoArts: the key of a LinkoArts server's chat (T: free in the game's and Kerosene's keys).
+const CHAT_VK: u8 = 0x54;
+
 /// Schedules an open on the input poll so the activating press is consumed.
 pub(super) fn request_open() {
     OPEN_REQUESTED.store(true, Ordering::Release);
@@ -549,6 +552,26 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
+    // LinkoArts: the chat's field takes every key while it is open; T opens it.
+    super::look::hud::tick(s, now);
+    if s.menu.look.hud.chat_open {
+        let fresh: Vec<u8> = raw_vks.iter().copied().filter(|vk| !before.contains(vk)).collect();
+        let shift = raw_vks.iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
+        if !fresh.is_empty() && !super::look::hud::chat_keys(s, &fresh, shift) {
+            close(s);
+        }
+        s.menu.held = held;
+        return true;
+    }
+    if raw_vks.contains(&CHAT_VK) && !before.contains(&CHAT_VK) && !s.menu.open && !classic(s) && super::look::hud::open_chat(s) {
+        s.menu.open = true;
+        super::set_menu_open(true);
+        s.menu.swallow = None;
+        s.menu.held = held;
+        // The T that opened it is not typed into it.
+        return true;
+    }
+
     // LinkoArts: Home opens the player menu on a LinkoArts server (and shuts it); F10's own
     // menu is left alone. In solo play and on a host's own server Home is not ours. While a new
     // look is being seen Home opens the window that keeps it.
@@ -692,6 +715,9 @@ pub(super) fn close(s: &mut State) {
     s.menu.open = false;
     s.menu.look.player.open = false;
     s.menu.look.greet.open = false;
+    if s.menu.look.hud.chat_open {
+        super::look::hud::close_chat(s);
+    }
     s.menu.review = None;
     s.menu.look.choosing = None;
     super::set_menu_open(false);
@@ -1461,6 +1487,11 @@ fn show(s: &mut State) {
     s.menu.playtime = crate::playtime::minutes(Instant::now());
     if s.menu.review.is_some() {
         super::recommend::show(s);
+        return;
+    }
+    if s.menu.look.hud.chat_open {
+        // The chat draws itself on the left; nothing in the middle.
+        overlay::hide();
         return;
     }
     if s.menu.look.greet.open && super::look::greet::show(s) {

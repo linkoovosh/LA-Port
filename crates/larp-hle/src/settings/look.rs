@@ -29,6 +29,9 @@ pub(super) mod player;
 /// LinkoArts: a LinkoArts server's welcome window, and the window that keeps a new look.
 pub(super) mod greet;
 
+/// LinkoArts: a LinkoArts server's notices, token balance and chat over the game.
+pub(super) mod hud;
+
 /// Where the cursor is in the new look.
 #[derive(Default)]
 pub(super) struct Place {
@@ -56,6 +59,8 @@ pub(super) struct Place {
     pub(super) player: player::Menu,
     /// LinkoArts: the welcome window ([`greet`]).
     pub(super) greet: greet::Greet,
+    /// LinkoArts: the notices, the balance and the chat ([`hud`]).
+    pub(super) hud: hud::Hud,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2334,6 +2339,10 @@ fn pick_row(s: &mut State, r: usize) -> bool {
 
 /// Takes `ev` in the new look. Whether the picture changed.
 pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
+    // The chat's field is open: the mouse does nothing in a menu that is not shown.
+    if s.menu.look.hud.chat_open {
+        return false;
+    }
     if s.menu.look.greet.open {
         return greet::mouse(s, ev);
     }

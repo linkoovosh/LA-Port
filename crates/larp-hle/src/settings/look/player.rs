@@ -45,9 +45,6 @@ const NO_ASK_UP_TO: i64 = 5;
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 const DONE_FOR: Duration = Duration::from_millis(600);
 
-/// How long a word about a purchase stays in the corner once the menu is shut.
-const EVENT_FOR: Duration = Duration::from_secs(6);
-
 /// The pages of the menu.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::settings) enum Page {
@@ -129,8 +126,6 @@ pub(in crate::settings) struct Menu {
     perks: Perks,
     /// The hint shown, by what it says (empty: none).
     hint: String,
-    /// A word about a purchase for the corner, and since when.
-    event: Option<(String, Instant)>,
     /// The last grant seen in the status (`<id>:<state>`), to say once when one fails.
     grant_seen: String,
 }
@@ -407,7 +402,6 @@ pub(in crate::settings) fn open(s: &mut State) {
         bought: old.bought,
         no_ask: old.no_ask,
         air: old.air,
-        event: old.event,
         grant_seen: old.grant_seen,
         ..Menu::default()
     };
@@ -848,11 +842,12 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         let seen = format!("{}:{}", a.grant, a.grant_state);
         let m = &mut s.menu.look.player;
         if seen != m.grant_seen {
-            if a.grant_state == "failed" && !m.grant_seen.is_empty() {
-                let why = grant_why(&a.grant_reason);
-                m.event = Some((larp_core::i18n::format("player.grant.failed", &[&why]), now));
-            }
+            let failed = a.grant_state == "failed" && !m.grant_seen.is_empty();
             m.grant_seen = seen;
+            if failed {
+                let why = grant_why(&a.grant_reason);
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), larp_core::i18n::format("player.grant.failed", &[&why]), now);
+            }
         }
     }
     let m = &mut s.menu.look.player;
@@ -868,11 +863,12 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             Some("ok") => {
                 buy.state = BuyState::Done { at: now };
                 let bought = Bought { item: buy.item, arg: buy.arg.clone(), title: buy.title.clone(), price: buy.price, at: clock() };
-                m.event = Some((larp_core::i18n::format("player.bought", &[&bought.title, &bought.price]), now));
+                let (title, text) = (larp_core::i18n::format("hud.bought.title", &[&bought.title]), super::hud::bought_text(bought.price, have));
                 m.bought.push(bought);
                 if m.bought.len() > 50 {
                     m.bought.remove(0);
                 }
+                super::hud::push(s, super::hud::Kind::Ok, title, text, now);
             }
             Some(outcome) => {
                 let code = outcome.strip_prefix("error:").unwrap_or(outcome);
@@ -1527,15 +1523,9 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
 /// seen, «АДМИН» while the admin mode is on, else «Home — меню». Called with the status file's
 /// lobby about once a second.
 pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>) {
-    let now = Instant::now();
     let m = &mut s.menu.look.player;
-    if m.event.as_ref().is_some_and(|(_, at)| now.saturating_duration_since(*at) >= EVENT_FOR) {
-        m.event = None;
-    }
     let want = if !available(lobby) || crate::settings::menu_open() {
         String::new()
-    } else if let Some((event, _)) = &m.event {
-        event.clone()
     } else {
         let a = lobby.and_then(|l| l.account.as_ref());
         let base = if a.is_some_and(|a| a.preview) {
@@ -1724,7 +1714,7 @@ mod tests {
         poll(&mut s, Some(&answered("7:buy:ok")), now);
         assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::Buy(Buy { state: BuyState::Done { .. }, .. }))));
         assert_eq!(s.menu.look.player.bought.len(), 1);
-        assert!(s.menu.look.player.event.is_some(), "said in the corner once the menu is shut");
+        assert!(s.menu.look.hud.toasts_for_test().iter().any(|t| t.contains("Аэропорт") || t.contains("airport")), "a notice once the menu is shut");
         // «Повторить» comes after the mark now.
         let list = rows(&s.menu.look.player, &l, &a);
         assert!(matches!(&list[1].kind, Kind::Perk { arg, .. } if arg == "airport"));
@@ -1759,9 +1749,9 @@ mod tests {
         };
         let now = Instant::now();
         poll(&mut s, Some(&with("pending")), now);
-        assert!(s.menu.look.player.event.is_none());
+        assert!(s.menu.look.hud.toasts_for_test().is_empty());
         poll(&mut s, Some(&with("failed")), now);
-        assert!(s.menu.look.player.event.as_ref().is_some_and(|(e, _)| e.contains(t("player.grant.why.no_ground"))));
+        assert!(s.menu.look.hud.toasts_for_test().iter().any(|e| e.contains(t("player.grant.why.no_ground"))));
         assert_eq!(grant_why("no_ground"), t("player.grant.why.no_ground"));
         assert_eq!(refusal("not_in_world", 0, None), t("player.refused.not_in_world"));
     }
