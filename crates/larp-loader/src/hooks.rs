@@ -47,6 +47,89 @@ pub fn watchdog_quit_flag(base: usize, hash: &blake3::Hash) -> Option<usize> {
     (found == WATCHDOG_TRAP_BYTES).then_some(base + WATCHDOG_QUIT)
 }
 
+/// The title's script interpreter and the call it makes into a script for the
+/// game, in 1.0.2.1, as far as ending such a call early needs them.
+///
+/// The interpreter is one function (title+0x3de2550, entered through a `jmp`
+/// at +0x3de2540) with no frame pointer: past its prologue `rsp` stays its
+/// frame to the `int3` padding at +0x3de9bab. It keeps the script thread it
+/// runs at `[rsp+0x58]` and that thread's stack field (`thread+0x90`) at
+/// `[rsp+0x70]`. A thread runs while the byte at `thread+0x10` is 1. Where a
+/// script function has returned for good it sets that byte to 2 and leaves by
+/// +0x3de7d66 (as it does when a native it called changed the byte); the
+/// function at +0x3de1f10 that called it reads 2 as "the function returned",
+/// takes the results and puts the thread's stack back. That function is the
+/// script thread's method the wrapper at +0x51860 calls when the game calls a
+/// script: the wrapper keeps the thread's byte, sets 1, and puts the kept
+/// byte back after, so the thread runs on as it was.
+pub(crate) struct ScriptVm {
+    /// Where `rsp` is the interpreter's frame.
+    pub body: std::ops::Range<usize>,
+    pub thread_slot: usize,
+    pub stack_slot: usize,
+    pub stack_field: usize,
+    pub state_field: usize,
+    pub running: u8,
+    pub returned: u8,
+    /// Where the interpreter leaves after a function returned.
+    pub exit: usize,
+    /// `[rsp+return_slot]`: the interpreter's return address, `called_from`
+    /// in the function the game calls a script with.
+    pub return_slot: usize,
+    pub called_from: usize,
+    /// `[rsp+wrapper_slot]`: that function's return address, `wrapper_return`
+    /// in the wrapper that puts the thread's byte back.
+    pub wrapper_slot: usize,
+    pub wrapper_return: usize,
+    /// The title's code all this was read from: where, and its bytes.
+    pub code: &'static [(usize, &'static [u8])],
+}
+
+const SCRIPT_VM: ScriptVm = ScriptVm {
+    body: 0x3de256c..0x3de9bab,
+    thread_slot: 0x58,
+    stack_slot: 0x70,
+    stack_field: 0x90,
+    state_field: 0x10,
+    running: 1,
+    returned: 2,
+    exit: 0x3de7d66,
+    // Eight pushes and 0x4d8 below the return address.
+    return_slot: 0x518,
+    called_from: 0x3de2054,
+    // The caller's seven pushes and 0x30, past its return address.
+    wrapper_slot: 0x588,
+    wrapper_return: 0x5188f,
+    code: &[
+        // cmp byte ptr [rcx+0x10], 1 (a thread runs while it is 1)
+        (0x3de256c, &[0x80, 0x79, 0x10, 0x01]),
+        // lea r13, [rbp+0x90]
+        (0x3de25d0, &[0x4c, 0x8d, 0xad, 0x90, 0x00, 0x00, 0x00]),
+        // mov [rsp+0x58], rbp; mov [rsp+0x70], r13
+        (0x3de25e1, &[0x48, 0x89, 0x6c, 0x24, 0x58, 0x4c, 0x89, 0x6c, 0x24, 0x70]),
+        // mov byte ptr [rbp+0x10], 2; vzeroupper; call (the exit)
+        (0x3de7d62, &[0xc6, 0x45, 0x10, 0x02, 0xc5, 0xf8, 0x77, 0xe8]),
+        // the padding after the interpreter's last instruction
+        (0x3de9bab, &[0xcc]),
+        // the caller: seven pushes and sub rsp, 0x30
+        (0x3de1f10, &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xec, 0x30]),
+        // ... call the interpreter, then cmp byte ptr [rsi+0x10], 2 a little after
+        (0x3de204f, &[0xe8, 0xec, 0x04, 0x00, 0x00]),
+        (0x3de206b, &[0x80, 0x7e, 0x10, 0x02]),
+        // the wrapper: mov bl, [rsi+0x10]; mov byte ptr [rsi+0x10], 1; ...
+        (0x51872, &[0x8a, 0x5e, 0x10, 0xc6, 0x46, 0x10, 0x01]),
+        // ... call [r10+0x88]; mov [rsi+0x10], bl
+        (0x51888, &[0x41, 0xff, 0x92, 0x88, 0x00, 0x00, 0x00, 0x88, 0x5e, 0x10]),
+    ],
+};
+
+/// The script interpreter of the image named `image` ([`known_end`] names
+/// it the same way); `None` for another module or build.
+pub(crate) fn script_vm(image: &str) -> Option<&'static ScriptVm> {
+    let build = image.to_ascii_lowercase().strip_prefix("larp-image-")?.strip_suffix(".dll")?.to_owned();
+    (build == BUILD_1_0_2_1).then_some(&SCRIPT_VM)
+}
+
 /// A place where the title ends itself, with what is known of why and what
 /// the user can do about it.
 pub(crate) struct KnownEnd {
@@ -158,6 +241,22 @@ mod tests {
         // An address beside a known one.
         assert!(known_end(IMAGE, 0x2279dab).is_none());
         assert!(known_end(IMAGE, 0).is_none());
+    }
+
+    #[test]
+    fn the_script_interpreter_is_known_for_its_build_only() {
+        let vm = script_vm(IMAGE).expect("1.0.2.1's interpreter");
+        assert!(std::ptr::eq(vm, script_vm("LARP-IMAGE-B99F876B74D4A77F.DLL").unwrap()));
+        assert!(script_vm("larp-image-0000000000000000.dll").is_none());
+        assert!(script_vm("larp.exe").is_none());
+        // The players' faults are in its body; its exit, the call's return
+        // into +0x3de1f10, and the prologue another mod patches are not.
+        for rva in [0x3de5030, 0x3de5cea, 0x3de5f4f] {
+            assert!(vm.body.contains(&rva), "{rva:#x}");
+        }
+        assert!(!vm.body.contains(&0x3de2550) && !vm.body.contains(&0x3de2054));
+        // Every code check fits the 16 bytes the handler reads into.
+        assert!(vm.code.iter().all(|(_, bytes)| !bytes.is_empty() && bytes.len() <= 16));
     }
 
     #[test]
