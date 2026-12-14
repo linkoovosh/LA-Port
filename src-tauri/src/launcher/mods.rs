@@ -204,7 +204,10 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
             anchor: "modmee.asi",
             place: Place::Runner,
             sub: "plugins",
-            skip: &["md", "txt", "cmd"],
+            // Its .txt files are its own data (14 Dec 2026, Modmee 0.31.21): `modmee_people.txt`,
+            // the list of "Any person" (about 1,400 models, the list was empty without it), and
+            // `modmee_controls_default*.txt`, its sliders ("No slider list found" without them).
+            skip: &["md", "cmd"],
         }],
         moves: &[],
         requires: &["vise"],
@@ -475,6 +478,19 @@ struct Record {
     sha256: String,
     /// The files, as `runner/...` and `mods/...`.
     files: Vec<String>,
+    /// What the launcher took of the mod's file when it was installed ([`take_revision`]): an
+    /// older one is installed again before the next start, though its version is the newest.
+    #[serde(default)]
+    take: u32,
+}
+
+/// The launcher's way of taking a mod from its file, counted up when it takes more: 1, Modmee's
+/// .txt files (14 Dec 2026: "Any person" was empty, its list left out).
+fn take_revision(id: &str) -> u32 {
+    match id {
+        "modmee" => 1,
+        _ => 0,
+    }
 }
 
 fn record(id: &str) -> Option<Record> {
@@ -1005,6 +1021,7 @@ fn install_now(def: &ModDef) -> Result<(), String> {
         asset: found.asset,
         sha256,
         files,
+        take: take_revision(def.id),
     };
     std::fs::write(
         record_file(def.id),
@@ -1113,7 +1130,10 @@ pub(crate) fn update_before_play() -> Vec<String> {
     let mut notes = Vec::new();
     let mut tags = known;
     for def in defs {
-        let have = record(def.id).map(|r| r.tag).unwrap_or_default();
+        let kept = record(def.id).unwrap_or_default();
+        let have = kept.tag.clone();
+        // Installed by an older launcher, which took less of the mod's file: again.
+        let stale = kept.take < take_revision(def.id);
         let tag = match newest.remove(def.id) {
             Some(Ok(tag)) => tag,
             Some(Err(error)) => {
@@ -1132,7 +1152,7 @@ pub(crate) fn update_before_play() -> Vec<String> {
             }
         };
         tags.insert(def.id.to_owned(), tag.clone());
-        if tag == have {
+        if tag == have && !stale {
             continue;
         }
         WORK.lock().unwrap().insert(def.id.to_owned(), Work::Busy);
@@ -3854,6 +3874,43 @@ mod tests {
                 "runner/plugins/modmee_core/x.dat"
             ]
         );
+    }
+
+    #[test]
+    fn modmee_gets_its_list_of_people_and_its_sliders() {
+        // Modmee 0.31.21's release file, its plugins folder (14 Dec 2026: "Any person" empty and
+        // "No slider list found" with only the .asi, the DLL and the example translation).
+        let def = find("modmee").unwrap();
+        let zip = names(&[
+            "README.md",
+            "plugins/modmee.asi",
+            "plugins/modmee_controls_default.txt",
+            "plugins/modmee_controls_default_072b3ff4.txt",
+            "plugins/modmee_core/modmee_core.dll",
+            "plugins/modmee_language.example.tsv",
+            "plugins/modmee_people.txt",
+            "plugins/modmee_src_shape.txt",
+            "source/src/plugin.cpp",
+        ]);
+        let to: Vec<String> = plan(def, &zip).into_iter().map(|(t, _)| t).collect();
+        assert_eq!(
+            to,
+            [
+                "runner/plugins/modmee.asi",
+                "runner/plugins/modmee_controls_default.txt",
+                "runner/plugins/modmee_controls_default_072b3ff4.txt",
+                "runner/plugins/modmee_core/modmee_core.dll",
+                "runner/plugins/modmee_language.example.tsv",
+                "runner/plugins/modmee_people.txt",
+                "runner/plugins/modmee_src_shape.txt",
+            ]
+        );
+        // Installed by a launcher that left them out: installed again before the next start.
+        let old: Record =
+            serde_json::from_str(r#"{"tag":"v0.31.21","asset":"a","sha256":"b","files":[]}"#)
+                .unwrap();
+        assert!(old.take < take_revision("modmee"));
+        assert_eq!(take_revision("vise"), 0);
     }
 
     #[test]
