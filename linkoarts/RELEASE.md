@@ -1,9 +1,15 @@
 **English** · [Русский ниже](#русский)
 
-> **0.48.17 (test): no cheat menus on LinkoArts' servers.** On a server whose locks hold `menu`, F10's Linkomods (the
-> mods' settings changed from the game) says «disabled on the server»; the picture, the controls, the FPS and the camera
-> stay. A server that refuses the game for files it does not allow says which, large, and what to do. The shader heap
-> window's answer and how nv-profile went are in the log.
+> **0.48.17: no cheat menus on LinkoArts' servers, the RP server's windows, switching the character.**
+> - On a server whose locks hold `menu`, F10's Linkomods (the mods' settings changed from the game) says «disabled on the
+>   server»; the picture, the controls, the FPS and the camera stay. A server that refuses the game for files it does not
+>   allow says which, large, and what to do.
+> - The RP server: a new character (first and last name, date of birth, sex, then the look) made before the lobby, the
+>   passport; the RP chat (/me, /do, /s, /w, /b, /try); Home → «Money» (cash and bank, the log, handing cash over, a
+>   transfer by account number, paying in and taking out, each confirmed) and «Documents»; «Unconscious» with its timer,
+>   a medic or the hospital; raising another player; the admin jail's band. The RP save profile starts from the shared base.
+> - Home → «Character»: switching between Jason and Lucia.
+> - The shader heap window's answer and how nv-profile went are in the log.
 
 > **0.48.16: the game itself offers to raise a small NVIDIA shader cache.** In players' reports a 512 MB shader heap
 > gave 21 "device lost" crashes in 10 sessions (2048 MB: 10 in 173), and most such players run an old launcher that never
@@ -409,10 +415,16 @@
 
 ## Русский
 
-> **0.48.17 (тест): никаких чит-меню на серверах LinkoArts.** На сервере с замком `menu` вкладка Linkomods в F10
-> (настройки модов из игры) показывает «отключено на сервере»; графика, управление, FPS и камера остаются. Если сервер не
-> пустил из-за посторонних файлов, игра крупно называет их и говорит, что делать. Ответ окна кэша шейдеров и итог
-> nv-profile пишутся в журнал.
+> **0.48.17: без чит-меню на серверах LinkoArts, окна РП-сервера, смена персонажа.**
+> - На сервере с замком `menu` вкладка Linkomods в F10 (настройки модов из игры) показывает «отключено на сервере»;
+>   графика, управление, FPS и камера остаются. Если сервер не пустил из-за посторонних файлов, игра крупно называет их
+>   и говорит, что делать.
+> - РП-сервер: создание персонажа (имя, фамилия, дата рождения, пол, затем внешность) ещё до лобби, паспорт; РП-чат
+>   (/me, /do, /s, /w, /b, /try); Home → «Деньги» (наличные и банк, журнал, передать наличные, перевод по номеру счёта,
+>   положить на счёт и снять, всё с подтверждением) и «Документы»; «Без сознания» с таймером, медиком и больницей;
+>   помощь лежащему; полоса админ-тюрьмы. Сохранения РП начинаются с общей базы.
+> - Home → «Персонаж»: смена Джейсона и Люсии.
+> - Ответ окна кэша шейдеров и итог nv-profile пишутся в журнал.
 
 > **0.48.16: игра сама предлагает поднять маленький кэш шейдеров NVIDIA.** В отчётах игроков кэш 512 МБ дал 21 вылет
 > «видеокарта отвалилась» на 10 сессий (2048 МБ — 10 на 173), и почти у всех таких игроков старый лаунчер, который не
