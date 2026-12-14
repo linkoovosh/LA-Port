@@ -821,6 +821,8 @@ export interface UpdateNotes {
   partial: boolean
   category: "maintenance" | "other"
   commits: { sha: string; title: string; parent_count: number }[]
+  /** LinkoArts build: its releases' texts (Markdown, RELEASE.md) after the installed one, newest first; `text` null when only the number is known. */
+  releases?: { version: string; text: string | null }[]
 }
 
 /** What a crash of LinkoArts build was (src-tauri/src/launcher/crash.rs); its advice is `linko.crash.kinds.<kind>`. */

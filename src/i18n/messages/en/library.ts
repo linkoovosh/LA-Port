@@ -139,6 +139,13 @@ export default {
       "partial": "Partial results; classification unavailable. See the full comparison.",
       "rateLimit": "GitHub request limit reached. Try again in 15 minutes.",
       "missingBase": "Installed commit missing or unavailable; exact comparison unavailable.",
+      "releaseCount": {"one":"What's new? ({count} release)","other":"What's new? ({count} releases)"},
+      "releaseList": "Releases",
+      "version": "Version {version}",
+      "noText": "This release's text is not available now.",
+      "noTexts": "GitHub did not answer, so some releases show only their numbers (from the MurCHAT mirror or the last list).",
+      "allReleases": "All releases on GitHub",
+      "offline": "No connection. The list of changes will show once GitHub or the MurCHAT mirror can be reached.",
       "diverged": "History diverged or was rewritten; exact installed-to-new comparison unavailable.",
       "unavailable": "Update details unavailable for this project.",
       "error": "Could not load changes. Try again in 15 minutes."

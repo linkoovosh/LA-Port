@@ -1,5 +1,5 @@
-import { ChevronDown, ExternalLink, GitCommitHorizontal } from "lucide-react"
-import { useEffect, useState } from "react"
+import { ChevronDown, ExternalLink, GitCommitHorizontal, Tag } from "lucide-react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { useT } from "@/i18n"
 import { inTauri, openUrl } from "@/lib/api"
@@ -38,7 +38,7 @@ export function ProjectUpdateNotes({ project: p }: { project: Project }) {
     <details className="group/changes mt-3 min-w-0 border-t border-warn/15 pt-1 text-caption text-fg-3" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm py-2 text-secondary font-medium text-fg-2 transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
         <GitCommitHorizontal className="size-3.5 shrink-0 text-fg-3" aria-hidden />
-        <span>{notes ? t("library.overview.changes.count", { count: notes.total }) : t("library.overview.changes.title")}</span>
+        <span>{notes ? t(notes.releases ? "library.overview.changes.releaseCount" : "library.overview.changes.count", { count: notes.total }) : t("library.overview.changes.title")}</span>
         <ChevronDown className="ml-auto size-4 shrink-0 text-fg-3 transition-transform group-open/changes:rotate-180 motion-reduce:transition-none" aria-hidden />
       </summary>
       {open && <UpdateNotesContent notes={notes} error={error} />}
@@ -50,12 +50,13 @@ export function ProjectUpdateNotes({ project: p }: { project: Project }) {
 export function UpdateNotesContent({ notes, error }: { notes: UpdateNotes | null; error: string | null }) {
   const t = useT()
   const [showMerges, setShowMerges] = useState(false)
-  const issue = error === "rateLimit" ? "rateLimit" : error === "missingBase" ? "missingBase" : error === "diverged" ? "diverged" : error === "unavailable" ? "unavailable" : "error"
+  const issue = error === "rateLimit" ? "rateLimit" : error === "missingBase" ? "missingBase" : error === "diverged" ? "diverged" : error === "unavailable" ? "unavailable" : error === "offline" ? "offline" : "error"
   if (error || !notes) return (
     <div className="py-2" role="status" aria-busy={!error}>
       <p>{error ? t(`library.overview.changes.${issue}`) : t("library.overview.changes.loading")}</p>
     </div>
   )
+  if (notes.releases) return <ReleaseNotes notes={notes} releases={notes.releases} />
   const hasMerges = notes.commits.some((c) => c.parent_count > 1)
   const commits = visibleCommits(notes.commits, showMerges)
   return (
@@ -93,4 +94,53 @@ export function UpdateNotesContent({ notes, error }: { notes: UpdateNotes | null
       </div>
     </div>
   )
+}
+
+/** LinkoArts build's releases after the installed one, newest first, each with its own text. */
+function ReleaseNotes({ notes, releases }: { notes: UpdateNotes; releases: NonNullable<UpdateNotes["releases"]> }) {
+  const t = useT()
+  return (
+    <div className="min-w-0 space-y-3 pt-1">
+      {notes.partial && <p role="status">{t("library.overview.changes.noTexts")}</p>}
+      <ul className="max-h-80 space-y-4 overflow-y-auto overscroll-contain pr-2" aria-label={t("library.overview.changes.releaseList")} tabIndex={0} data-selectable>
+        {releases.map((r) => (
+          <li key={r.version} className="flex items-start gap-3">
+            <Tag className="mt-0.5 size-4 shrink-0 text-fg-4" aria-hidden />
+            <div className="min-w-0 flex-1 space-y-2">
+              {r.text
+                ? paragraphs(r.text).map((p, i) => <p key={i} className="text-body leading-relaxed break-words text-fg [overflow-wrap:anywhere]">{inline(p)}</p>)
+                : <p className="text-body text-fg">{t("library.overview.changes.version", { version: r.version })} <span className="text-caption text-fg-4">{t("library.overview.changes.noText")}</span></p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end border-t border-warn/15 pt-3">
+        <Button size="sm" variant="ghost" className="-mr-2 h-auto max-w-full py-1 text-caption whitespace-normal text-right" onClick={() => void openUrl(notes.url)}>
+          {t("library.overview.changes.allReleases")}<ExternalLink aria-hidden />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** RELEASE.md's paragraphs: blank lines part them, its lines within one are wrapped at 120. */
+export function paragraphs(text: string): string[] {
+  return text.split(/\n\s*\n/).map((p) => p.split("\n").map((l) => l.trim()).join(" ").trim()).filter(Boolean)
+}
+
+/** The Markdown RELEASE.md uses within a line: **bold**, `code`, and links shown as their words. */
+export function inline(text: string): ReactNode[] {
+  const out: ReactNode[] = []
+  const pattern = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\([^)]*\)/g
+  let at = 0
+  for (const m of text.matchAll(pattern)) {
+    if (m.index > at) out.push(text.slice(at, m.index))
+    const key = out.length
+    if (m[1] !== undefined) out.push(<strong key={key} className="font-semibold">{inline(m[1]).map((n, i) => <Fragment key={i}>{n}</Fragment>)}</strong>)
+    else if (m[2] !== undefined) out.push(<code key={key} className="rounded-sm bg-fill-2 px-1 font-mono text-caption">{m[2]}</code>)
+    else out.push(m[3])
+    at = m.index + m[0].length
+  }
+  if (at < text.length) out.push(text.slice(at))
+  return out
 }

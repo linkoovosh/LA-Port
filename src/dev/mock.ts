@@ -4,6 +4,7 @@
 // · job (the download running) · nonvidia (installed, NVIDIA's files not fetched)
 // · other (a build the player added by link is listed too).
 // ?lang=ru or ?lang=en starts in that language, as if the player had chosen it.
+// ?state=update&built=v0.48.11&update=v0.48.16 shows What's new? for those releases; &notes=mirror or &notes=offline: GitHub not reached.
 
 import { isLocale, systemLocale } from "@/i18n/locales"
 import { PORTWATCH_SAMPLE } from "./portwatch-sample"
@@ -136,7 +137,7 @@ const state = {
   proxyUrl: "",
   installed: mode !== "fresh",
   built: (params.get("built") ?? (promo ? (mode === "update" ? "v0.48.2" : "v0.48.3") : "v0.10")) as string | null,
-  update: (mode === "update" ? (promo ? "v0.48.3" : "v0.11") : null) as string | null,
+  update: (mode === "update" ? params.get("update") ?? (promo ? "v0.48.3" : "v0.11") : null) as string | null,
   previous: null as string | null,
   gameDir: mode === "fresh" ? "" : promo ? "D:\\Games" : "D:\\Games\\Game",
   job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : null) as null | { repo: string; stage: string; stoppable?: boolean },
@@ -777,7 +778,11 @@ async function act(a: Action): Promise<unknown> {
 
 export const mockBackend = {
   // No installed Git commits in the browser mock; preserve the neutral fallback.
-  projectUpdateNotes: async (_repo: string): Promise<UpdateNotes> => { throw "unavailable" },
+  projectUpdateNotes: async (repo: string): Promise<UpdateNotes> => {
+    if (repo !== REPO || !state.built || !state.update) throw "unavailable"
+    if (params.get("notes") === "offline") throw "offline"
+    return mockReleaseNotes(state.built, state.update, params.get("notes") === "mirror")
+  },
   snapshot: async () => snapshot(),
   act,
   log: async (from: number): Promise<LogView> => ({ from, lines: state.log.slice(from), omitted: 0 }),
@@ -802,4 +807,17 @@ function cleanupView(): CleanupView {
     done: mockCleanup.done,
     error: null,
   }
+}
+
+/** LinkoArts build's releases between two tags (`?built=v0.48.11`), as the launcher reads them from GitHub; `mirror`: GitHub not reached, the number only. */
+function mockReleaseNotes(built: string, update: string, mirror: boolean): UpdateNotes {
+  const ru = (state.language ?? systemLocale(state.systemLanguages)) === "ru"
+  const patch = (tag: string) => Number(/^v0\.48\.(\d+)$/.exec(tag)?.[1] ?? NaN)
+  const [from, to] = [patch(built), patch(update)]
+  const versions = Number.isFinite(from) && Number.isFinite(to) ? Array.from({ length: Math.max(0, to - from) }, (_, i) => `0.48.${to - i}`) : [update.replace(/^v/, "")]
+  const text = (v: string) => ru
+    ? `**${v}: меньше вылетов \`+0x2279daa\` на картах 6-8 ГБ.** Пока игра подгружает место вокруг, она держит\nменьше памяти; в отчётах игроков таких вылетов стало меньше.\n\nС LinkoArts Launcher 0.8.8.`
+    : `**${v}: fewer \`+0x2279daa\` crashes on 6-8 GB cards.** While the game streams in the place around it, it holds\nless memory; players' reports show fewer such crashes.\n\nWith LinkoArts Launcher 0.8.8.`
+  const releases = mirror ? [{ version: update.replace(/^v/, ""), text: null }] : versions.map((v) => ({ version: v, text: text(v) }))
+  return { base: built, head: update, url: `https://github.com/${REPO}/releases`, total: releases.length, files: 0, partial: mirror, category: "other", commits: [], releases }
 }

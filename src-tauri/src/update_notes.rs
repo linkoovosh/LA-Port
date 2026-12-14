@@ -18,6 +18,17 @@ pub(crate) struct Notes {
     partial: bool,
     category: &'static str,
     commits: Vec<Commit>,
+    /// LinkoArts build: its releases' own texts between the installed and the new one, newest
+    /// first, in place of commits (its versions are tags of releases, not commits).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    releases: Option<Vec<ReleaseNote>>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct ReleaseNote {
+    /// "0.48.16".
+    version: String,
+    /// The release's text, Markdown as RELEASE.md has it; none when only its number is known.
+    text: Option<String>,
 }
 #[derive(Clone, Serialize)]
 struct Commit {
@@ -103,6 +114,10 @@ fn cached(
 
 fn fetch(key: &Key) -> Result<Notes, String> {
     let (repo, _, base, head) = key;
+    if crate::launcher::linko::is(repo) {
+        let russian = crate::i18n::current() == crate::i18n::Locale::Ru;
+        return linko_notes(base, head, russian);
+    }
     let repo = repository(repo).ok_or("unavailable")?;
     if !sha(base) || !sha(head) {
         return Err("missingBase".into());
@@ -180,12 +195,288 @@ fn summarize(repo: &str, base: &str, head: &str, data: Compare) -> Result<Notes,
                 title: c.commit.message.lines().next().unwrap_or("").to_owned(),
             })
             .collect(),
+        releases: None,
     })
+}
+
+/// A release of LinkoArts build as GitHub lists it: its tag and its text (the build's
+/// `linkoarts/RELEASE.md`, every version's part of it, English then `## Русский`).
+#[derive(Deserialize)]
+struct BuildRelease {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+/// What is new from the installed release `base` to `head` ("v0.48.11" → "v0.48.16"): the
+/// releases' texts from GitHub's list (or the one kept from an earlier look, when GitHub does
+/// not answer), else at least the new version's number from the MurCHAT mirror.
+fn linko_notes(base: &str, head: &str, russian: bool) -> Result<Notes, String> {
+    let max_age = Duration::from_secs(300);
+    let releases = crate::github::releases(max_age)
+        .ok()
+        .and_then(|list| serde_json::from_str::<Vec<BuildRelease>>(&list).ok());
+    let notes = match releases {
+        Some(releases) => between(&releases, base, head, russian),
+        // Neither GitHub nor a list kept from it: the mirror names the newest build, no texts.
+        None => match crate::mirror::item("build") {
+            Ok(item) if item.tag.eq_ignore_ascii_case(head) => vec![ReleaseNote {
+                version: version_of(head).to_owned(),
+                text: None,
+            }],
+            _ => return Err("offline".into()),
+        },
+    };
+    Ok(Notes {
+        base: base.into(),
+        head: head.into(),
+        url: format!(
+            "https://github.com/{}/releases",
+            crate::launcher::linko::REPO
+        ),
+        total: notes.len(),
+        files: 0,
+        partial: notes.iter().any(|note| note.text.is_none()),
+        category: "other",
+        commits: Vec::new(),
+        releases: Some(notes),
+    })
+}
+
+/// "v0.48.16" → "0.48.16".
+fn version_of(tag: &str) -> &str {
+    tag.strip_prefix(['v', 'V']).unwrap_or(tag)
+}
+
+/// A version's numbers ("0.48" and "0.48.0" are the same); none for what is no version.
+fn numbers(version: &str) -> Option<Vec<u64>> {
+    let mut parts: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().ok())
+        .collect::<Option<_>>()?;
+    while parts.len() > 1 && parts.last() == Some(&0) {
+        parts.pop();
+    }
+    Some(parts)
+}
+
+/// The releases after `base` up to `head`, newest first, each with its text in the player's
+/// language: from `head`'s own text, which carries every version's part, else from the
+/// release's own. A version only listed (a release whose text was not read) keeps its number.
+fn between(releases: &[BuildRelease], base: &str, head: &str, russian: bool) -> Vec<ReleaseNote> {
+    let (Some(from), Some(to)) = (numbers(version_of(base)), numbers(version_of(head))) else {
+        return Vec::new();
+    };
+    let wanted = |version: &str| numbers(version).is_some_and(|v| v > from && v <= to);
+    let mut found: Vec<(Vec<u64>, ReleaseNote)> = Vec::new();
+    let mut add = |version: &str, text: Option<String>| {
+        let Some(key) = numbers(version).filter(|_| wanted(version)) else {
+            return;
+        };
+        match found.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, note)) if note.text.is_none() => note.text = text,
+            Some(_) => {}
+            None => found.push((
+                key,
+                ReleaseNote {
+                    version: version.to_owned(),
+                    text,
+                },
+            )),
+        }
+    };
+    let releases: Vec<&BuildRelease> = releases
+        .iter()
+        .filter(|r| !r.draft && version_of(&r.tag_name).starts_with(|c: char| c.is_ascii_digit()))
+        .collect();
+    let newest = releases
+        .iter()
+        .find(|r| r.tag_name.eq_ignore_ascii_case(head))
+        .copied();
+    for release in newest.into_iter().chain(releases.iter().copied()) {
+        for (version, text) in parts(release.body.as_deref().unwrap_or(""), russian) {
+            add(&version, Some(text));
+        }
+    }
+    for release in &releases {
+        add(version_of(&release.tag_name), None);
+    }
+    // The new release itself, even when the list read is older than it.
+    add(version_of(head), None);
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, note)| note).collect()
+}
+
+/// RELEASE.md's part for each version, in the player's language: the English part comes first
+/// and the Russian one after `## Русский`. A part starts at a quoted line in bold that begins with
+/// the version (`> **0.48.16: …**`) and ends at the next one, a heading or a rule.
+fn parts(body: &str, russian: bool) -> Vec<(String, String)> {
+    let lines: Vec<&str> = body.lines().collect();
+    let russian_at = lines
+        .iter()
+        .position(|line| line.trim_end() == "## Русский");
+    let section = match (russian, russian_at) {
+        (true, Some(at)) => &lines[at + 1..],
+        (_, Some(at)) => &lines[..at],
+        (_, None) => &lines[..],
+    };
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut open = false;
+    for line in section {
+        if let Some(version) = part_start(line) {
+            out.push((version, Vec::new()));
+            open = true;
+        } else if line.starts_with('#') || line.trim() == "---" {
+            open = false;
+            continue;
+        }
+        if !open {
+            continue;
+        }
+        let text = line
+            .trim_start_matches('>')
+            .strip_prefix(' ')
+            .unwrap_or(line.trim_start_matches('>'));
+        if let Some((_, lines)) = out.last_mut() {
+            lines.push(text.trim_end().to_owned());
+        }
+    }
+    out.into_iter()
+        .map(|(version, lines)| (version, lines.join("\n").trim().to_owned()))
+        .filter(|(_, text)| !text.is_empty())
+        .collect()
+}
+
+/// `> **0.48.16: …` or `> **0.41 fixes …` → "0.48.16"; a version that is only mentioned in bold
+/// (`> **0.7.5**: …`, the launcher's) starts no part.
+fn part_start(line: &str) -> Option<String> {
+    let rest = line.strip_prefix('>')?.trim_start().strip_prefix("**")?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    let version = rest[..end].trim_end_matches('.');
+    let after = rest[end..].chars().next();
+    (numbers(version).is_some() && version.contains('.') && matches!(after, Some(':' | ' ')))
+        .then(|| version.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RELEASE.md as the build's releases carry it, from 0.48.11 to 0.48.16.
+    fn body(newest: u32) -> String {
+        let mut text = String::from("**English** · [Русский ниже](#русский)\n\n");
+        for n in (11..=newest).rev() {
+            text += &format!("> **0.48.{n}: fix {n}.** Details of {n},\n> on two lines.\n\n");
+        }
+        text += "> **0.44: keys.** Old.\n> **0.7.5**: the launcher's, in 0.44's part.\n\n### Earlier, in 0.38\n\nNot a part.\n\n## Русский\n\n";
+        for n in (11..=newest).rev() {
+            text += &format!("> **0.48.{n}: правка {n}.** Подробно о {n}.\n\n");
+        }
+        text + "---\n\nLinkoArts-build.zip  SHA-256 `abc`\n"
+    }
+
+    fn release(tag: &str, body: Option<String>) -> BuildRelease {
+        BuildRelease {
+            tag_name: tag.into(),
+            draft: false,
+            body,
+        }
+    }
+
+    #[test]
+    fn linkoarts_build_says_what_is_new_from_its_releases_texts() {
+        let list: Vec<BuildRelease> = (11..=16)
+            .rev()
+            .map(|n| release(&format!("v0.48.{n}"), Some(body(n))))
+            .chain([release(
+                "launcher-v0.8.8",
+                Some("> **0.8.8: the launcher.**".into()),
+            )])
+            .collect();
+        let ru = between(&list, "v0.48.11", "v0.48.16", true);
+        let versions: Vec<&str> = ru.iter().map(|n| n.version.as_str()).collect();
+        assert_eq!(
+            versions,
+            ["0.48.16", "0.48.15", "0.48.14", "0.48.13", "0.48.12"]
+        );
+        assert_eq!(
+            ru[0].text.as_deref(),
+            Some("**0.48.16: правка 16.** Подробно о 16.")
+        );
+        let en = between(&list, "v0.48.11", "v0.48.16", false);
+        assert_eq!(
+            en[4].text.as_deref(),
+            Some("**0.48.12: fix 12.** Details of 12,\non two lines.")
+        );
+        // One step, and nothing when the installed one is the newest or newer.
+        assert_eq!(between(&list, "v0.48.15", "v0.48.16", false).len(), 1);
+        assert!(between(&list, "v0.48.16", "v0.48.16", false).is_empty());
+        // The launcher's own version in bold is no part, and the file list after the rule none.
+        let old = parts(&body(16), false);
+        assert_eq!(
+            old.last().unwrap(),
+            &(
+                "0.44".to_owned(),
+                "**0.44: keys.** Old.\n**0.7.5**: the launcher's, in 0.44's part.".to_owned()
+            )
+        );
+        assert!(parts(&body(16), true)
+            .iter()
+            .all(|(_, text)| !text.contains("SHA-256")));
+        // A text that does not say "## Русский": its English part for everyone.
+        assert_eq!(
+            parts("> **0.48.12: only English.**", true),
+            [(
+                "0.48.12".to_owned(),
+                "**0.48.12: only English.**".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn linkoarts_build_versions_without_a_text_keep_their_numbers() {
+        // The list kept from an earlier look knows 0.48.14 at most; the mirror says 0.48.16.
+        let kept = vec![
+            release("v0.48.14", Some(body(14))),
+            release("v0.48.13", None),
+            release("v0.48.12", Some(String::new())),
+        ];
+        let notes = between(&kept, "v0.48.11", "v0.48.16", true);
+        let got: Vec<(&str, bool)> = notes
+            .iter()
+            .map(|n| (n.version.as_str(), n.text.is_some()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("0.48.16", false),
+                ("0.48.14", true),
+                ("0.48.13", true),
+                ("0.48.12", true)
+            ]
+        );
+        // A text is found in another release's body when the release's own has none.
+        assert_eq!(
+            notes[2].text.as_deref(),
+            Some("**0.48.13: правка 13.** Подробно о 13.")
+        );
+        // Versions compare by number, not by letters: 0.48.9 is before 0.48.10.
+        let list = vec![
+            release("v0.48.10", None),
+            release("v0.48.9", None),
+            release("v0.48", None),
+        ];
+        let got: Vec<String> = between(&list, "v0.48", "v0.48.10", false)
+            .into_iter()
+            .map(|n| n.version)
+            .collect();
+        assert_eq!(got, ["0.48.10", "0.48.9"]);
+        assert!(between(&list, "zip", "v0.48.10", false).is_empty());
+    }
     fn comparison(status: &str, paths: &[(&str, Option<&str>)]) -> Compare {
         Compare {
             status: status.into(),

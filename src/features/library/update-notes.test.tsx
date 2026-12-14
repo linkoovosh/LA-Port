@@ -2,7 +2,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import { renderToStaticMarkup } from "react-dom/server"
 import { setLocale, t } from "@/i18n"
 import type { Project, UpdateNotes } from "@/lib/types"
-import { ProjectUpdateNotes, UpdateNotesContent, visibleCommits } from "./update-notes"
+import { ProjectUpdateNotes, UpdateNotesContent, inline, paragraphs, visibleCommits } from "./update-notes"
 
 const state = vi.hoisted(() => ({ screenshot: false }))
 vi.mock("@/lib/store", () => ({ useStore: (select: (s: typeof state) => unknown) => select(state) }))
@@ -114,4 +114,41 @@ it.each([
 ])("uses %s plural rules for %s commits", (locale, count, expected) => {
   setLocale(String(locale))
   expect(t("library.overview.changes.count", { count })).toBe(expected)
+})
+
+const releases: NonNullable<UpdateNotes["releases"]> = [16, 15, 14, 13, 12].map((n) => ({
+  version: `0.48.${n}`,
+  text: `**0.48.${n}: правка ${n}.** Вылет \`+0x4aad563\` при поиске\nмашин рядом.\n\nС [LinkoArts Launcher](https://example.com) 0.8.8.`,
+}))
+const build: UpdateNotes = { base: "v0.48.11", head: "v0.48.16", url: "https://github.com/linkoovosh/LinkoArts-build/releases", total: 5, files: 0, partial: false, category: "other", commits: [], releases }
+
+it("shows LinkoArts build's releases newest first with their texts, not commits", () => {
+  setLocale("ru")
+  const html = renderToStaticMarkup(<UpdateNotesContent notes={build} error={null} />)
+  const at = [16, 15, 14, 13, 12].map((n) => html.indexOf(`0.48.${n}: правка ${n}.`))
+  expect(at.every((i) => i > 0)).toBe(true)
+  expect([...at].sort((a, b) => a - b)).toEqual(at)
+  expect(html).toContain('<strong class="font-semibold">0.48.16: правка 16.</strong>')
+  expect(html).toContain(">+0x4aad563</code>")
+  expect(html).toContain("при поиске машин рядом.")
+  expect(html).toContain("С LinkoArts Launcher 0.8.8.")
+  expect(html).not.toContain("example.com")
+  expect(html).toContain("Все выпуски на GitHub")
+  expect(html).not.toContain("коммит")
+  expect(html).not.toContain(t("library.overview.changes.missingBase"))
+  expect(t("library.overview.changes.releaseCount", { count: 5 })).toBe("Что нового? (5 выпусков)")
+})
+
+it("says a release's number when only the mirror was reached, and no commit when offline", () => {
+  const mirror = renderToStaticMarkup(<UpdateNotesContent notes={{ ...build, total: 1, partial: true, releases: [{ version: "0.48.16", text: null }] }} error={null} />)
+  expect(mirror).toContain("Version 0.48.16")
+  expect(mirror).toContain("MurCHAT mirror")
+  const offline = renderToStaticMarkup(<UpdateNotesContent notes={null} error="offline" />)
+  expect(offline).toContain("No connection")
+  expect(offline).not.toContain("commit")
+})
+
+it("joins RELEASE.md's wrapped lines and keeps its paragraphs", () => {
+  expect(paragraphs("a\nb\n\n c \n")).toEqual(["a b", "c"])
+  expect(renderToStaticMarkup(<p>{inline("x **b `c`** [w](u) y")}</p>)).toBe('<p>x <strong class="font-semibold">b <code class="rounded-sm bg-fill-2 px-1 font-mono text-caption">c</code></strong> w y</p>')
 })
