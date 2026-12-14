@@ -51,7 +51,7 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 37] = [
+const RUNTIME_ONLY: [&str; 42] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -84,6 +84,20 @@ const RUNTIME_ONLY: [&str; 37] = [
     // texture is made with the same description either way, so no
     // pipeline's description or translation follows from it.
     "LARP_COMMITTED_RT_PLACED_TEST",
+    // LinkoArts' switches of 0.48.19, none in a pipeline's description or a
+    // translation: frame generation's lists as flights (larp #6189), the
+    // guards of binds and of lists (#6324, #6533), every picture held to the
+    // screen's refresh (the menu's «Vertical sync»), and device-removed data
+    // (the launcher sets it the run after a loss; it notes what lists run and
+    // names objects, never what a pipeline is). Left in the identity, each
+    // change of one threw the warm manifest away and the next start made the
+    // drawn pipelines' descriptions again: hitches on the first run after an
+    // update or a crash.
+    "LARP_FG_FLIGHT",
+    "LARP_BIND_GUARDS",
+    "LARP_LIST_GUARDS",
+    "LARP_NO_TEARING",
+    "LARP_D3D12_DRED",
     // The CPU convolution reverb's bypass (`larp_hle` `dsp`) and the title's
     // recording-thread count (`apps/larp` `subrender`): neither reaches a
     // pipeline's description, so live A/B of either keeps the manifest.
@@ -872,6 +886,10 @@ mod tests {
                 base,
                 "LARP_COMMITTED_RT_PLACED_TEST={value} changed the identity"
             );
+            // LinkoArts' switches of 0.48.19 keep it too.
+            for name in ["LARP_FG_FLIGHT", "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_NO_TEARING", "LARP_D3D12_DRED"] {
+                assert_eq!(with(Some((name, value))), base, "{name}={value} changed the identity");
+            }
         }
     }
 
