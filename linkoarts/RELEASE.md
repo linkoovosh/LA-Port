@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.15: no more `+0x4aad563` crash when a vehicle without a known model is looked at.** The game's search for
+> entities near a point read the model of a vehicle whose model it did not know (a trainer's half-made plane) and
+> crashed; now, only there and only on the known 1.0.2.1 code, that entity is skipped the function's own way.
+> `LARP_ENTITY_FAULT=1` keeps the old crash.
+
 > **0.48.14: no more `+0x3de5030` / `+0x3de5cea` crash in some story scenes.** The game's script interpreter read an
 > empty pointer in a call the game itself made (prison scenes, a cutscene loading); the same players crashed on the
 > same scene every time. Now, only in exactly that call and only when the code is the known 1.0.2.1 code, that one
@@ -393,6 +398,10 @@
 ---
 
 ## Русский
+
+> **0.48.15: вылет `+0x4aad563` при поиске машин рядом.** Игра читала модель машины, которую не знает (недоделанный
+> самолёт стороннего тренера), и вылетала; теперь, только в этом месте и только на известном коде 1.0.2.1, такая
+> машина пропускается штатным выходом функции. `LARP_ENTITY_FAULT=1` возвращает прежний вылет.
 
 > **0.48.14: вылет `+0x3de5030` / `+0x3de5cea` в некоторых сценах сюжета.** Интерпретатор скриптов игры читал
 > пустой указатель в вызове, который сделала сама игра (тюремные сцены, загрузка ролика), и одни и те же игроки
