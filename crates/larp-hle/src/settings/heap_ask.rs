@@ -61,6 +61,30 @@ pub(super) fn note_refused(s: &mut State) {
     println!("settings       shader heap: not now ({n} of {MAX_REFUSALS})");
 }
 
+/// What the player answered the window. Players' reports of 14 Dec 2026 had the question in the
+/// log and nothing after it: the answer goes in the log too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    Raise,
+    NotNow,
+    /// Esc, the pad's B or the mouse's back.
+    Esc,
+}
+
+/// The log's line for an answer.
+pub(super) fn answer_line(a: Answer) -> &'static str {
+    match a {
+        Answer::Raise => "heap ask: raise",
+        Answer::NotNow => "heap ask: not now",
+        Answer::Esc => "heap ask: esc",
+    }
+}
+
+/// The answer, in the log.
+pub(super) fn note_answer(a: Answer) {
+    println!("settings       {}", answer_line(a));
+}
+
 /// What the window is to ask now, once a run (later calls answer none).
 pub(super) fn check(s: &mut State) -> Option<Ask> {
     if std::mem::replace(&mut s.menu.look.heap.checked, true) {
@@ -121,6 +145,13 @@ mod tests {
         assert_eq!(due(true, Some(Some(1024)), None, GB12, 0), Some(Ask { now: 1024, want: 2048 }));
         assert_eq!(due(true, Some(Some(1024)), None, GB8, 0), None);
         assert_eq!(due(true, Some(Some(2048)), None, GB16, 0), None);
+    }
+
+    #[test]
+    fn the_answer_is_said_in_the_log() {
+        assert_eq!(answer_line(Answer::Raise), "heap ask: raise");
+        assert_eq!(answer_line(Answer::NotNow), "heap ask: not now");
+        assert_eq!(answer_line(Answer::Esc), "heap ask: esc");
     }
 
     #[test]

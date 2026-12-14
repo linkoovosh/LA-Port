@@ -89,20 +89,23 @@ pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
     } else if act & (RIGHT | DOWN | NEXT_PAGE) != 0 {
         s.menu.look.heap.focus = (at + 1) % n;
     } else if act & CONFIRM != 0 {
-        press(s, list[at]);
+        press(s, list[at], false);
     } else if act & BACK != 0 {
-        press(s, if s.menu.look.heap.phase == Phase::Ask { Button::Later } else { Button::Close });
+        press(s, if s.menu.look.heap.phase == Phase::Ask { Button::Later } else { Button::Close }, true);
     }
 }
 
-fn press(s: &mut State, b: Button) {
+/// `b` pressed, `back`: by Esc (the pad's B, the mouse's back) rather than the button itself.
+fn press(s: &mut State, b: Button, back: bool) {
     match b {
         Button::Later => {
+            heap_ask::note_answer(if back { heap_ask::Answer::Esc } else { heap_ask::Answer::NotNow });
             heap_ask::note_refused(s);
             shut(s);
         }
         Button::Raise => {
             let Some(ask) = s.menu.look.heap.ask else { return };
+            heap_ask::note_answer(heap_ask::Answer::Raise);
             s.menu.look.heap.phase = Phase::Busy;
             heap_ask::start_raise(ask.want);
         }
