@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.18: a safer start after a crash.**
+> - If the game went down while it was building shaders, the next start builds them on 2 threads, not all of them.
+> - After a crash from the graphics card's short timeout (Windows' `TdrDelay`, 2 s by default), the game offers to raise
+>   it to 10 s (administrator rights; it takes effect from the next start of Windows). «Not now» and it does not ask
+>   again until another such crash.
+
 > **0.48.17: no cheat menus on LinkoArts' servers, the RP server's windows, switching the character.**
 > - On a server whose locks hold `menu`, F10's Linkomods (the mods' settings changed from the game) says «disabled on the
 >   server»; the picture, the controls, the FPS and the camera stay. A server that refuses the game for files it does not
@@ -414,6 +420,12 @@
 ---
 
 ## Русский
+
+> **0.48.18: безопаснее запуск после вылета.**
+> - Если игра упала во время сборки шейдеров, следующий запуск собирает их в 2 потока.
+> - После вылета из-за короткого таймаута видеокарты (`TdrDelay` в Windows, по умолчанию 2 с) игра предложит поднять
+>   его до 10 с (с правами администратора; действует со следующего запуска Windows). После «Не сейчас» не спрашивает
+>   до следующего такого вылета.
 
 > **0.48.17: без чит-меню на серверах LinkoArts, окна РП-сервера, смена персонажа.**
 > - На сервере с замком `menu` вкладка Linkomods в F10 (настройки модов из игры) показывает «отключено на сервере»;
