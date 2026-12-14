@@ -126,6 +126,8 @@ pub(in crate::settings) struct Menu {
     perks: Perks,
     /// The hint shown, by what it says (empty: none).
     hint: String,
+    /// The order back to the spawn point, waiting for the mod's answer.
+    spawn_asked: Option<u64>,
     /// The last grant seen in the status (`<id>:<state>`), to say once when one fails.
     grant_seen: String,
 }
@@ -138,6 +140,8 @@ enum Kind {
     Perk { item: &'static str, arg: String, title: String, group: String },
     /// A trip to the map's mark.
     Waypoint,
+    /// Back to the server's spawn point, free (`spawn_point`: the server moves the player).
+    SpawnPoint,
     /// A row of the welcome page's character section.
     Welcome(Item),
     Player(String),
@@ -344,6 +348,11 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 mark.reason = Some(t("player.refused.no_waypoint").to_owned());
             }
             out.push(mark);
+            out.push(Row {
+                icon: "door",
+                sub: t("player.spawn.sub").to_owned(),
+                ..row(t("player.spawn"), t("player.spawn.value"), Kind::SpawnPoint)
+            });
             if let Some(b) = m.bought.iter().rev().find(|b| b.item == TELEPORT_PLACE) {
                 let label = larp_core::i18n::format("player.again", &[&b.title]).trim_start_matches("↻ ").to_owned();
                 let sub = larp_core::i18n::format("player.again.at", &[&b.at]);
@@ -580,6 +589,15 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 return;
             }
             ask_buy(s, TELEPORT_WAYPOINT, String::new(), t("player.waypoint").to_owned(), t("player.effect.waypoint").to_owned(), a);
+        }
+        Kind::SpawnPoint => {
+            s.menu.note = Some(match linkomods::multi_command("spawn_point", &[]) {
+                Ok(id) => {
+                    m.spawn_asked = Some(id);
+                    t("player.spawn.going").to_owned()
+                }
+                Err(e) => e,
+            });
         }
         Kind::Player(name) => {
             m.who = Some(name);
@@ -925,6 +943,20 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             if failed {
                 let why = grant_why(&a.grant_reason);
                 super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), larp_core::i18n::format("player.grant.failed", &[&why]), now);
+            }
+        }
+    }
+    // The trip back to the spawn point: only a refusal is said (the move is the answer).
+    if let Some(id) = s.menu.look.player.spawn_asked
+        && let Some(rest) = lobby.and_then(|l| l.command.strip_prefix(&format!("{id}:")))
+    {
+        s.menu.look.player.spawn_asked = None;
+        if let Some(why) = rest.strip_prefix("error:") {
+            let why = refusal(why, 0, None);
+            if s.menu.look.player.open {
+                s.menu.note = Some(why);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), why, now);
             }
         }
     }
@@ -1355,7 +1387,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() || !r.sub.is_empty();
         let tall = if lines.len() > 1 {
             geo.s(18.0) + geo.s(30.0) * lines.len() as f32
-        } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint) {
+        } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint | Kind::SpawnPoint) {
             geo.s(58.0)
         } else if two {
             geo.s(64.0)
@@ -1425,7 +1457,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             lx = left + geo.s(32.0);
         }
         if !r.icon.is_empty() {
-            let big = !r.sub.is_empty() || matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint);
+            let big = !r.sub.is_empty() || matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint | Kind::SpawnPoint);
             let ts = geo.s(if big && v.page == Page::Main { 40.0 } else if big { 36.0 } else { 34.0 });
             let (tile, ink) = if picked {
                 (mix_rgb(ACCENT, WHITE, 0.2), WHITE)
@@ -1898,7 +1930,8 @@ mod tests {
         let rich = Account { mur_tokens: Some(40), ..a.clone() };
         assert_eq!(rows(&s.menu.look.player, &l, &rich)[0].reason.as_deref(), Some(t("player.refused.no_waypoint")));
         // A place: the dialog asks, «Купить» first.
-        s.menu.look.player.row = 1;
+        assert_eq!(rows(&s.menu.look.player, &l, &a)[1].kind, Kind::SpawnPoint, "free, right after the mark");
+        s.menu.look.player.row = 2;
         act_with(&mut s, CONFIRM, &l, &a);
         let Some(Dialog::Buy(b)) = &s.menu.look.player.dialog else { panic!("asked") };
         assert_eq!((b.item, b.arg.as_str(), b.price), (TELEPORT_PLACE, "airport", 5));
@@ -1923,7 +1956,7 @@ mod tests {
         assert!(s.menu.look.hud.toasts_for_test().iter().any(|t| t.contains("Аэропорт") || t.contains("airport")), "a notice once the menu is shut");
         // «Повторить» comes after the mark now.
         let list = rows(&s.menu.look.player, &l, &a);
-        assert!(matches!(&list[1].kind, Kind::Perk { arg, .. } if arg == "airport"));
+        assert!(matches!(&list[2].kind, Kind::Perk { arg, .. } if arg == "airport"));
         assert!(!tick(&mut s, now));
         assert!(tick(&mut s, now + DONE_FOR));
         assert!(s.menu.look.player.dialog.is_none());
