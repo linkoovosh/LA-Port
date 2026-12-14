@@ -2287,8 +2287,13 @@ pub fn log_removal_context() {
     }
     tracing::error!("device removal: {}", removal_context());
     crate::tdr::note_removal();
-    // LinkoArts: for the next run (fewer pipeline workers, the GPU timeout question).
-    crate::lastrun::removed(crate::pipeline::being_made(), crate::tdr::short());
+    // LinkoArts: for the next run (fewer pipeline workers, the GPU timeout question, device-removed
+    // data and the driver's question after a hang).
+    // SAFETY: a query without arguments of the device the static host holds for the run.
+    let hung = host_if_initialized()
+        .and_then(|host| unsafe { host.device.GetDeviceRemovedReason() }.err())
+        .is_some_and(|e| e.code() == DXGI_ERROR_DEVICE_HUNG);
+    crate::lastrun::removed(crate::pipeline::being_made(), crate::tdr::short(), hung);
     let line = match LINE.try_lock() {
         Ok(line) => line,
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
@@ -4923,9 +4928,38 @@ mod twin_copy_indices_tests {
 /// without, the program of each of the title's draws and dispatches
 /// ([`HostList::note_program`]), so the report of either names the programs
 /// the card stood in.
+///
+/// LinkoArts: also on, unasked, the run after one whose card hung (`crate::lastrun::dred_due`);
+/// `LARP_D3D12_DRED=0` keeps it off then too.
 pub(crate) fn dred_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| larp_core::switch::on("LARP_D3D12_DRED"))
+    *ON.get_or_init(|| {
+        if std::env::var_os("LARP_D3D12_DRED").is_some() {
+            return larp_core::switch::on("LARP_D3D12_DRED");
+        }
+        let due = crate::lastrun::dred_due();
+        if due {
+            tracing::info!("device-removed data on for this run: the last one lost the GPU with the card hung (linkoarts-last-run.txt)");
+        }
+        due
+    })
+}
+
+/// LinkoArts: the NVIDIA driver's version (`61742` for 617.42) when the card is an RTX 50
+/// (Blackwell) and the driver is older than 621, the drivers on which players' RTX 50 cards hung
+/// (`0x887A0006`) in six of seven reports of 15 Dec 2026; `None` otherwise, under Wine, or with no
+/// host device yet.
+pub(crate) fn old_blackwell_driver() -> Option<u32> {
+    let host = host_if_initialized()?;
+    if !host.is_nvidia_blackwell() {
+        return None;
+    }
+    host.nvidia_driver_version().filter(|v| driver_too_old(*v))
+}
+
+/// Older than 621.00 (the version as `nvidia_driver_version` gives it).
+fn driver_too_old(version: u32) -> bool {
+    version < 62100
 }
 
 /// Indirect mesh dispatches since the last frame line: the largest group
@@ -22711,5 +22745,16 @@ mod graphics_queue_lock_tests {
         }
         assert_eq!(overlap.load(Ordering::Relaxed), 0);
         assert_eq!(compute_done.load(Ordering::Relaxed), 2000);
+    }
+}
+
+#[cfg(test)]
+mod linkoarts_driver_tests {
+    #[test]
+    fn rtx_50_drivers_before_621_are_old() {
+        assert!(super::driver_too_old(61742));
+        assert!(super::driver_too_old(61692));
+        assert!(!super::driver_too_old(62100));
+        assert!(!super::driver_too_old(62147));
     }
 }

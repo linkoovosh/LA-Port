@@ -6,7 +6,8 @@
 //! * «Не сейчас» (or Esc): shut, not asked again in this run; the second time, never again.
 //!
 //! The same window asks to raise Windows' GPU timeout (`super::super::tdr_ask` says when): its
-//! timeout face, `tdr --delay 10` as Administrator, «Не сейчас» until the next such crash.
+//! timeout face, `tdr --delay 10` as Administrator, «Не сейчас» until the next such crash. Its
+//! driver face says to update an RTX 50's old NVIDIA driver after a hang, with «Понятно» alone.
 
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +47,8 @@ enum Topic {
     #[default]
     Heap,
     Tdr,
+    /// Update the NVIDIA driver (`ask.now`: its version, `61742` for 617.42).
+    Driver,
 }
 
 /// A button of the window.
@@ -57,8 +60,9 @@ enum Button {
 }
 
 /// The buttons of `phase`, left to right; the last is the main one.
-fn buttons(phase: &Phase) -> Vec<Button> {
+fn buttons(topic: Topic, phase: &Phase) -> Vec<Button> {
     match phase {
+        Phase::Ask if topic == Topic::Driver => vec![Button::Close],
         Phase::Ask => vec![Button::Later, Button::Raise],
         Phase::Busy => Vec::new(),
         Phase::Done(_) => vec![Button::Close],
@@ -75,6 +79,11 @@ pub(in crate::settings) fn open_tdr(s: &mut State, ask: Ask) {
     open_on(s, ask, Topic::Tdr);
 }
 
+/// Opens the window saying to update the NVIDIA driver, now `version`.
+pub(in crate::settings) fn open_driver(s: &mut State, version: u32) {
+    open_on(s, Ask { now: version, want: 0 }, Topic::Driver);
+}
+
 fn open_on(s: &mut State, ask: Ask, topic: Topic) {
     s.menu.note = None;
     let h = &mut s.menu.look.heap;
@@ -82,7 +91,7 @@ fn open_on(s: &mut State, ask: Ask, topic: Topic) {
     h.topic = topic;
     h.ask = Some(ask);
     h.phase = Phase::Ask;
-    h.focus = 1;
+    h.focus = buttons(topic, &Phase::Ask).len().saturating_sub(1);
 }
 
 /// How the raise went, once known: whether the picture changed.
@@ -93,6 +102,7 @@ pub(in crate::settings) fn poll(s: &mut State) -> bool {
     let taken = match s.menu.look.heap.topic {
         Topic::Heap => heap_ask::take_result(),
         Topic::Tdr => super::super::tdr_ask::take_result(),
+        Topic::Driver => None,
     };
     match taken {
         Some(raised) => {
@@ -106,7 +116,7 @@ pub(in crate::settings) fn poll(s: &mut State) -> bool {
 
 /// The window's share of a press.
 pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
-    let list = buttons(&s.menu.look.heap.phase);
+    let list = buttons(s.menu.look.heap.topic, &s.menu.look.heap.phase);
     let n = list.len();
     if n == 0 {
         // Waiting for Windows: nothing to press.
@@ -120,7 +130,8 @@ pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
     } else if act & CONFIRM != 0 {
         press(s, list[at], false);
     } else if act & BACK != 0 {
-        press(s, if s.menu.look.heap.phase == Phase::Ask { Button::Later } else { Button::Close }, true);
+        let ask = s.menu.look.heap.phase == Phase::Ask && s.menu.look.heap.topic != Topic::Driver;
+        press(s, if ask { Button::Later } else { Button::Close }, true);
     }
 }
 
@@ -134,6 +145,7 @@ fn press(s: &mut State, b: Button, back: bool) {
                     heap_ask::note_refused(s);
                 }
                 Topic::Tdr => super::super::tdr_ask::note_refused(s),
+                Topic::Driver => {}
             }
             shut(s);
         }
@@ -149,9 +161,15 @@ fn press(s: &mut State, b: Button, back: bool) {
                     println!("settings       GPU timeout: raise");
                     super::super::tdr_ask::start_raise(ask.want);
                 }
+                Topic::Driver => {}
             }
         }
-        Button::Close => shut(s),
+        Button::Close => {
+            if s.menu.look.heap.topic == Topic::Driver && s.menu.look.heap.phase == Phase::Ask {
+                super::super::tdr_ask::note_driver_seen(s);
+            }
+            shut(s);
+        }
     }
 }
 
@@ -210,6 +228,10 @@ fn words(phase: &Phase, ask: Ask) -> (String, Vec<(String, Rgb)>) {
 /// The words of `topic`'s face: the heap's keys `heap.*`, the timeout's `tdr.*`.
 fn words_on(topic: Topic, phase: &Phase, ask: Ask) -> (String, Vec<(String, Rgb)>) {
     let f = larp_core::i18n::format;
+    if topic == Topic::Driver {
+        let version = super::super::tdr_ask::version_text(ask.now);
+        return (f("driver.title", &[&version]), vec![(t("driver.text").to_owned(), (0xC3, 0xC2, 0xC6))]);
+    }
     let k = |key: &str| format!("{}.{key}", if topic == Topic::Tdr { "tdr" } else { "heap" });
     let title = f(&k("title"), &[&ask.now]);
     let lines = match phase {
@@ -228,9 +250,14 @@ fn view(s: &State) -> Option<HView> {
     let h = &s.menu.look.heap;
     let ask = h.ask?;
     let (title, lines) = words_on(h.topic, &h.phase, ask);
-    let list = buttons(&h.phase);
+    let list = buttons(h.topic, &h.phase);
     Some(HView {
-        caption: t(if h.topic == Topic::Tdr { "tdr.caption" } else { "heap.caption" }).to_owned(),
+        caption: t(match h.topic {
+            Topic::Heap => "heap.caption",
+            Topic::Tdr => "tdr.caption",
+            Topic::Driver => "driver.caption",
+        })
+        .to_owned(),
         title,
         lines,
         focus: h.focus.min(list.len().saturating_sub(1)),
@@ -240,6 +267,7 @@ fn view(s: &State) -> Option<HView> {
                 let label = match b {
                     Button::Later => t("heap.later"),
                     Button::Raise => t("heap.raise"),
+                    Button::Close if h.topic == Topic::Driver => t("driver.ok"),
                     Button::Close => t("heap.close"),
                 };
                 (b, label.to_owned())
@@ -293,7 +321,7 @@ fn paint_with_hits(v: &HView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     let small = (BODY_FACE, geo.px(22.0), 400);
     let mut y = y0 + geo.s(160.0);
     for (text, tone) in &v.lines {
-        for line in c.wrap(text, small, right - left).into_iter().take(4) {
+        for line in c.wrap(text, small, right - left).into_iter().take(5) {
             c.text(left, y, &line, small, *tone);
             y += geo.s(30.0);
         }
@@ -332,9 +360,9 @@ mod tests {
 
     #[test]
     fn the_window_asks_then_waits_then_says_how_it_went() {
-        assert_eq!(buttons(&Phase::Ask), [Button::Later, Button::Raise]);
-        assert!(buttons(&Phase::Busy).is_empty());
-        assert_eq!(buttons(&Phase::Done(Raised::Done)), [Button::Close]);
+        assert_eq!(buttons(Topic::Heap, &Phase::Ask), [Button::Later, Button::Raise]);
+        assert!(buttons(Topic::Heap, &Phase::Busy).is_empty());
+        assert_eq!(buttons(Topic::Heap, &Phase::Done(Raised::Done)), [Button::Close]);
         let (title, lines) = words(&Phase::Ask, ASK);
         assert!(title.contains("512"), "{title}");
         assert!(lines[0].0.contains("2048"), "{}", lines[0].0);
@@ -353,6 +381,16 @@ mod tests {
         assert_eq!(lines[0].0, larp_core::i18n::format("tdr.text", &[&2, &10]));
         assert_eq!(words_on(Topic::Tdr, &Phase::Done(Raised::Done), ask).1[0].0, larp_core::i18n::format("tdr.done", &[&10]));
         let v = HView { caption: t("tdr.caption").to_owned(), title, lines, buttons: vec![(Button::Later, "x".into()), (Button::Raise, "y".into())], focus: 1, text: 1.0 };
+        assert!(paint_with_hits(&v, 1920, 1080).is_some());
+    }
+
+    #[test]
+    fn the_driver_face_says_to_update_with_one_button() {
+        assert_eq!(buttons(Topic::Driver, &Phase::Ask), [Button::Close]);
+        let (title, lines) = words_on(Topic::Driver, &Phase::Ask, Ask { now: 61742, want: 0 });
+        assert_eq!(title, larp_core::i18n::format("driver.title", &[&"617.42"]));
+        assert_eq!(lines[0].0, t("driver.text"));
+        let v = HView { caption: t("driver.caption").to_owned(), title, lines, buttons: vec![(Button::Close, t("driver.ok").to_owned())], focus: 0, text: 1.0 };
         assert!(paint_with_hits(&v, 1920, 1080).is_some());
     }
 }

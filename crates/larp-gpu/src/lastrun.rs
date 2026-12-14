@@ -10,7 +10,15 @@
 //!   [`CAUTIOUS_WORKERS`] this run (`pipeline::make`), the driver's compiler under less load,
 //!   until a run reaches the world (players' reports of 14 Dec 2026: an RTX 3060 lost 17 minutes
 //!   into a cold rebuild of 57,000 pipelines on six workers);
-//! - lost with a short GPU timeout: the game offers to raise it (`larp_hle` `tdr_ask`).
+//! - lost with a short GPU timeout: the game offers to raise it (`larp_hle` `tdr_ask`);
+//! - lost with the card hung (`DXGI_ERROR_DEVICE_HUNG`, `0x887A0006`): device-removed data is on
+//!   this run ([`dred_due`], unless `LARP_D3D12_DRED` says otherwise), so another loss names the
+//!   command it stopped at; on an RTX 50 with a driver older than 621 the game asks to update the
+//!   driver instead of raising the timeout (players' reports of 15 Dec 2026: six of seven hangs
+//!   of an RTX 50 were on drivers 616 and 617, and a timeout of 10 s did not help).
+//!
+//! How the run before ended, and what this run does about it, is one line near the log's start
+//! (`last run`), so a crash report, which keeps only the start's first lines, has it.
 //!
 //! Written whole to a temporary name and renamed, so a run killed mid-write leaves the last
 //! whole file. Nothing here can stop a start: a file that cannot be read or written is as none.
@@ -37,6 +45,9 @@ pub struct Outcome {
     pub building: bool,
     /// Windows' GPU timeout was shorter than [`crate::tdr::ROOMY_DELAY`] when it was.
     pub short_tdr: bool,
+    /// The removal's reason was the card hung (`DXGI_ERROR_DEVICE_HUNG`). A file written before
+    /// 0.48.19 has no such line: false.
+    pub hung: bool,
 }
 
 impl Outcome {
@@ -50,15 +61,21 @@ impl Outcome {
         self.removed && self.short_tdr
     }
 
+    /// Lost with the card hung.
+    pub fn lost_hung(&self) -> bool {
+        self.removed && self.hung
+    }
+
     fn text(&self) -> String {
         let b = |v: bool| if v { 1 } else { 0 };
         format!(
-            "linkoarts-last-run=1\nstarted={}\nin_world={}\nremoved={}\nbuilding={}\nshort_tdr={}\n",
+            "linkoarts-last-run=1\nstarted={}\nin_world={}\nremoved={}\nbuilding={}\nshort_tdr={}\nhung={}\n",
             self.started,
             b(self.in_world),
             b(self.removed),
             b(self.building),
-            b(self.short_tdr)
+            b(self.short_tdr),
+            b(self.hung)
         )
     }
 
@@ -79,6 +96,11 @@ impl Outcome {
                 "removed" => o.removed = on,
                 "building" => o.building = on,
                 "short_tdr" => o.short_tdr = on,
+                // Not counted: a file of 0.48.18 has none.
+                "hung" => {
+                    o.hung = on;
+                    continue;
+                }
                 _ => continue,
             }
             seen += 1;
@@ -128,9 +150,58 @@ pub fn previous() -> Option<Outcome> {
     })
 }
 
-/// This run begins: the run before is read, then this one's file written.
+/// This run begins: the run before is read, then this one's file written; the `last run` line
+/// says how it ended and what this run does about it (once).
 pub fn start() {
-    let _ = previous();
+    static SAID: AtomicBool = AtomicBool::new(false);
+    let before = previous();
+    if SAID.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let file = path().map_or_else(|| "no folder for it".to_owned(), |p| p.display().to_string());
+    println!("last run       {}", said(before, crate::host::dred_on(), &file));
+}
+
+/// The `last run` line's words: how the run before ended (`before`: its file, if there is a whole
+/// one), and what this run does about it.
+fn said(before: Option<Outcome>, dred: bool, file: &str) -> String {
+    let Some(b) = before else {
+        return format!("not known (no whole {FILE}; {file})");
+    };
+    if !b.removed {
+        return "ended without losing the GPU".to_owned();
+    }
+    let mut out = format!(
+        "lost the GPU ({}), {}, {}, the GPU timeout {}",
+        if b.hung { "the card hung, 0x887A0006" } else { "removed" },
+        if b.in_world { "in the world" } else { "before the world" },
+        if b.building { "pipelines being made" } else { "no pipelines being made" },
+        if b.short_tdr { "short" } else { "10 s or more" }
+    );
+    let mut now = Vec::new();
+    if b.lost_while_building() {
+        now.push(format!("pipeline workers held to {CAUTIOUS_WORKERS}"));
+    }
+    if dred {
+        now.push("device-removed data on".to_owned());
+    }
+    if !now.is_empty() {
+        out.push_str("; this run: ");
+        out.push_str(&now.join(", "));
+    }
+    out
+}
+
+/// The NVIDIA driver's version (`61742`: 617.42) when this run's card is an RTX 50 and its driver
+/// older than 621, for the game's question after a hang (`larp_hle` `tdr_ask`).
+pub fn old_blackwell_driver() -> Option<u32> {
+    crate::host::old_blackwell_driver()
+}
+
+/// Whether device-removed data is to be on this run although nobody asked for it: the run before
+/// lost the GPU with the card hung, and such a loss says nothing of where without it.
+pub(crate) fn dred_due() -> bool {
+    previous().is_some_and(|p| p.lost_hung())
 }
 
 fn update(change: impl FnOnce(&mut Outcome)) {
@@ -154,12 +225,13 @@ pub(crate) fn in_world() {
 }
 
 /// The host device is found removed: whether pipelines were being made, whether the GPU timeout
-/// was short.
-pub(crate) fn removed(building: bool, short_tdr: bool) {
+/// was short, whether the card hung.
+pub(crate) fn removed(building: bool, short_tdr: bool, hung: bool) {
     update(|o| {
         o.removed = true;
         o.building = building;
         o.short_tdr = short_tdr;
+        o.hung = hung;
     });
 }
 
@@ -169,7 +241,7 @@ mod tests {
 
     #[test]
     fn the_file_says_how_a_run_ended_and_a_broken_one_is_none() {
-        let o = Outcome { started: 1797264845, in_world: false, removed: true, building: true, short_tdr: false };
+        let o = Outcome { started: 1797264845, in_world: false, removed: true, building: true, short_tdr: false, hung: false };
         assert_eq!(Outcome::parse(&o.text()), Some(o));
         assert!(o.lost_while_building() && !o.lost_with_short_tdr());
         let played = Outcome { in_world: true, short_tdr: true, ..o };
@@ -181,5 +253,25 @@ mod tests {
         assert_eq!(Outcome::parse("linkoarts-last-run=1\nstarted=5\nin_world=1\n"), None);
         assert_eq!(Outcome::parse("hello"), None);
         assert_eq!(Outcome::parse(""), None);
+        // Hung: said and read back; a file of 0.48.18 (no `hung` line) reads as not hung.
+        let hung = Outcome { hung: true, in_world: true, building: false, ..o };
+        assert_eq!(Outcome::parse(&hung.text()), Some(hung));
+        assert!(hung.lost_hung() && !Outcome { removed: false, ..hung }.lost_hung());
+        let old = "linkoarts-last-run=1\nstarted=5\nin_world=1\nremoved=1\nbuilding=0\nshort_tdr=1\n";
+        assert_eq!(Outcome::parse(old).map(|o| (o.removed, o.hung)), Some((true, false)));
+    }
+
+    #[test]
+    fn the_last_run_line_says_how_it_ended_and_what_this_run_does() {
+        assert!(said(None, false, "x").starts_with("not known"));
+        assert_eq!(said(Some(Outcome::default()), false, "x"), "ended without losing the GPU");
+        let building = Outcome { removed: true, building: true, short_tdr: true, ..Outcome::default() };
+        let line = said(Some(building), false, "x");
+        assert!(line.contains("before the world") && line.contains("pipelines being made"), "{line}");
+        assert!(line.ends_with(&format!("this run: pipeline workers held to {CAUTIOUS_WORKERS}")), "{line}");
+        let hung = Outcome { removed: true, hung: true, in_world: true, ..Outcome::default() };
+        let line = said(Some(hung), true, "x");
+        assert!(line.contains("0x887A0006") && line.contains("10 s or more"), "{line}");
+        assert!(line.ends_with("this run: device-removed data on"), "{line}");
     }
 }

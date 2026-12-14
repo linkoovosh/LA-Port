@@ -575,9 +575,12 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         && !s.menu.prompt_due
         && s.menu.review.is_none()
         && !s.menu.look.heap.tdr_checked
-        && let Some(ask) = super::tdr_ask::check(s)
+        && let Some(asked) = super::tdr_ask::check(s)
     {
-        super::look::heap::open_tdr(s, ask);
+        match asked {
+            super::tdr_ask::Asked::Tdr(ask) => super::look::heap::open_tdr(s, ask),
+            super::tdr_ask::Asked::Driver(version) => super::look::heap::open_driver(s, version),
+        }
         open_ours(s, held);
         return true;
     }
