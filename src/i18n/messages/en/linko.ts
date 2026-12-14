@@ -366,7 +366,7 @@ export default {
       move: "Move them and play",
       cancel: "Cancel",
     },
-    rpHint: "Role-play server: passport, jobs, RP rules.",
+    rpHint: "Role-play server: passport, RP rules.",
     editor: "On LinkoArts servers everyone makes their own character: the launcher switches on the Modmee editor (Home in the game). Every player sees your clothes, figure, height and face shape (head, eyes, ears, neck). Modmee changes the jaw, chin, cheeks, nose and lips in the shared head model, so only you see those.",
     single: "Single player",
     refresh: "Refresh",

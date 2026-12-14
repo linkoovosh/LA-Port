@@ -19,7 +19,7 @@ export default {
   /** LinkoArts' RP server, a server of its own. */
   rp: {
     label: "RP server",
-    description: "Role-play server: passport, jobs, RP rules. Your character there is its own: its saves are apart from the other server's, and its RP pack is downloaded when you pick it.",
+    description: "Role-play server: passport, RP rules. Your character there is its own: its saves are apart from the other server's, and its RP pack is downloaded when you pick it.",
   },
   balance: {
     title: "Mur tokens",
