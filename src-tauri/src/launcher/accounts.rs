@@ -1123,7 +1123,7 @@ pub(crate) fn saves_profile(ask: bool) -> (Option<&'static str>, Option<String>)
     };
     let profile = saves_profile_for(Some(&address), &accounts);
     let note = profile.map(|p| {
-        format!("Online saves of their own (VICTORY_SAVES_PROFILE={p}): the single-player saves are not touched.")
+        format!("Online saves profile (VICTORY_SAVES_PROFILE={p}): the same start for every player, from the build's shared base; the single-player saves are not touched.")
     });
     (profile, note)
 }

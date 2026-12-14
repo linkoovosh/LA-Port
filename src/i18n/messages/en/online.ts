@@ -51,7 +51,7 @@ export default {
     f2: "The character editor.",
     f5: "Kerosene's menu. On our server part of it is locked.",
     buy: "Purchases are made in the Home menu, for Mur tokens.",
-    saves: "Online has saves of its own: the single-player game is not changed.",
+    saves: "Online profile: the same start for everyone. Online keeps saves of its own; the single-player game is not changed.",
   },
   mod: {
     title: "Online mod",
