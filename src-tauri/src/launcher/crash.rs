@@ -25,6 +25,10 @@ pub(crate) struct Crash {
     /// The mods the build loaded at the start, by its names (`ViceMon`, `Kerosene`), but the
     /// plugin host (ViceHook) that loads the others.
     pub mods: Vec<String>,
+    /// The launcher turned ViceMon off for the next start (vicemon_guard.rs).
+    pub vicemon_off: bool,
+    /// ViceMon was off by the launcher and the GPU was lost as early again: not ViceMon's.
+    pub vicemon_not_cause: bool,
 }
 
 /// Places in the game's image (`+0x…` in the runner's crash lines) the list of error codes names.
@@ -352,6 +356,8 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
         short_tdr,
         before_first_frame: false,
         mods: Vec::new(),
+        vicemon_off: false,
+        vicemon_not_cause: false,
     }
 }
 

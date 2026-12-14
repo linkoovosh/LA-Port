@@ -159,7 +159,7 @@ const state = {
   nvidia: mode !== "nonvidia" && mode !== "fresh",
   // `?crash=device_lost` (any kind) shows the advice after a crash, as the launcher sends it.
   crash: (params.get("crash")
-    ? { code: params.get("code") ?? "0x887a0005", kind: params.get("crash"), detail: params.get("detail"), small_heap: params.has("heap"), short_tdr: params.has("tdr"), before_first_frame: params.has("early"), mods: params.has("early") ? ["Kerosene", "ViceMon"] : [] }
+    ? { code: params.get("code") ?? "0x887a0005", kind: params.get("crash"), detail: params.get("detail"), small_heap: params.has("heap"), short_tdr: params.has("tdr"), before_first_frame: params.has("early"), mods: params.has("early") ? ["Kerosene", "ViceMon"] : [], vicemon_off: params.has("vicemonoff"), vicemon_not_cause: params.has("vicemonnot") }
     : null) as Snapshot["job"]["crash"],
   nvidiaBusy: false,
   // `?state=nonvidia`: AMD's FSR files not fetched either.

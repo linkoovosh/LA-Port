@@ -954,6 +954,9 @@ impl App {
             }
             Action::SetModEnabled { id, enabled } => {
                 super::mods::set_enabled(&id, enabled)?;
+                if id == "vicemon" && enabled {
+                    super::vicemon_guard::note_turned_on();
+                }
                 super::mods::view()
             }
             Action::RemoveMod { id } => {

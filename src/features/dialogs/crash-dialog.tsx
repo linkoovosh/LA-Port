@@ -121,9 +121,9 @@ const OVERLAY_MODS: Record<string, string> = { ViceMon: "vicemon" }
  * (0.48.11, RTX 5070) each lost the GPU 3 s after it was made with Kerosene and ViceMon in; the
  * same PC without mods played 1 h 14 min.
  */
-function StartLoss({ mods, onMods }: { mods: string[]; onMods: () => void }) {
+function StartLoss({ mods, onMods, alreadyOff = [] }: { mods: string[]; onMods: () => void; alreadyOff?: string[] }) {
   const t = useT()
-  const [off, setOff] = useState<string[]>([])
+  const [off, setOff] = useState<string[]>(alreadyOff)
   const overlays = mods.filter((name) => OVERLAY_MODS[name] && !off.includes(name))
   const turnOff = async (name: string) => {
     await run({ type: "set_mod_enabled", id: OVERLAY_MODS[name], enabled: false }, t("linko.crash.startLoss.off", { name }))
@@ -237,11 +237,18 @@ export function CrashDialog() {
         {crash.kind === "device_lost" && crash.before_first_frame && crash.mods.length > 0 && (
           <StartLoss
             mods={crash.mods}
+            alreadyOff={crash.vicemon_off ? ["ViceMon"] : []}
             onMods={() => {
               setView("mods")
               close()
             }}
           />
+        )}
+        {crash.vicemon_off && (
+          <p className="rounded-lg border border-warn/30 bg-warn/8 px-3 py-2 text-secondary text-fg">{t("linko.crash.vicemon.off")}</p>
+        )}
+        {crash.vicemon_not_cause && (
+          <p className="rounded-lg border border-line bg-fill-1 px-3 py-2 text-secondary text-fg-2">{t("linko.crash.vicemon.notCause")}</p>
         )}
         {crash.small_heap && crash.kind === "device_lost" && <HeapRaise />}
         {crash.short_tdr && crash.kind === "device_lost" && <TdrRaise />}

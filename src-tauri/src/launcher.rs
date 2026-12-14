@@ -38,6 +38,7 @@ mod presets;
 mod removed_base;
 mod reported;
 pub(crate) mod rp_pack;
+pub(crate) mod vicemon_guard;
 mod view;
 
 pub(crate) use actions::{Action, Outcome};
@@ -5149,6 +5150,10 @@ fn play(
         let j = job.lock().unwrap();
         linko::note_warm(this_run(&j));
     }
+    // A start that ended without a crash: no early GPU loss in a row for ViceMon's guard.
+    if ours && result.is_ok() {
+        let _ = vicemon_guard::note_start(false, false);
+    }
     // LinkoArts build that ended without a crash (closed, or stopped by the player, as after a
     // start that never showed its window): its log for the developer, only with the player's
     // yes (MurCHAT), for the recommended settings of each card and for what went wrong.
@@ -5165,6 +5170,23 @@ fn play(
         // A GPU lost before the first frame with mods in: the window names the mods (crash.rs).
         crash.before_first_frame = crash::before_first_frame(this_run(&j));
         crash.mods = crash::mods_loaded(&j.run_head);
+        // ViceMon in a start that lost the GPU before the world: off in the launcher for the next
+        // start (vicemon_guard.rs); lost as early again without it: not ViceMon's.
+        let early = vicemon_guard::early_loss(
+            crash.kind,
+            crash.code.as_deref(),
+            crash.before_first_frame,
+            linko::reached_world(this_run(&j)),
+        );
+        let vicemon_in = crash.mods.iter().any(|m| m.eq_ignore_ascii_case("ViceMon"));
+        match vicemon_guard::note_start(early, vicemon_in) {
+            vicemon_guard::Verdict::TurnOff => {
+                crash.vicemon_off = true;
+                j.log.push("ViceMon turned off in the launcher: the game lost the GPU at the start with it in. Mods turns it on again.".into());
+            }
+            vicemon_guard::Verdict::NotTheCause => crash.vicemon_not_cause = true,
+            vicemon_guard::Verdict::Nothing => {}
+        }
         // The report also takes the game's own crash log (its state at the crash), if it wrote one.
         let mut tail = tail;
         // A start Windows refused wrote nothing: the report says why instead of an empty log.

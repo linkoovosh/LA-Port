@@ -867,6 +867,10 @@ export interface Crash {
   short_tdr: boolean
   /** The GPU was lost before the game showed a frame. */
   before_first_frame: boolean
+  /** The launcher turned ViceMon off for the next start: the GPU was lost at the start with it in. */
+  vicemon_off: boolean
+  /** ViceMon was off by the launcher and the GPU was lost as early again: the cause is elsewhere. */
+  vicemon_not_cause: boolean
   /** The mods the build loaded at the start, by its names (`ViceMon`), but ViceHook. */
   mods: string[]
 }

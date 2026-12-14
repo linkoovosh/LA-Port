@@ -483,6 +483,10 @@ export default {
       turnOff: "Turn off VISE",
       off: "VISE is off, and the mods that need it. Press Play.",
     },
+    vicemon: {
+      off: "ViceMon is turned off: the game crashed at the start with it. Turn it on again in Mods.",
+      notCause: "ViceMon is off already, and the game crashed at the start again: the cause is likely elsewhere. Check NVIDIA's shader heap (Mode), the GPU's timeout (TDR) and the driver.",
+    },
     open: {
       files: "Open Game files",
       graphics: "Open Mode",
