@@ -428,6 +428,11 @@ export default {
       off: "{name} is off. Press Play.",
       mods: "Mods page",
     },
+    /** Steam's overlay and VISE hooking the frame from each other: the button that turns VISE off. */
+    overlayLoop: {
+      turnOff: "Turn off VISE",
+      off: "VISE is off, and the mods that need it. Press Play.",
+    },
     open: {
       graphics: "Open Mode",
       launch: "Open Launch options",
@@ -468,6 +473,11 @@ export default {
         title: "A crash in an outside program hooked into the game",
         what: "The game crashed inside a program that is not the build's: it hooks itself into the game (its name is in the details). ReShade, overlays, recording and lighting programs, FPS \"boosters\" do so.",
         steps: "1. Find the program by the file name in the details and turn it off, or take it out of the build's folder (for ReShade: ReShade64.dll, ReShade.ini and dxgi.dll beside LinkoArts-VI.exe).\n2. Close overlays (Discord, MSI Afterburner / RivaTuner, Overwolf, screen recording) and start again.\n3. If it happens again without it, send the log.",
+      },
+      overlay_loop: {
+        title: "Steam's overlay and VISE hook the frame's output from each other",
+        what: "The game was started through Steam with VISE on. Both hook the output of every frame and each hands it on to the other, round and round, until the game's stack runs out (error 0xC00000FD) in its first seconds. The graphics driver and the build are not the cause.",
+        steps: "Any one of these is enough:\n1. In Steam: Library, the launcher's entry, Properties, General: turn off Enable the Steam Overlay while in-game.\n2. Or start the launcher by itself, not from Steam.\n3. Or turn VISE off (button below). The mods that need it go off with it: the Modmee character editor.",
       },
       resolution: {
         title: "A crash after a change of resolution",

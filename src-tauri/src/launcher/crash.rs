@@ -166,6 +166,19 @@ fn foreign_module(lines: &[String]) -> Option<String> {
         .then(|| module.to_owned())
 }
 
+/// Steam's overlay and VISE both hook the frame's output (Present, ExecuteCommandLists), each
+/// calling the other as its original: the stack runs out in the first frames (`0xc00000fd`),
+/// wherever the deepest call is (the NVIDIA driver in the player's five starts of 14 Dec 2026,
+/// the build 0.48.14 started through Steam with VISE on). Both programs in the stack, and a stack
+/// overflow.
+fn overlay_loop(code: Option<&str>, lines: &[String]) -> bool {
+    let lower: Vec<String> = lines.iter().map(|line| line.to_ascii_lowercase()).collect();
+    let has = |text: &str| lower.iter().any(|line| line.contains(text));
+    let overflow =
+        code == Some("0xc00000fd") || has("exception 0xc00000fd") || has("overflowed its stack");
+    overflow && has("gameoverlayrenderer64.dll") && has("vise_core.dll")
+}
+
 /// The places of the title's breakpoints before the one that ended it (`first-chance exception
 /// 0x80000003 at …dll+0x…`): after its own fatal stop the title's crash handler stops again
 /// elsewhere (`+0x22106e0`, a player's report of 11 Dec), and the place that ended the run is
@@ -229,6 +242,11 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
     let error_line = runner_error(lines);
     let (kind, detail) = if code_is(&["78"]) || has(&["unsupported GPU"]) {
         ("no_rt", None)
+    } else if overlay_loop(code.as_deref(), lines) {
+        (
+            "overlay_loop",
+            Some("gameoverlayrenderer64.dll <-> vise_core.dll".to_owned()),
+        )
     } else if has(&["this processor lacks "]) {
         // The build's own refusal (0.45 on): the processor has not the console's instructions.
         ("old_cpu", error_line)
@@ -559,6 +577,68 @@ mod tests {
         let crash = read_with("0x80000003", log);
         assert_eq!(crash.kind, "stream_memory");
         assert_eq!(crash.detail.as_deref(), Some("+0x2279daa"));
+    }
+
+    /// The end of a player's start of 14 Dec 2026 (0.48.14, through Steam, VISE on), as sent.
+    const OVERLAY_LOOP: &str = "\
+2026-12-14T09:48:31.129528Z  INFO larp_gpu::pipeline::make: title's watchdog: fed while pipelines are being made
+
+thread '<unknown>' (1600) has overflowed its stack
+larp: first-chance exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
+  rax 0xc55c640caa68 rbx 0x2b rcx 0xc5f7a78c95c8 rdx 0x7ffb69ad38d0 rsi 0x0 rdi 0x25cceab9980 rsp 0xabc3803fa0 rbp 0xabc38040a0
+  #0  nvwgf2umx.dll+0x9cdecc
+  #1  nvwgf2umx.dll+0x9d195f
+  #6  nvwgf2umx.dll+0x6de04d
+  #7  D3D12Core.dll+0x3203c7
+  #8  vise_core.dll+0xf8615
+  #9  vise_core.dll+0xf6f0a
+  #10 vise_core.dll+0xf14e0
+  #11 gameoverlayrenderer64.dll+0x9c24f
+  #12 vise_core.dll+0xf1543
+  #13 gameoverlayrenderer64.dll+0x9c24f
+  #14 vise_core.dll+0xf1543
+  #15 gameoverlayrenderer64.dll+0x9c24f
+larp: unhandled exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
+  #0  nvwgf2umx.dll+0x9cdecc
+  #8  vise_core.dll+0xf8615
+  #11 gameoverlayrenderer64.dll+0x9c24f
+  #12 vise_core.dll+0xf1543
+";
+
+    #[test]
+    fn steams_overlay_and_vise_calling_each_other_until_the_stack_runs_out_are_named() {
+        let crash = read_with("0xc00000fd", OVERLAY_LOOP);
+        assert_eq!(crash.kind, "overlay_loop");
+        assert_eq!(
+            crash.detail.as_deref(),
+            Some("gameoverlayrenderer64.dll <-> vise_core.dll")
+        );
+        // Read from the log alone too (an exit code in another form), and with the names in
+        // another case.
+        assert_eq!(
+            read_with("-1073741571", &OVERLAY_LOOP.to_uppercase()).kind,
+            "overlay_loop"
+        );
+        // Without Steam's overlay, without VISE, or not a stack overflow: not this.
+        let without = |module: &str| {
+            OVERLAY_LOOP
+                .lines()
+                .filter(|line| !line.contains(module))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(
+            read_with("0xc00000fd", &without("gameoverlayrenderer64")).kind,
+            "unknown"
+        );
+        assert_eq!(
+            read_with("0xc00000fd", &without("vise_core")).kind,
+            "unknown"
+        );
+        let access = OVERLAY_LOOP
+            .replace("0xc00000fd", "0xc0000005")
+            .replace("has overflowed its stack", "panicked");
+        assert_ne!(read_with("0xc0000005", &access).kind, "overlay_loop");
     }
 
     #[test]

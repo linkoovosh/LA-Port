@@ -144,6 +144,29 @@ function StartLoss({ mods, onMods }: { mods: string[]; onMods: () => void }) {
   )
 }
 
+/**
+ * Steam's overlay and VISE hooking the frame's output from each other until the stack ran out:
+ * VISE (and what needs it) offered to be turned off. A player's five starts of 14 Dec 2026, the
+ * launcher started through Steam.
+ */
+function OverlayLoop() {
+  const t = useT()
+  const [off, setOff] = useState(false)
+  const turnOff = async () => {
+    await run({ type: "set_mod_enabled", id: "vise", enabled: false }, t("linko.crash.overlayLoop.off"))
+    setOff(true)
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2">
+      {off ? (
+        <p className="text-secondary text-fg">{t("linko.crash.overlayLoop.off")}</p>
+      ) : (
+        <Button variant="primary" onClick={() => void turnOff()}>{t("linko.crash.overlayLoop.turnOff")}</Button>
+      )}
+    </div>
+  )
+}
+
 export function CrashDialog() {
   const t = useT()
   const crash = useStore((s) => s.snap!.job.crash)
@@ -210,6 +233,7 @@ export function CrashDialog() {
         {crash.small_heap && crash.kind === "device_lost" && <HeapRaise />}
         {crash.short_tdr && crash.kind === "device_lost" && <TdrRaise />}
         <p className="whitespace-pre-line text-body text-fg-2" data-selectable>{t(`${k}.steps`)}</p>
+        {crash.kind === "overlay_loop" && <OverlayLoop />}
         {crash.detail && (
           <div className="space-y-1">
             <p className="text-caption font-medium text-fg-3">{t("linko.crash.detail")}</p>
