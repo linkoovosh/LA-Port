@@ -273,6 +273,48 @@ pub(in crate::settings) struct Lobby {
     pub(in crate::settings) chat: Option<Chat>,
     /// LinkoArts: the server's and the mod's notices (`[notice]`), oldest first.
     pub(in crate::settings) notices: Vec<Notice>,
+    /// LinkoArts: an admin's panel (`[admin]`, `[admin_player]`, `[admin_report]`), `None` for a
+    /// player.
+    pub(in crate::settings) admin: Option<Admin>,
+}
+
+/// LinkoArts: what the server told an admin (`admin_players`, `admin_reports`) and the answer to
+/// the last of their orders (`answer = <id>:<cmd>:ok` or `…:error:<code>`, `answer_text`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Admin {
+    pub(in crate::settings) players_at: Option<u64>,
+    pub(in crate::settings) reports_open: u32,
+    pub(in crate::settings) answer: String,
+    pub(in crate::settings) answer_text: String,
+    pub(in crate::settings) players: Vec<AdminPlayer>,
+    pub(in crate::settings) reports: Vec<AdminReport>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct AdminPlayer {
+    pub(in crate::settings) uid: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) account: Option<i64>,
+    pub(in crate::settings) admin: bool,
+    pub(in crate::settings) ping_ms: Option<u32>,
+    pub(in crate::settings) lobby: String,
+    pub(in crate::settings) muted: bool,
+    pub(in crate::settings) muted_until: Option<u64>,
+    pub(in crate::settings) playtime_s: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct AdminReport {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) at: u64,
+    pub(in crate::settings) from: String,
+    pub(in crate::settings) about: String,
+    pub(in crate::settings) about_uid: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) resolved: bool,
+    pub(in crate::settings) resolved_by: String,
+    /// The reported player's last chat lines: `(at, channel, text)`.
+    pub(in crate::settings) chat: Vec<(u64, String, String)>,
 }
 
 /// LinkoArts: the lobby's chat as the online mod writes it (`[chat]` then a `[chat_line]` per
@@ -455,6 +497,21 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "notice";
                 continue;
             }
+            "[admin]" => {
+                lobby.admin.get_or_insert_with(Admin::default);
+                section = "admin";
+                continue;
+            }
+            "[admin_player]" => {
+                lobby.admin.get_or_insert_with(Admin::default).players.push(AdminPlayer::default());
+                section = "admin_player";
+                continue;
+            }
+            "[admin_report]" => {
+                lobby.admin.get_or_insert_with(Admin::default).reports.push(AdminReport::default());
+                section = "admin_report";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -537,6 +594,52 @@ fn parse_lobby(text: &str) -> Lobby {
                     "mine" => l.mine = v == "1",
                     // The text as it is: what follows `text=` is the message, `=` and all.
                     "text" => l.text = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
+                    _ => {}
+                }
+            }
+            ("admin", _) => {
+                let Some(a) = lobby.admin.as_mut() else { continue };
+                match k {
+                    "players_at" => a.players_at = v.parse().ok(),
+                    "reports_open" => a.reports_open = v.parse().unwrap_or(0),
+                    "answer" => a.answer = v,
+                    "answer_text" => a.answer_text = v,
+                    _ => {}
+                }
+            }
+            ("admin_player", _) => {
+                let Some(p) = lobby.admin.as_mut().and_then(|a| a.players.last_mut()) else { continue };
+                match k {
+                    "uid" => p.uid = v,
+                    "name" => p.name = v,
+                    "account" => p.account = number(&v),
+                    "admin" => p.admin = v == "1",
+                    "ping_ms" => p.ping_ms = v.parse().ok(),
+                    "lobby" => p.lobby = v,
+                    "muted" => p.muted = v == "1",
+                    "muted_until" => p.muted_until = v.parse().ok(),
+                    "playtime_s" => p.playtime_s = v.parse().unwrap_or(0),
+                    _ => {}
+                }
+            }
+            ("admin_report", _) => {
+                let Some(r) = lobby.admin.as_mut().and_then(|a| a.reports.last_mut()) else { continue };
+                let whole = || raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                match k {
+                    "id" => r.id = v,
+                    "at" => r.at = v.parse().unwrap_or(0),
+                    "from" => r.from = v,
+                    "about" => r.about = v,
+                    "about_uid" => r.about_uid = v,
+                    "text" => r.text = whole(),
+                    "resolved" => r.resolved = v == "1",
+                    "resolved_by" => r.resolved_by = v,
+                    "chat" => {
+                        let line = whole();
+                        let mut parts = line.splitn(3, '|');
+                        let (at, ch, text) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+                        r.chat.push((at.parse().unwrap_or(0), ch.to_owned(), text.to_owned()));
+                    }
                     _ => {}
                 }
             }
@@ -1475,6 +1578,21 @@ mod tests {
         assert!(c.lines[1].admin && c.lines[1].mine);
         assert_eq!(chat.notices[0].title, "Оля зашла на сервер");
         assert_eq!(chat.account.unwrap().server, "S", "the account read before them");
+        // An admin's panel.
+        let admin = parse_lobby(
+            "state=connected\n[account]\naccount_role=admin\n[admin]\nplayers_at=1797000000\nreports_open=2\nanswer=7:kick:ok\nanswer_text=Выгнан\n\
+             [admin_player]\nuid=u1\nname=Оля\naccount=17\nadmin=0\nping_ms=42\nlobby=ABC123\nmuted=1\nmuted_until=\nplaytime_s=3600\n\
+             [admin_player]\nuid=u2\nname=Гость\naccount=\nping_ms=\n\
+             [admin_report]\nid=5\nat=1797000000\nfrom=Миша\nabout=Оля\nabout_uid=u1\ntext=оскорбляет | в чате\nresolved=0\n\
+             chat=1796999990|all|ты кто=такой\nchat=1796999995|near|уходи\n",
+        );
+        let a = admin.admin.unwrap();
+        assert_eq!((a.players_at, a.reports_open, a.answer.as_str()), (Some(1797000000), 2, "7:kick:ok"));
+        assert_eq!(a.players.len(), 2);
+        assert_eq!((a.players[0].account, a.players[0].ping_ms, a.players[0].muted, a.players[0].muted_until), (Some(17), Some(42), true, None));
+        assert_eq!((a.players[1].account, a.players[1].ping_ms), (None, None), "a guest, no ping yet");
+        assert_eq!(a.reports[0].text, "оскорбляет | в чате");
+        assert_eq!(a.reports[0].chat, [(1796999990, "all".to_owned(), "ты кто=такой".to_owned()), (1796999995, "near".to_owned(), "уходи".to_owned())]);
         // No MurCHAT: no balance.
         let none = parse_lobby("[account]\nserver=Home\nmur_tokens=\nwelcome=0\n");
         assert_eq!(none.account.unwrap().mur_tokens, None);

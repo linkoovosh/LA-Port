@@ -58,6 +58,12 @@ pub(in crate::settings) enum Page {
     Rules,
     ReportWho,
     ReportWhy,
+    /// An admin's panel: the players, the reports, and one of each.
+    Admin,
+    AdminPlayers,
+    AdminPlayer,
+    AdminReports,
+    AdminReport,
 }
 
 /// A purchase being confirmed, then waited for.
@@ -87,6 +93,19 @@ enum Dialog {
     Buy(Buy),
     Leave,
     Admin,
+    /// An admin's order that cannot be taken back (kick, ban), asked first.
+    AdminDo(AdminDo),
+}
+
+/// An admin's order of the panel: `admin_do cmd= uid= arg= text=`.
+#[derive(Debug, Clone, PartialEq)]
+struct AdminDo {
+    cmd: &'static str,
+    uid: String,
+    arg: &'static str,
+    text: String,
+    /// What it is, in the player's words («Выгнать Оля»).
+    title: String,
 }
 
 /// One purchase of this game, for the balance page and «Повторить».
@@ -128,6 +147,12 @@ pub(in crate::settings) struct Menu {
     hint: String,
     /// The order back to the spawn point, waiting for the mod's answer.
     spawn_asked: Option<u64>,
+    /// The admin's panel: the player and the report looked at, when the lists were last asked
+    /// for, the order waiting for the server.
+    admin_player: Option<(String, String)>,
+    report: Option<String>,
+    admin_asked: Option<Instant>,
+    admin_order: Option<u64>,
     /// The last grant seen in the status (`<id>:<state>`), to say once when one fails.
     grant_seen: String,
 }
@@ -149,6 +174,10 @@ enum Kind {
     Refill,
     Settings,
     Admin,
+    /// A player of the admin's list, a report, an order of the panel.
+    AdminPick(String, String),
+    ReportPick(String),
+    AdminOrder(AdminDo, bool),
     Leave,
     /// Text only.
     Info,
@@ -318,6 +347,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 Row { icon: "sliders", ..row(t("player.settings"), "F10", Kind::Settings) },
             ];
             if a.admin() {
+                let open = lobby.admin.as_ref().map_or(0, |p| p.reports_open);
+                let value = if open > 0 { larp_core::i18n::format("admin.reports.open", &[&open]) } else { String::new() };
+                out.push(Row { icon: "users", ..row(t("admin.panel"), value, Kind::Go(Page::Admin)) });
                 out.push(Row { icon: "shield", toggle: Some(a.admin_mode), ..row(t("player.admin"), "", Kind::Admin) });
             }
             out.push(Row { icon: "logout", rule_above: true, ..row(t("player.leave"), "", Kind::Leave) });
@@ -429,6 +461,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             out
         }
         Page::ReportWhy => REASONS.iter().map(|(key, _)| row(t(key), m.who.clone().unwrap_or_default(), Kind::Reason(key))).collect(),
+        Page::Admin | Page::AdminPlayers | Page::AdminPlayer | Page::AdminReports | Page::AdminReport => admin_rows(m, lobby),
     }
 }
 
@@ -443,6 +476,9 @@ fn title(page: Page) -> &'static str {
         Page::Players => "player.players",
         Page::Rules => "player.rules",
         Page::ReportWho | Page::ReportWhy => "player.report",
+        Page::Admin => "admin.panel",
+        Page::AdminPlayers | Page::AdminPlayer => "admin.players",
+        Page::AdminReports | Page::AdminReport => "admin.reports",
     })
 }
 
@@ -496,6 +532,9 @@ fn back(s: &mut State) {
             m.page = Page::ReportWho;
             m.row = 0;
         }
+        Page::AdminPlayers | Page::AdminReports => go(m, Page::Admin),
+        Page::AdminPlayer => go(m, Page::AdminPlayers),
+        Page::AdminReport => go(m, Page::AdminReports),
         _ => go(m, Page::Main),
     }
 }
@@ -621,6 +660,24 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.who = None;
         }
         Kind::Refill => s.menu.note = Some(t("player.refill.about").to_owned()),
+        Kind::AdminPick(uid, name) => {
+            m.admin_player = Some((uid, name));
+            m.page = Page::AdminPlayer;
+            m.row = 0;
+        }
+        Kind::ReportPick(id) => {
+            m.report = Some(id);
+            m.page = Page::AdminReport;
+            m.row = 0;
+        }
+        Kind::AdminOrder(order, ask) => {
+            if ask {
+                m.dialog = Some(Dialog::AdminDo(order));
+                m.focus = 0;
+            } else {
+                admin_send(s, &order);
+            }
+        }
         Kind::Settings => {
             // F10's own menu, in place of this one.
             m.open = false;
@@ -705,7 +762,7 @@ fn dialog_buttons(d: &Dialog) -> Vec<DButton> {
             BuyState::Refused { short: true, .. } => vec![DButton::Refill, DButton::Understood],
             BuyState::Refused { .. } => vec![DButton::Understood],
         },
-        Dialog::Leave | Dialog::Admin => vec![DButton::No, DButton::Yes],
+        Dialog::Leave | Dialog::Admin | Dialog::AdminDo(_) => vec![DButton::No, DButton::Yes],
     }
 }
 
@@ -748,6 +805,7 @@ fn press(s: &mut State, b: DButton, a: &Account) {
                     super::super::menu::close(s);
                     s.menu.note = note;
                 }
+                Some(Dialog::AdminDo(order)) => admin_send(s, &order),
                 Some(Dialog::Admin) if a.admin() => {
                     s.menu.note = Some(match linkomods::multi_command("admin_mode", &[("value", "on")]) {
                         Ok(_) => t("player.admin.on").to_owned(),
@@ -757,6 +815,181 @@ fn press(s: &mut State, b: DButton, a: &Account) {
                 _ => {}
             }
         }
+    }
+}
+
+/// How often an open admin panel asks for its lists again.
+const ADMIN_EVERY: Duration = Duration::from_secs(5);
+
+/// How long a player has played, short («1 ч 20 мин»).
+fn played(seconds: u64) -> String {
+    let (h, m) = (seconds / 3600, seconds % 3600 / 60);
+    if h > 0 { larp_core::i18n::format("admin.played.hours", &[&h, &m]) } else { larp_core::i18n::format("admin.played.minutes", &[&m]) }
+}
+
+/// An order of the panel for player `uid` (`name` for its title).
+fn order(cmd: &'static str, uid: &str, arg: &'static str, text: &str, title: String) -> AdminDo {
+    AdminDo { cmd, uid: uid.to_owned(), arg, text: text.to_owned(), title }
+}
+
+/// The actions on a player: to them, a warning, muting (or unmuting), kicking, banning.
+fn actions(uid: &str, name: &str, muted: bool) -> Vec<Row> {
+    let f = |key: &str| larp_core::i18n::format(key, &[&name]);
+    let warn_text = t("admin.warn.text");
+    let mut out = vec![
+        Row { icon: "pin", ..row(f("admin.do.goto"), "", Kind::AdminOrder(order("goto", uid, "", "", f("admin.do.goto")), false)) },
+        Row { icon: "alert", ..row(f("admin.do.warn"), "", Kind::AdminOrder(order("warn", uid, "", warn_text, f("admin.do.warn")), false)) },
+    ];
+    if muted {
+        out.push(Row { icon: "chat", ..row(f("admin.do.unmute"), "", Kind::AdminOrder(order("unmute", uid, "", "", f("admin.do.unmute")), false)) });
+    } else {
+        for (arg, key) in [("30m", "admin.for.30m"), ("2h", "admin.for.2h"), ("perm", "admin.for.perm")] {
+            let title = format!("{} · {}", f("admin.do.mute"), t(key));
+            out.push(Row { icon: "chat", ..row(title.clone(), "", Kind::AdminOrder(order("mute", uid, arg, "", title), false)) });
+        }
+    }
+    out.push(Row { icon: "logout", ..row(f("admin.do.kick"), "", Kind::AdminOrder(order("kick", uid, "", "", f("admin.do.kick")), true)) });
+    for (arg, key) in [("2h", "admin.for.2h"), ("7d", "admin.for.7d"), ("perm", "admin.for.perm")] {
+        let title = format!("{} · {}", f("admin.do.ban"), t(key));
+        out.push(Row { icon: "shield", ..row(title.clone(), "", Kind::AdminOrder(order("ban", uid, arg, "", title), true)) });
+    }
+    out
+}
+
+/// The rows of the admin's pages.
+fn admin_rows(m: &Menu, lobby: &Lobby) -> Vec<Row> {
+    let empty = linkomods::Admin::default();
+    let p = lobby.admin.as_ref().unwrap_or(&empty);
+    let loading = || vec![Row { dim: true, ..row(t("admin.loading"), "", Kind::Info) }];
+    match m.page {
+        Page::Admin => vec![
+            Row { icon: "users", ..row(t("admin.players"), p.players.len().to_string(), Kind::Go(Page::AdminPlayers)) },
+            Row {
+                icon: "flag",
+                ..row(t("admin.reports"), if p.reports_open > 0 { larp_core::i18n::format("admin.reports.open", &[&p.reports_open]) } else { String::new() }, Kind::Go(Page::AdminReports))
+            },
+        ],
+        Page::AdminPlayers => {
+            if p.players_at.is_none() {
+                return loading();
+            }
+            p.players
+                .iter()
+                .map(|pl| {
+                    let mut sub = vec![if pl.lobby.is_empty() { t("admin.no_lobby").to_owned() } else { pl.lobby.clone() }];
+                    sub.push(pl.ping_ms.map_or_else(|| t("admin.no_ping").to_owned(), |ms| larp_core::i18n::format("admin.ping", &[&ms])));
+                    sub.push(played(pl.playtime_s));
+                    if pl.account.is_none() {
+                        sub.push(t("admin.guest").to_owned());
+                    }
+                    if pl.muted {
+                        sub.push(t("admin.muted").to_owned());
+                    }
+                    let name = if pl.admin { format!("{} · {}", pl.name, t("chat.tag.admin")) } else { pl.name.clone() };
+                    Row { icon: "user", sub: sub.join(" · "), dim: pl.uid.is_empty(), ..row(name, "", Kind::AdminPick(pl.uid.clone(), pl.name.clone())) }
+                })
+                .collect()
+        }
+        Page::AdminPlayer => {
+            let Some((uid, name)) = &m.admin_player else { return loading() };
+            let pl = p.players.iter().find(|pl| &pl.uid == uid);
+            let mut out = vec![Row { icon: "user", sub: pl.map_or_else(String::new, |pl| played(pl.playtime_s)), ..row(name.clone(), "", Kind::Info) }];
+            if uid.is_empty() {
+                out.push(Row { dim: true, ..row(t("admin.not_in_lobby"), "", Kind::Info) });
+                return out;
+            }
+            out.extend(actions(uid, name, pl.is_some_and(|pl| pl.muted)));
+            out
+        }
+        Page::AdminReports => {
+            if p.players_at.is_none() && p.reports.is_empty() {
+                return loading();
+            }
+            let mut out: Vec<Row> = p
+                .reports
+                .iter()
+                .map(|r| Row {
+                    icon: "flag",
+                    sub: r.text.clone(),
+                    dim: r.resolved,
+                    ..row(format!("{} → {}", r.from, r.about), if r.resolved { t("admin.resolved").to_owned() } else { String::new() }, Kind::ReportPick(r.id.clone()))
+                })
+                .collect();
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("admin.reports.none"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::AdminReport => {
+            let Some(r) = m.report.as_ref().and_then(|id| p.reports.iter().find(|r| &r.id == id)) else { return loading() };
+            let mut out = vec![row(format!("{} → {}: {}", r.from, r.about, r.text), "", Kind::Info)];
+            for (_, ch, text) in &r.chat {
+                let tag = if ch == "near" { format!("{} · ", t("chat.tag.near")) } else { String::new() };
+                out.push(Row { dim: true, ..row(format!("{tag}{}: {text}", r.about), "", Kind::Info) });
+            }
+            if !r.about_uid.is_empty() {
+                let f = |key: &str| larp_core::i18n::format(key, &[&r.about]);
+                out.push(Row { icon: "pin", ..row(f("admin.do.goto"), "", Kind::AdminOrder(order("goto", &r.about_uid, "", "", f("admin.do.goto")), false)) });
+                let mute = format!("{} · {}", f("admin.do.mute"), t("admin.for.30m"));
+                out.push(Row { icon: "chat", ..row(mute.clone(), "", Kind::AdminOrder(order("mute", &r.about_uid, "30m", "", mute), false)) });
+                out.push(Row { icon: "logout", ..row(f("admin.do.kick"), "", Kind::AdminOrder(order("kick", &r.about_uid, "", "", f("admin.do.kick")), true)) });
+            }
+            if !r.resolved {
+                out.push(Row { icon: "check", ..row(t("admin.do.resolve"), "", Kind::AdminOrder(order("resolve", &r.id, "", "", t("admin.do.resolve").to_owned()), false)) });
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// An order of the panel sent to the mod (`admin_do`), its answer awaited.
+fn admin_send(s: &mut State, o: &AdminDo) {
+    let mut keys: Vec<(&str, &str)> = vec![("cmd", o.cmd), ("uid", &o.uid)];
+    if !o.arg.is_empty() {
+        keys.push(("arg", o.arg));
+    }
+    if !o.text.is_empty() {
+        keys.push(("text", &o.text));
+    }
+    s.menu.note = Some(match linkomods::multi_command("admin_do", &keys) {
+        Ok(id) => {
+            s.menu.look.player.admin_order = Some(id);
+            t("admin.sending").to_owned()
+        }
+        Err(e) => e,
+    });
+}
+
+/// The admin's panel, looked at with the status file: the lists asked for again every five
+/// seconds while a page of it is open (not while an order waits: one order at a time), and the
+/// answer to an order.
+fn admin_poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
+    let m = &mut s.menu.look.player;
+    if let (Some(id), Some(p)) = (m.admin_order, lobby.and_then(|l| l.admin.as_ref())) {
+        let prefix = format!("{id}:");
+        let refused = lobby.and_then(|l| l.command.strip_prefix(&prefix)).and_then(|r| r.strip_prefix("error:"));
+        let answer = p.answer.strip_prefix(&prefix);
+        if refused.is_some() || answer.is_some() {
+            m.admin_order = None;
+            m.admin_asked = None;
+            let text = match (refused, answer) {
+                (Some(why), _) => larp_core::i18n::format("admin.refused", &[&why]),
+                (None, Some(a)) if a.contains(":error:") => {
+                    if p.answer_text.is_empty() { larp_core::i18n::format("admin.refused", &[&a.rsplit(':').next().unwrap_or(a)]) } else { p.answer_text.clone() }
+                }
+                _ => if p.answer_text.is_empty() { t("admin.done").to_owned() } else { p.answer_text.clone() },
+            };
+            if m.open {
+                s.menu.note = Some(text);
+            }
+        }
+    }
+    let m = &mut s.menu.look.player;
+    let on_panel = m.open && matches!(m.page, Page::Admin | Page::AdminPlayers | Page::AdminPlayer | Page::AdminReports | Page::AdminReport);
+    if on_panel && m.admin_order.is_none() && m.admin_asked.is_none_or(|at| now.saturating_duration_since(at) >= ADMIN_EVERY) {
+        m.admin_asked = Some(now);
+        let _ = linkomods::multi_command("admin_refresh", &[]);
     }
 }
 
@@ -935,6 +1168,7 @@ fn clock() -> String {
 /// What the server answered to the purchase waiting, looked at with the status file (about once a
 /// second), and what came of the last purchase done in the world.
 pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
+    admin_poll(s, lobby, now);
     let a = lobby.and_then(|l| l.account.as_ref());
     // A grant that could not be done (no mark any more, no room): said in the corner.
     if let Some(a) = a
@@ -1645,6 +1879,7 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
         Dialog::Buy(b) => (t("player.dialog.confirm").to_owned(), vec![(b.title.clone(), FG), (b.detail.clone(), DIM)]),
         Dialog::Leave => (t("player.dialog.leave_title").to_owned(), vec![(t("player.dialog.leave_text").to_owned(), DIM)]),
         Dialog::Admin => (t("player.dialog.admin_title").to_owned(), vec![(t("player.dialog.admin_text").to_owned(), DIM)]),
+        Dialog::AdminDo(o) => (format!("{}?", o.title), vec![(t("admin.ask.text").to_owned(), DIM)]),
     };
     // The text broken into lines first, so the window is as tall as it needs.
     let mut wrapped: Vec<(String, Rgb, Font)> = Vec::new();
@@ -2037,6 +2272,53 @@ mod tests {
         // «Настройки»: F10's menu takes over.
         keys_with(&mut s, &[0x38], &l, &a, ascii_typed);
         assert!(!s.menu.look.player.open);
+    }
+
+    #[test]
+    fn an_admin_sees_players_and_reports_and_kicking_is_asked_first() {
+        let _g = crate::settings::test_globals();
+        use super::super::super::menu::linkomods::{Admin, AdminPlayer, AdminReport};
+        let mut l = lobby("required");
+        l.account.as_mut().unwrap().role = "admin".into();
+        l.admin = Some(Admin {
+            players_at: Some(1),
+            reports_open: 1,
+            players: vec![AdminPlayer { uid: "u1".into(), name: "Оля".into(), account: Some(17), ping_ms: Some(42), lobby: "ABC123".into(), playtime_s: 4800, ..AdminPlayer::default() }],
+            reports: vec![AdminReport { id: "5".into(), from: "Миша".into(), about: "Оля".into(), about_uid: "u1".into(), text: "оскорбляет".into(), chat: vec![(1, "all".into(), "уходи".into())], ..AdminReport::default() }],
+            ..Admin::default()
+        });
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let main = rows(&s.menu.look.player, &l, &a);
+        let panel = main.iter().position(|r| r.kind == Kind::Go(Page::Admin)).expect("the panel for an admin");
+        assert_eq!(main[panel].value, tf("admin.reports.open", &[&1]));
+        assert!(!rows(&s.menu.look.player, &lobby("required"), &lobby("required").account.unwrap()).iter().any(|r| r.kind == Kind::Go(Page::Admin)), "not for a player");
+        s.menu.look.player.page = Page::Admin;
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert_eq!(s.menu.look.player.page, Page::AdminPlayers);
+        let players = rows(&s.menu.look.player, &l, &a);
+        assert!(players[0].sub.contains("ABC123") && players[0].sub.contains(&played(4800)), "{}", players[0].sub);
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert_eq!(s.menu.look.player.page, Page::AdminPlayer);
+        let acts = rows(&s.menu.look.player, &l, &a);
+        let kick = acts.iter().position(|r| matches!(&r.kind, Kind::AdminOrder(o, true) if o.cmd == "kick" && o.uid == "u1")).expect("kick");
+        s.menu.look.player.row = kick;
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert!(matches!(&s.menu.look.player.dialog, Some(Dialog::AdminDo(o)) if o.cmd == "kick"), "asked first");
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert!(s.menu.look.player.dialog.is_none(), "«Нет» first");
+        // Back: the list, then the panel; the reports with their chat and «разобрано».
+        act_with(&mut s, BACK, &l, &a);
+        act_with(&mut s, BACK, &l, &a);
+        assert_eq!(s.menu.look.player.page, Page::Admin);
+        s.menu.look.player.row = 1;
+        act_with(&mut s, CONFIRM, &l, &a);
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert_eq!(s.menu.look.player.page, Page::AdminReport);
+        let report = rows(&s.menu.look.player, &l, &a);
+        assert!(report.iter().any(|r| r.label.contains("уходи")), "the last chat lines");
+        assert!(report.iter().any(|r| matches!(&r.kind, Kind::AdminOrder(o, false) if o.cmd == "resolve" && o.uid == "5")));
+        assert_eq!(played(4800), tf("admin.played.hours", &[&1, &20]));
     }
 
     #[test]
