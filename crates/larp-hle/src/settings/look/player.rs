@@ -1223,7 +1223,11 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
     {
         s.menu.look.player.spawn_asked = None;
         if let Some(why) = rest.strip_prefix("error:") {
-            let why = refusal(why, 0, None);
+            let why = match why {
+                "rate_limited" => t("player.spawn.too_soon").to_owned(),
+                "no_spawn" => t("player.spawn.none").to_owned(),
+                other => refusal(other, 0, None),
+            };
             if s.menu.look.player.open {
                 s.menu.note = Some(why);
             } else {
