@@ -1480,7 +1480,13 @@ pub(crate) fn deploy() -> Vec<String> {
     }
     // ViceHook's plugin reload off unless the player chose a key (whatever mods are on: the
     // build's own ViceHook loads the online mod too).
-    if let Some(note) = reload_key_off(&super::linko::package_dir().join("mods")) {
+    let package_mods = super::linko::package_dir().join("mods");
+    // An update or a clean reinstall of the build replaced its folder: the player's
+    // ViceHook.ini (their keys) comes back from the launcher's copy first.
+    if let Some(note) = bring_back_vicehook_ini(&package_mods, &kept_vicehook_ini()) {
+        notes.push(note);
+    }
+    if let Some(note) = reload_key_off(&package_mods) {
         notes.push(note);
     }
     // Linkomods: what is on, in the Mods page's order, for the build's F10 tab.
@@ -1578,6 +1584,39 @@ fn reload_key_off(mods: &Path) -> Option<String> {
             .to_owned(),
         Err(error) => format!("mods: could not turn ViceHook's reload key off: {error}"),
     })
+}
+
+/// The launcher's copy of the build's `mods\ViceHook.ini`, which no mod ships: ViceHook writes
+/// it itself when a key changes (Kerosene's Settings > Hotkeys), and the launcher its
+/// `reload_key=none`. An update or a clean reinstall of the build replaces the folder.
+fn kept_vicehook_ini() -> PathBuf {
+    root().join("ViceHook.ini")
+}
+
+/// Before the game: the kept `ViceHook.ini` into `mods` where ViceHook is and the build has no
+/// file of its own (a file there is the newer one: the game wrote it). A note for the log.
+fn bring_back_vicehook_ini(mods: &Path, kept: &Path) -> Option<String> {
+    let file = mods.join("ViceHook.ini");
+    if file.exists() || !kept.is_file() || !mods.join("ViceHook.dll").is_file() {
+        return None;
+    }
+    Some(match std::fs::copy(kept, &file) {
+        Ok(_) => {
+            "mods: ViceHook.ini put back (the player's keys, kept from the build before)".to_owned()
+        }
+        Err(error) => format!("mods: could not put ViceHook.ini back: {error}"),
+    })
+}
+
+/// After the game: the build's `ViceHook.ini`, whole, to the launcher's copy when it changed.
+fn keep_vicehook_ini(mods: &Path, kept: &Path) {
+    let file = mods.join("ViceHook.ini");
+    if file.is_file() && !same(&file, kept) {
+        if let Some(folder) = kept.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::copy(&file, kept);
+    }
 }
 
 /// The bytes of a `ViceHook.ini` with [`RELOAD_KEY_OFF`] put in `[keys]`, every other byte kept;
@@ -1712,6 +1751,11 @@ pub(crate) fn harvest() {
             }
         }
     }
+    // ViceHook's keys, whatever mods are on (see `deploy`).
+    keep_vicehook_ini(
+        &super::linko::package_dir().join("mods"),
+        &kept_vicehook_ini(),
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2576,6 +2620,63 @@ mod tests {
             "[keys]\r\nreload_key=F12\r\n"
         );
         std::fs::remove_dir_all(&mods).unwrap();
+    }
+
+    #[test]
+    fn the_players_vicehook_keys_live_through_an_update_of_the_build() {
+        let dir = std::env::temp_dir().join(format!("linko-vicehook-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mods = dir.join("package").join("mods");
+        let kept = dir.join("launcher").join("ViceHook.ini");
+        let ini = mods.join("ViceHook.ini");
+        let fresh_build = || {
+            let _ = std::fs::remove_dir_all(&mods);
+            std::fs::create_dir_all(&mods).unwrap();
+            std::fs::write(mods.join("ViceHook.dll"), b"MZ").unwrap();
+        };
+        let play = || {
+            let back = bring_back_vicehook_ini(&mods, &kept);
+            let off = reload_key_off(&mods);
+            (back.is_some(), off.is_some())
+        };
+
+        // The first Play: nothing kept, the reload goes off.
+        fresh_build();
+        assert_eq!(play(), (false, true));
+        // In the game the player puts it on F12 (ViceHook writes the file); after the game it is
+        // kept, with every other line.
+        let chosen = "[keys]\r\nreload_key=F12\r\nconsole_key=`\r\n[debug]\r\nperf_log=1\r\n";
+        std::fs::write(&ini, chosen).unwrap();
+        keep_vicehook_ini(&mods, &kept);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), chosen);
+
+        // An update replaces the build's folder: the file comes back, and F12 stays.
+        fresh_build();
+        assert_eq!(play(), (true, false));
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), chosen);
+
+        // A file the build has is the newer one: left, and kept after the game.
+        std::fs::write(&ini, "[keys]\r\nreload_key=none\r\n").unwrap();
+        assert_eq!(play(), (false, false));
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "[keys]\r\nreload_key=none\r\n"
+        );
+        keep_vicehook_ini(&mods, &kept);
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            "[keys]\r\nreload_key=none\r\n"
+        );
+
+        // No file after the game (no ViceHook): the copy stays as it was.
+        std::fs::remove_file(&ini).unwrap();
+        keep_vicehook_ini(&mods, &kept);
+        assert!(kept.is_file());
+        // Without ViceHook in the build nothing goes in.
+        std::fs::remove_file(mods.join("ViceHook.dll")).unwrap();
+        assert_eq!(bring_back_vicehook_ini(&mods, &kept), None);
+        assert!(!ini.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
