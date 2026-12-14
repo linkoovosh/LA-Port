@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.14: no more `+0x3de5030` / `+0x3de5cea` crash in some story scenes.** The game's script interpreter read an
+> empty pointer in a call the game itself made (prison scenes, a cutscene loading); the same players crashed on the
+> same scene every time. Now, only in exactly that call and only when the code is the known 1.0.2.1 code, that one
+> script call is ended the interpreter's own way and the game goes on; the log says how often. A cutscene or a mission
+> step may be skipped then. `LARP_SCRIPT_FAULT=1` keeps the old crash.
+
 > **0.48.13: the shared online start, cleaned.** The save every player starts online from keeps only the game's own
 > two blocks and is numbered from 1; nothing of mods, no personal data in it. Players who already have it keep theirs.
 
@@ -387,6 +393,12 @@
 ---
 
 ## Русский
+
+> **0.48.14: вылет `+0x3de5030` / `+0x3de5cea` в некоторых сценах сюжета.** Интерпретатор скриптов игры читал
+> пустой указатель в вызове, который сделала сама игра (тюремные сцены, загрузка ролика), и одни и те же игроки
+> вылетали на одной и той же сцене. Теперь, только в этом вызове и только на известном коде 1.0.2.1, этот один вызов
+> скрипта завершается штатным выходом интерпретатора, и игра идёт дальше; в журнале видно, сколько раз. Ролик или
+> шаг миссии при этом может пропуститься. `LARP_SCRIPT_FAULT=1` возвращает прежний вылет.
 
 > **0.48.13: общий старт онлайна почищен.** В сохранении, с которого все начинают онлайн, только два блока самой
 > игры, версии с 1; данных модов и личных данных нет. У кого он уже есть, остаётся прежний.
