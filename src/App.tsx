@@ -12,7 +12,11 @@ import { ModsView } from "@/features/mods/mods-view"
 import { OnlineView } from "@/features/online/online-view"
 import { MurchatJoin, MurchatReportAsk } from "@/features/mods/murchat-panel"
 import { act, getBackend, platformName } from "@/lib/api"
+import { offerHeapAtStart } from "@/lib/auto-recommended"
 import { scheduleRefresh, useStore } from "@/lib/store"
+
+/** Whether this run offered to raise NVIDIA's shader heap already. */
+let heapOffered = false
 
 export function App() {
   const t = useT()
@@ -20,6 +24,14 @@ export function App() {
   const ready = useStore((s) => s.snap !== null)
   const mac = (useStore((s) => s.snap?.brand.platform) ?? platformName()) === "macos"
   const view = useStore((s) => s.view)
+  // The PC's card is known once the launcher looked: NVIDIA's shader heap is offered then, once.
+  const gpuKnown = useStore((s) => (s.snap?.system?.gpus?.length ?? 0) > 0)
+  useEffect(() => {
+    if (gpuKnown && !heapOffered) {
+      heapOffered = true
+      void offerHeapAtStart()
+    }
+  }, [gpuKnown])
   useEffect(() => {
     let off: (() => void) | undefined
     void getBackend().then(async (b) => {

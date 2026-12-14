@@ -38,6 +38,8 @@ pub(crate) struct Snapshot {
 #[derive(Serialize)]
 struct LinkoView {
     mode: linko::Mode,
+    /// Making everything the online and the RP need ready in the background (ready.rs).
+    ready: super::ready::Status,
     /// NVIDIA's files are there: without them DLSS and frame generation stay off.
     nvidia_ready: bool,
     /// AMD's FidelityFX runtime is there: FSR upscaling and frame generation work.
@@ -552,6 +554,7 @@ impl App {
                 cache_drive,
                 cache_free,
                 low_free: super::cleanup::LOW_FREE,
+                ready: super::ready::status(),
             },
         }
     }
@@ -893,6 +896,7 @@ impl App {
         self.check_files();
         let ctx = self.ctx.clone();
         self.auto_check(&ctx);
+        self.keep_ready(&ctx);
     }
 
     fn apply_job_results(&mut self, job: &Arc<Mutex<Job>>) {

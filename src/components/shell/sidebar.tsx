@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDownToLine, Check, ExternalLink, Gamepad2, Globe, Heart, MessageCircle, Minus, Plus, Puzzle, RefreshCw, Settings2 } from "lucide-react"
+import { AlertTriangle, ArrowDownToLine, Check, Clock, ExternalLink, Gamepad2, Globe, Heart, MessageCircle, Minus, Plus, Puzzle, RefreshCw, Settings2 } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { ProjectAvatar } from "@/components/art/project-avatar"
@@ -10,7 +10,7 @@ import { COMMUNITY_URL, SUPPORT_URL } from "@/lib/links"
 import { shortStage } from "@/lib/format"
 import { allProjects, run, useAlias, useJob, useSelected, useStore } from "@/lib/store"
 import { mainGpu } from "@/lib/compat"
-import type { Project } from "@/lib/types"
+import type { Project, ReadyStatus } from "@/lib/types"
 import { useShallow } from "zustand/react/shallow"
 import { cn } from "@/lib/utils"
 import { Brand } from "./brand"
@@ -49,6 +49,7 @@ export function Sidebar() {
       </div>
       <div className="space-y-2 border-t border-line px-2 py-3">
         <LauncherUpdate />
+        <ReadyLine />
         <JobCard />
         {!screenshot && <UpdateCheck />}
         {!screenshot && (
@@ -144,6 +145,90 @@ function UpdateCheck() {
         <span className={cn("block truncate text-caption", u.state === "failed" ? "text-warn" : "text-fg-3")}>{sub}</span>
       </span>
     </button>
+  )
+}
+
+/**
+ * Everything the online and the RP need, made ready in the background (launcher/ready.rs), in one
+ * line: ready, what is being updated and how far, that it waits for the game, or what did not
+ * download with Retry.
+ */
+function ReadyLine() {
+  const t = useT()
+  const r = useStore(useShallow((s) => s.snap?.linko.ready ?? null))
+  const job = useJob()
+  const installed = useStore((s) => (s.snap ? allProjects(s.snap).some((p) => p.kind === "release" && p.installed) : false))
+  if (!r || !installed) return null
+  const what = (status: ReadyStatus) => (status.what ? t(`linko.ready.what.${status.what}`, { name: status.name }).trim() : "")
+  const progress = r.total > 0 ? t("linko.ready.progress", { got: formatBytes(r.got), total: formatBytes(r.total) }) : ""
+  const failed = r.state === "failed"
+  const label =
+    r.state === "ready"
+      ? t("linko.ready.ready")
+      : r.state === "working"
+        ? r.what
+          ? t("linko.ready.working", { what: what(r) })
+          : t("linko.ready.checking")
+        : r.state === "after_game"
+          ? t("linko.ready.afterGame")
+          : failed
+            ? t("linko.ready.failed", { what: what(r) })
+            : t("linko.ready.checking")
+  const sub =
+    r.state === "ready"
+      ? t("linko.ready.readySub")
+      : r.state === "working"
+        ? r.what === "build" && job?.running
+          ? job.stage
+          : progress
+        : r.state === "after_game"
+          ? t("linko.ready.afterGameSub")
+          : failed
+            ? r.error
+            : ""
+  const icon =
+    r.state === "ready" ? (
+      <Check className="size-4 text-ok" strokeWidth={2.25} />
+    ) : r.state === "after_game" ? (
+      <Clock className="size-4 text-fg-3" />
+    ) : failed ? (
+      <AlertTriangle className="size-4 text-warn" />
+    ) : (
+      <Spinner className="size-4 text-accent-fg" />
+    )
+  const body = (
+    <>
+      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("block truncate text-secondary font-medium", failed ? "text-warn" : "text-fg/90")}>{label}</span>
+        {sub && <span className="block truncate text-caption text-fg-3">{sub}</span>}
+      </span>
+    </>
+  )
+  if (!failed) {
+    return (
+      <div role="status" aria-live="polite" title={sub || undefined} className="flex w-full items-center gap-3 rounded-md px-2 py-1.5">
+        {body}
+      </div>
+    )
+  }
+  return (
+    <div role="alert" className="flex w-full items-start gap-3 rounded-md bg-warn/8 px-2 py-1.5">
+      <span className="grid size-4 shrink-0 place-items-center pt-0.5">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-secondary font-medium text-warn" title={label}>{label}</span>
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-caption text-fg-3" title={r.error}>{r.error}</span>
+          <button
+            type="button"
+            onClick={() => void run({ type: "retry_ready" })}
+            className="shrink-0 cursor-pointer rounded px-1 text-caption font-medium text-accent-fg hover:bg-fill-2"
+          >
+            {t("linko.ready.retry")}
+          </button>
+        </span>
+      </span>
+    </div>
   )
 }
 

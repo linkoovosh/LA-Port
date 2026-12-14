@@ -35,6 +35,7 @@ pub(crate) mod online;
 mod parallel_install_tests;
 pub(crate) mod portwatch;
 mod presets;
+mod ready;
 mod removed_base;
 mod reported;
 pub(crate) mod rp_pack;
@@ -4997,6 +4998,9 @@ fn play(
             .unwrap()
             .log
             .push("Checking the mods for newer versions...".into());
+        // A background pass at work (ready.rs) is waited for: it may be putting a mod or the RP
+        // pack in place.
+        ready::wait_idle(&|line| job.lock().unwrap().log.push(line));
         let notes = mods::update_before_play();
         job.lock().unwrap().log.extend(notes);
         let notes = mods::deploy();

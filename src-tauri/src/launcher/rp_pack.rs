@@ -531,12 +531,17 @@ fn key() -> Vec<u8> {
     crate::mirror::base64(crate::mirror::PUBLIC_KEY).expect("the public key is base64")
 }
 
+/// One pack put in the build at a time: the card's «Where to play?», Play and the background pass
+/// (ready.rs) may each ask for it.
+static ENSURING: Mutex<()> = Mutex::new(());
+
 /// [`ensure_with`] for the build and the launcher's folder.
 pub(crate) fn ensure(
     pack: &Pack,
     stopped: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<String, String> {
+    let _one = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
     ensure_with(
         pack,
         &key(),

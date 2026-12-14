@@ -374,7 +374,22 @@ export interface Snapshot {
     cache_free: number | null
     /** Below this many free bytes the sidebar warns. */
     low_free: number
+    /** Everything the online and the RP need, made ready in the background (launcher/ready.rs). */
+    ready: ReadyStatus
   }
+}
+
+/** The background pass of launcher/ready.rs, for the sidebar's one line. */
+export interface ReadyStatus {
+  /** "" before the first pass; "after_game": due, waits for the game to close. */
+  state: "" | "working" | "after_game" | "ready" | "failed"
+  /** What is being done, or failed. */
+  what: "" | "build" | "mod" | "pack" | "nvidia" | "amd"
+  /** The build's tag, the mod's name, the pack's id and version. */
+  name: string
+  got: number
+  total: number
+  error: string
 }
 
 /** A mod of the launcher's catalogue (src-tauri/src/launcher/mods.rs). */
@@ -750,6 +765,7 @@ export type Action =
   | { type: "put_foreign_mods_aside"; server: string }
   | { type: "prepare_pack"; server: string }
   | { type: "pack_status"; server: string }
+  | { type: "retry_ready" }
   | { type: "add_online_server"; name: string; address: string; code: string }
   | { type: "remove_online_server"; address: string }
   | { type: "online_account"; address: string; refresh?: boolean }

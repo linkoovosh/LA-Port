@@ -8,6 +8,9 @@
 //! is used. Only with no answer kept at all is the refusal the player's to read, and then it
 //! says what it is and when it ends.
 //!
+//! A list asked for again carries the ETag of the one kept (`If-None-Match`): GitHub answers
+//! "not modified" (304) when nothing changed, and does not count that answer against the 60.
+//!
 //! What is kept is GitHub's own JSON, in `github-releases.json` in the launcher's data folder.
 //! A download is still checked against the SHA-256 the list names, so a list kept too long can
 //! at worst name a release that is no longer the newest.
@@ -20,6 +23,8 @@ const FILE: &str = "github-releases.json";
 
 /// The last answer: when it came (seconds since 1970) and its text.
 static KEPT: Mutex<Option<(u64, String)>> = Mutex::new(None);
+/// The last answer's ETag, for a request that GitHub can answer with "not modified".
+static ETAG: Mutex<Option<String>> = Mutex::new(None);
 
 fn now() -> u64 {
     SystemTime::now()
@@ -35,9 +40,11 @@ fn file() -> PathBuf {
 fn kept() -> Option<(u64, String)> {
     let mut memory = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if memory.is_none() {
-        *memory = std::fs::read_to_string(file())
-            .ok()
-            .and_then(|text| from_file(&text));
+        let text = std::fs::read_to_string(file()).unwrap_or_default();
+        *memory = from_file(&text);
+        if memory.is_some() {
+            *ETAG.lock().unwrap_or_else(|e| e.into_inner()) = etag_from_file(&text);
+        }
     }
     memory.clone()
 }
@@ -53,11 +60,22 @@ fn from_file(text: &str) -> Option<(u64, String)> {
         .then(|| (at, body.to_owned()))
 }
 
-fn keep(at: u64, body: &str) {
+/// The ETag kept with the list, if any.
+fn etag_from_file(text: &str) -> Option<String> {
+    let saved: serde_json::Value = serde_json::from_str(text).ok()?;
+    saved["etag"]
+        .as_str()
+        .filter(|tag| !tag.is_empty() && tag.len() <= 200)
+        .map(str::to_owned)
+}
+
+fn keep(at: u64, body: &str, etag: Option<&str>) {
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((at, body.to_owned()));
+    *ETAG.lock().unwrap_or_else(|e| e.into_inner()) = etag.map(str::to_owned);
     let folder = crate::default_workspace();
     let _ = std::fs::create_dir_all(&folder);
-    let text = serde_json::json!({ "at": at, "body": body }).to_string();
+    let text =
+        serde_json::json!({ "at": at, "body": body, "etag": etag.unwrap_or_default() }).to_string();
     let temporary = file().with_extension("json.tmp");
     if std::fs::write(&temporary, text).is_ok() {
         let _ = std::fs::rename(&temporary, file());
@@ -95,16 +113,36 @@ pub(crate) fn releases(max_age: Duration) -> Result<String, String> {
                 .ok_or_else(|| refusal.message(now()));
         }
     }
-    match ask() {
-        Ok(body) => {
-            keep(now(), &body);
+    let etag = last
+        .as_ref()
+        .and_then(|_| ETAG.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    match ask(etag.as_deref()) {
+        Ok(Answer::List(body, etag)) => {
+            keep(now(), &body, etag.as_deref());
             Ok(body)
         }
+        // Nothing changed since the list kept: it is new again.
+        Ok(Answer::Same) => match last {
+            Some((_, body)) => {
+                keep(now(), &body, etag.as_deref());
+                Ok(body)
+            }
+            None => Err(msg!(
+                "GitHub sent something unreadable: {error}.",
+                error = "not modified, with no list kept"
+            )),
+        },
         Err(error) => last.map(|(_, body)| body).ok_or(error),
     }
 }
 
-fn ask() -> Result<String, String> {
+/// GitHub's answer: a list with its ETag, or "not modified" (304) for the ETag sent.
+enum Answer {
+    List(String, Option<String>),
+    Same,
+}
+
+fn ask(etag: Option<&str>) -> Result<Answer, String> {
     let url = format!(
         "https://api.github.com/repos/{}/releases?per_page=50",
         crate::brand::REPOSITORY
@@ -114,18 +152,23 @@ fn ask() -> Result<String, String> {
         .timeout_read(Duration::from_secs(40))
         .user_agent(crate::brand::USER_AGENT)
         .build();
-    let response = agent
-        .get(&url)
-        .set("Accept", "application/vnd.github+json")
-        .call();
-    match response {
+    let mut request = agent.get(&url).set("Accept", "application/vnd.github+json");
+    if let Some(etag) = etag {
+        request = request.set("If-None-Match", etag);
+    }
+    match request.call() {
+        Ok(response) if response.status() == 304 => Ok(Answer::Same),
         Ok(response) => {
+            let etag = response
+                .header("ETag")
+                .filter(|tag| !tag.is_empty() && tag.len() <= 200)
+                .map(str::to_owned);
             let body = response
                 .into_string()
                 .map_err(|error| msg!("GitHub sent something unreadable: {error}."))?;
             // Only a list is kept: an error page in its place must not stand for the releases.
             match serde_json::from_str::<serde_json::Value>(&body) {
-                Ok(list) if list.is_array() => Ok(body),
+                Ok(list) if list.is_array() => Ok(Answer::List(body, etag)),
                 _ => Err(msg!(
                     "GitHub sent something unreadable: {error}.",
                     error = "not a list of releases"
@@ -133,7 +176,7 @@ fn ask() -> Result<String, String> {
             }
         }
         // No releases page at all: an empty list, not a failure.
-        Err(ureq::Error::Status(404, _)) => Ok("[]".into()),
+        Err(ureq::Error::Status(404, _)) => Ok(Answer::List("[]".into(), None)),
         Err(ureq::Error::Status(code @ (403 | 429), response)) => {
             let at = now();
             let used_up = response.header("x-ratelimit-remaining") == Some("0");
@@ -221,6 +264,15 @@ mod tests {
         ] {
             assert_eq!(from_file(broken), None, "{broken}");
         }
+    }
+
+    #[test]
+    fn the_etag_is_kept_with_the_list() {
+        let saved = serde_json::json!({ "at": 5, "body": "[]", "etag": "W/\"abc\"" }).to_string();
+        assert_eq!(etag_from_file(&saved).as_deref(), Some("W/\"abc\""));
+        // A file of an older launcher has none; an empty one is none.
+        assert_eq!(etag_from_file(r#"{"at":5,"body":"[]"}"#), None);
+        assert_eq!(etag_from_file(r#"{"at":5,"body":"[]","etag":""}"#), None);
     }
 
     #[test]

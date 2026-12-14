@@ -262,5 +262,8 @@
   "Could not create {dir}: {error}. Nothing was kept.": "Не удалось создать {dir}: {error}. Ничего не сохранено.",
   "AMD's FSR files could not be kept: {error}": "Не удалось сохранить файлы AMD FSR: {error}",
   "{name} from AMD's GitHub did not match its size and checksum: nothing kept.": "{name} с GitHub AMD не совпал по размеру и контрольной сумме: ничего не сохранено.",
-  "AMD's files for FSR are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.": "Файлы AMD для FSR ещё не скачаны, лаунчер скачивает их сейчас (ход виден в «Настройки» → «Игра»). Когда закончится, нажмите «Играть» ещё раз."
+  "AMD's files for FSR are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.": "Файлы AMD для FSR ещё не скачаны, лаунчер скачивает их сейчас (ход виден в «Настройки» → «Игра»). Когда закончится, нажмите «Играть» ещё раз.",
+  "LinkoArts build {tag} was not installed: the job's log says why.": "Сборка LinkoArts {tag} не установилась: причина — в журнале задачи.",
+  "The download did not finish in an hour.": "Загрузка не закончилась за час.",
+  "The background download stopped unexpectedly.": "Фоновая загрузка неожиданно остановилась."
 }

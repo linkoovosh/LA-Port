@@ -87,11 +87,7 @@ async function raiseShaderHeap(system: SystemInfo | null) {
   }
   // Read again now, not the answer kept from earlier in this run: the heap may have been raised
   // since (in the game's own window, or F10), and the A/B is decided by it.
-  let view = await act<LinkoNvView>({ type: "linko_nv_status", again: true })
-  for (let i = 0; i < 20 && view.state === "busy"; i++) {
-    await new Promise((resolve) => window.setTimeout(resolve, 500))
-    view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
-  }
+  const view = await readHeap()
   if (view.state !== "ready") return
   const nos = heapNos(localStorage.getItem(HEAP_NOS), localStorage.getItem(HEAP_KEPT))
   if (!heapAsk(nos, view.mb)) {
@@ -102,7 +98,21 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     await act({ type: "set_linko_heap_fallback", on: heapFallback(nos, view.mb) }).catch(() => undefined)
     return
   }
-  const mb = heapFor(card.vram_gb)
+  await askWindows(heapFor(card.vram_gb), nos)
+}
+
+/** The heap as the driver has it now (read again, waited for a few seconds). */
+async function readHeap(): Promise<LinkoNvView> {
+  let view = await act<LinkoNvView>({ type: "linko_nv_status", again: true })
+  for (let i = 0; i < 20 && view.state === "busy"; i++) {
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+    view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
+  }
+  return view
+}
+
+/** Windows is asked to raise the heap to `mb`; the player's answer is kept (No counted). */
+async function askWindows(mb: number, nos: number) {
   toast(t("linko.own.heapAsk", { mb: String(mb) }), { duration: 15000 })
   await act({ type: "set_linko_nv_heap", mb })
   // The driver reads the heap when the game starts: wait for the player's answer to Windows first.
@@ -117,6 +127,31 @@ async function raiseShaderHeap(system: SystemInfo | null) {
       await act({ type: "set_linko_heap_fallback", on: heapFallback(after, now.mb) }).catch(() => undefined)
       break
     }
+  }
+}
+
+/**
+ * At the launcher's start, not only at Play: NVIDIA's shader heap at the driver's 512 MiB is
+ * offered to be raised (the owner's word of 14 Dec 2026), as a notice with a button. Windows asks
+ * only when the player presses it; a notice closed counts as no No, and Play still asks as before.
+ */
+export async function offerHeapAtStart(): Promise<void> {
+  try {
+    const snap = useStore.getState().snap
+    if (!snap || !allProjects(snap).some((p) => p.kind === "release" && p.installed)) return
+    const card = cardOf(withSpec(snap.system, snap.settings))
+    if (!card?.nvidia) return
+    const view = await readHeap()
+    if (view.state !== "ready") return
+    const nos = heapNos(localStorage.getItem(HEAP_NOS), localStorage.getItem(HEAP_KEPT))
+    if (!heapAsk(nos, view.mb)) return
+    const mb = heapFor(card.vram_gb)
+    toast.warning(t("linko.own.heapStart", { mb: String(mb) }), {
+      duration: Infinity,
+      action: { label: t("linko.own.heapStartRaise", { mb: String(mb) }), onClick: () => void askWindows(mb, nos).catch(() => undefined) },
+    })
+  } catch {
+    // Play asks again.
   }
 }
 

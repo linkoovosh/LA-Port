@@ -71,6 +71,26 @@ const TEXTS: Record<string, { summary: string; highlights: string[]; blockers: s
 
 const params = new URLSearchParams(location.search)
 const mode = params.get("state") ?? "ready"
+
+/** The sidebar's line of the background pass: `?ready=working|failed|after_game|build|pack`, else ready. */
+let readyRetried = false
+function mockReady(): import("@/lib/types").ReadyStatus {
+  const none = { state: "ready", what: "", name: "", got: 0, total: 0, error: "" } as const
+  switch (readyRetried ? "working" : params.get("ready")) {
+    case "working":
+      return { ...none, state: "working", what: "mod", name: "Kerosene Multiplayer", got: 14_200_000, total: 31_500_000 }
+    case "build":
+      return { ...none, state: "working", what: "build", name: "v0.14" }
+    case "pack":
+      return { ...none, state: "working", what: "pack", name: "linkoarts-rp v3", got: 2_100_000, total: 9_800_000 }
+    case "after_game":
+      return { ...none, state: "after_game" }
+    case "failed":
+      return { ...none, state: "failed", what: "mod", name: "Kerosene Multiplayer", error: "GitHub could not be reached: timed out." }
+    default:
+      return none
+  }
+}
 // `?promo=1`: screenshots for videos: today's versions and texts, LinkoArts build alone, no
 // played time or frame rate of the player's own; `&pc=weak` a PC the launcher warns about.
 const promo = params.has("promo")
@@ -415,7 +435,7 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
-    linko: { mode: state.linko, nvidia_ready: state.nvidia, amd_ready: state.amd, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
+    linko: { mode: state.linko, nvidia_ready: state.nvidia, amd_ready: state.amd, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3, ready: mockReady() },
   }
 }
 
@@ -524,6 +544,9 @@ async function act(a: Action): Promise<unknown> {
       return mockPackStatus()
     case "pack_status":
       return mockPackStatus()
+    case "retry_ready":
+      readyRetried = true
+      return null
     case "set_multi_server":
       state.multi = { ...state.multi, account_server: a.server || null }
       return modsView()

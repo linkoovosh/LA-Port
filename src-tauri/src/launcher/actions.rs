@@ -224,6 +224,8 @@ pub(crate) enum Action {
     PackStatus {
         server: String,
     },
+    /// The sidebar's Retry: a pass of making everything ready, at once (ready.rs).
+    RetryReady,
     /// Adds a server to the player's list.
     AddOnlineServer {
         name: String,
@@ -992,6 +994,10 @@ impl App {
             }
             Action::PreparePack { server } => super::rp_pack::prepare(&server)?,
             Action::PackStatus { server } => super::rp_pack::status(&server),
+            Action::RetryReady => {
+                super::ready::retry();
+                Value::Null
+            }
             Action::AddOnlineServer {
                 name,
                 address,
@@ -1605,6 +1611,82 @@ impl App {
     /// Before LinkoArts build starts: what it needs and the launcher can fetch is fetched, and
     /// what would make it fail at once is said instead of starting. The build itself, the game's
     /// files and the save are checked on the way as before.
+    /// Everything the online and the RP need, made ready in the background (ready.rs): at the
+    /// launcher's start and every half hour, never while a job of the launcher or the game runs.
+    pub(crate) fn keep_ready(&mut self, ctx: &crate::notify::Ctx) {
+        let Some(p) = self.all_projects().into_iter().find(|p| linko::is(&p.repo)) else {
+            return;
+        };
+        if !project_installed(&p.repo) || super::ready::running() {
+            return;
+        }
+        let since_open = self.started.elapsed();
+        let (job, game) = {
+            let j = self.job.lock().unwrap();
+            (j.running, j.running && j.pid.is_some())
+        };
+        if job || self.builds.running() > 0 {
+            super::ready::wait_for(game, since_open);
+            return;
+        }
+        // A build update the pass began: installed now, or said why not.
+        let after_build = match super::ready::take_build() {
+            Some(tag) if self.update_for(&p).as_deref() == Some(tag.as_str()) => {
+                super::ready::fail(
+                    "build",
+                    &tag,
+                    msg!("LinkoArts build {tag} was not installed: the job's log says why."),
+                );
+                return;
+            }
+            Some(_) => true,
+            None => false,
+        };
+        if !after_build && !super::ready::due_now(since_open) {
+            super::ready::wait_for(false, since_open);
+            return;
+        }
+        // The game started otherwise (its runner is running): nothing changes under it.
+        if linko::runner_in_use() {
+            super::ready::wait_for(true, since_open);
+            return;
+        }
+        super::ready::wait_for(false, since_open);
+        // The build's newest release is looked up first (auto_check): a pass begun before that
+        // would not see a newer build until the next one, half an hour later.
+        if !after_build && self.state_of(&p.repo).is_none_or(|s| s.checking) {
+            return;
+        }
+        if !after_build {
+            if !super::ready::begin(since_open) {
+                return;
+            }
+            // A newer build, not put off and not another release chosen: installed as the
+            // Update button does, then the rest of the pass.
+            if let Some(tag) = self.update_for(&p).filter(|_| p.listing.nuked.is_none()) {
+                super::ready::building(&tag);
+                self.start(ctx, p, Kind::Install);
+                return;
+            }
+        }
+        let hardware = self.hardware();
+        let nvidia = hardware
+            .gpus
+            .iter()
+            .any(|(vendor, _)| *vendor == Some("nvidia"));
+        let other = !nvidia
+            && hardware
+                .gpus
+                .iter()
+                .any(|(vendor, _)| matches!(*vendor, Some("amd" | "intel")));
+        let upscaler = self.saved.linko_mode.dlss != linko::Dlss::Off;
+        super::ready::spawn(super::ready::Plan {
+            ctx: ctx.clone(),
+            nvidia: (nvidia && upscaler).then(|| (self.streamline.clone(), linko::nvidia_dir())),
+            amd: (other && upscaler).then(|| (self.fidelityfx.clone(), linko::amd_dir())),
+        });
+    }
+
     fn before_linko_play(&self, ctx: &crate::notify::Ctx) -> Result<(), String> {
         // A drive this full cannot take the shader cache: the build stops at "creating …".
         let (drive, free) = super::cleanup::cache_free();

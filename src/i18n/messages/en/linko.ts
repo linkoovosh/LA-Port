@@ -338,6 +338,24 @@ export default {
     },
   },
   /** Links in the sidebar and the tutorial (src/lib/links.ts). */
+  ready: {
+    ready: "Ready for online and RP",
+    readySub: "Build, mods, RP pack and files are up to date",
+    checking: "Getting ready for online…",
+    working: "Updating: {what}",
+    progress: "{got} of {total}",
+    afterGame: "Updates after the game closes",
+    afterGameSub: "Nothing changes while it runs",
+    failed: "Not downloaded: {what}",
+    retry: "Retry",
+    what: {
+      build: "LinkoArts build {name}",
+      mod: "mod {name}",
+      pack: "RP pack {name}",
+      nvidia: "NVIDIA files (DLSS)",
+      amd: "AMD files (FSR)",
+    },
+  },
   links: {
     support: "Support on Boosty",
     community: "Server in MurCHAT",
@@ -662,6 +680,8 @@ export default {
   /** Texts the general ones are replaced by for LinkoArts build (it is not built here, and has a Mode tab). */
   own: {
     heapAsk: "The launcher raises the NVIDIA driver shader heap to {mb} MB: without it the game often crashes with 0x887A0005. Windows will ask for administrator rights; press Yes. If the driver resets it later (after an update), the launcher asks again.",
+    heapStart: "NVIDIA's shader heap is at the driver's 512 MB: with it the game often crashes with 0x887A0005. Raise it to {mb} MB now? Windows will ask for administrator rights.",
+    heapStartRaise: "Raise to {mb} MB",
     autoRecommended: "First start: the launcher chose the settings for your graphics card and memory by itself. Change them on the Mode tab and in F10.",
     pressEnter: "A plain grey or blue screen after the shaders are prepared is not a hang: the game waits for a press. Press Enter (Start or A on a controller) and the menu appears.",
     modeTab: "Mode",

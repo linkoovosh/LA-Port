@@ -659,16 +659,103 @@ fn look_up_github(def: &ModDef) -> Result<Option<Found>, String> {
         "https://api.github.com/repos/{}/releases?per_page=20",
         def.release_repo
     );
-    let body = agent()
-        .get(&url)
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|error| msg!("GitHub could not be reached: {error}."))?
-        .into_string()
-        .map_err(|error| msg!("GitHub sent something unreadable: {error}."))?;
+    let body = release_list(&url)?;
     let releases: Vec<ApiRelease> = serde_json::from_str(&body)
         .map_err(|error| msg!("GitHub sent something unreadable: {error}."))?;
     Ok(pick(def, releases))
+}
+
+/// A repository's list of releases as GitHub last sent it, with its ETag.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Listed {
+    etag: String,
+    body: String,
+    /// When it was asked for (seconds since 1970).
+    at: u64,
+}
+
+/// The lists by their address, kept in `mods\github-lists.json` (so the launcher started again
+/// asks with their ETags too).
+static LISTS: Mutex<Option<BTreeMap<String, Listed>>> = Mutex::new(None);
+
+/// A list asked for this recently is taken as it is: the look-ups of one pass ask once a repository.
+const LIST_REUSE_SECS: u64 = 60;
+
+fn lists_file() -> PathBuf {
+    root().join("github-lists.json")
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+fn listed(url: &str) -> Option<Listed> {
+    let mut lists = LISTS.lock().unwrap();
+    lists
+        .get_or_insert_with(|| {
+            std::fs::read_to_string(lists_file())
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default()
+        })
+        .get(url)
+        .cloned()
+}
+
+fn keep_listed(url: &str, list: Listed) {
+    let mut lists = LISTS.lock().unwrap();
+    let all = lists.get_or_insert_with(BTreeMap::new);
+    all.insert(url.to_owned(), list);
+    let _ = std::fs::create_dir_all(root());
+    let _ = std::fs::write(lists_file(), serde_json::to_string(all).unwrap_or_default());
+}
+
+/// Whether a list asked for at `at` is still taken as it is at `now`.
+fn list_still_new(at: u64, now: u64) -> bool {
+    at <= now && now - at < LIST_REUSE_SECS
+}
+
+/// The releases of a repository on GitHub (its JSON). GitHub answers 60 requests an hour to anyone
+/// not signed in: the list is asked for with the ETag of the one kept, and GitHub's "not
+/// modified" (304), which it does not count, gives the kept one again.
+fn release_list(url: &str) -> Result<String, String> {
+    let now = unix_now();
+    let known = listed(url);
+    if let Some(known) = known.as_ref().filter(|k| list_still_new(k.at, now)) {
+        return Ok(known.body.clone());
+    }
+    let mut request = agent()
+        .get(url)
+        .set("Accept", "application/vnd.github+json");
+    if let Some(known) = known.as_ref().filter(|k| !k.etag.is_empty()) {
+        request = request.set("If-None-Match", &known.etag);
+    }
+    let response = request
+        .call()
+        .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
+    let list = match known {
+        Some(known) if response.status() == 304 => Listed { at: now, ..known },
+        _ => {
+            let etag = response
+                .header("ETag")
+                .filter(|tag| tag.len() <= 200)
+                .unwrap_or_default()
+                .to_owned();
+            let body = response
+                .into_string()
+                .map_err(|error| msg!("GitHub sent something unreadable: {error}."))?;
+            Listed {
+                etag,
+                body,
+                at: now,
+            }
+        }
+    };
+    keep_listed(url, list.clone());
+    Ok(list.body)
 }
 
 /// The newest tags last looked up, and when: asked at most every ten minutes.
@@ -721,9 +808,25 @@ enum Work {
 
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 
+/// The mod whose file is coming in now, and how much of it: for the sidebar (ready.rs).
+static FETCHING: Mutex<Option<(String, u64, u64)>> = Mutex::new(None);
+
+/// The mod being downloaded now: its name, the bytes in and of all.
+pub(crate) fn fetching() -> Option<(String, u64, u64)> {
+    FETCHING.lock().unwrap().clone()
+}
+
 /// `found`'s file: from GitHub, or from the MurCHAT mirror when GitHub failed (or was not read
 /// at all), only the same file as its signed list says.
 fn download(id: &str, found: &Found) -> Result<Vec<u8>, String> {
+    let name = find(id).map_or(id, |d| d.name).to_owned();
+    *FETCHING.lock().unwrap() = Some((name, 0, found.size));
+    let result = download_from(id, found);
+    *FETCHING.lock().unwrap() = None;
+    result
+}
+
+fn download_from(id: &str, found: &Found) -> Result<Vec<u8>, String> {
     let from_github = if found.url.is_empty() {
         Err("GitHub could not be read".to_owned())
     } else {
@@ -754,11 +857,20 @@ fn download_github(found: &Found) -> Result<Vec<u8>, String> {
         .call()
         .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
     let mut bytes = Vec::with_capacity(found.size as usize);
-    response
-        .into_reader()
-        .take(MAX_DOWNLOAD + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| msg!("The download broke off: {error}."))?;
+    let mut reader = response.into_reader().take(MAX_DOWNLOAD + 1);
+    let mut chunk = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|error| msg!("The download broke off: {error}."))?;
+        if n == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if let Some((_, got, _)) = FETCHING.lock().unwrap().as_mut() {
+            *got = bytes.len() as u64;
+        }
+    }
     if bytes.len() as u64 != found.size {
         return Err(
             msg_str!("The download did not match GitHub’s size and SHA-256 checksum.").into(),
@@ -1180,6 +1292,60 @@ pub(crate) fn update_before_play() -> Vec<String> {
     all.extend(tags);
     *latest = Some((SystemTime::now(), all));
     notes
+}
+
+/// The background's pass (ready.rs): every mod of the catalogue that is on and installed, brought
+/// to its newest release one after another (one download at a time: the MurCHAT mirror serves one
+/// to an address). `now` is told each mod as it is looked at. What the player turned off is not
+/// touched, nor a mod the window is installing. Says what it did, and the first mod that failed.
+pub(crate) fn bring_up_to_date(now: &dyn Fn(&str)) -> (Vec<String>, Option<(String, String)>) {
+    let on = enabled();
+    let defs: Vec<&'static ModDef> = CATALOGUE
+        .iter()
+        .filter(|d| on.contains(d.id) && installed(d.id))
+        .collect();
+    let mut notes = Vec::new();
+    let mut failed = None;
+    let mut tags = BTreeMap::new();
+    for def in defs {
+        if matches!(WORK.lock().unwrap().get(def.id), Some(Work::Busy)) {
+            continue;
+        }
+        now(def.name);
+        let kept = record(def.id).unwrap_or_default();
+        let found = match look_up(def) {
+            Ok(found) => found,
+            Err(error) => {
+                failed.get_or_insert((def.name.to_owned(), error));
+                continue;
+            }
+        };
+        tags.insert(def.id.to_owned(), found.tag.clone());
+        if found.tag == kept.tag && kept.take >= take_revision(def.id) {
+            continue;
+        }
+        WORK.lock().unwrap().insert(def.id.to_owned(), Work::Busy);
+        match install_now(def) {
+            Ok(()) => {
+                WORK.lock().unwrap().remove(def.id);
+                notes.push(format!(
+                    "Mod {} updated in the background: {} -> {}.",
+                    def.name, kept.tag, found.tag
+                ));
+            }
+            Err(error) => {
+                WORK.lock()
+                    .unwrap()
+                    .insert(def.id.to_owned(), Work::Failed(error.clone()));
+                failed.get_or_insert((def.name.to_owned(), error));
+            }
+        }
+    }
+    let mut latest = LATEST.lock().unwrap();
+    let mut all = latest.take().map(|(_, t)| t).unwrap_or_default();
+    all.extend(tags);
+    *latest = Some((SystemTime::now(), all));
+    (notes, failed)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3173,6 +3339,17 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_list_is_asked_for_once_a_minute_at_most() {
+        // Two mods of one pass: the second takes the list the first got.
+        assert!(list_still_new(1000, 1000));
+        assert!(list_still_new(1000, 1059));
+        // Later: asked again (with its ETag, which GitHub answers with a free 304).
+        assert!(!list_still_new(1000, 1060));
+        // The clock set back: asked again.
+        assert!(!list_still_new(2000, 1000));
+    }
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()

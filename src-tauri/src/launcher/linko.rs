@@ -819,6 +819,27 @@ pub(crate) fn runner_exe() -> PathBuf {
         .runner(&package)
 }
 
+/// Whether the build's runner is running (the game, started by this launcher or not): Windows
+/// does not let a program it runs be opened for writing. Nothing is written.
+pub(crate) fn runner_in_use() -> bool {
+    let exe = runner_exe();
+    if !exe.is_file() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        const SHARING_VIOLATION: i32 = 32;
+        matches!(
+            std::fs::OpenOptions::new().write(true).open(&exe),
+            Err(error) if error.raw_os_error() == Some(SHARING_VIOLATION)
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// The shader cache: in the folder the player chose, else where the build's scripts keep it.
 pub(crate) fn cache_dir(chosen: Option<PathBuf>) -> PathBuf {
     let name = manifest().unwrap_or_else(|_| Manifest::builtin()).cache;
@@ -1979,6 +2000,8 @@ pub(crate) fn previous_tag() -> Option<String> {
 /// Downloads the newest release, or the one the player chose ([`wanted_tag`]), and puts it in
 /// place. An update keeps the build it replaces for one restore.
 pub(crate) fn install(job: &Arc<Mutex<Job>>, ctx: &Ctx, updating: bool) -> Result<(), String> {
+    // A background pass at work may be putting the RP pack in the build (ready.rs).
+    super::ready::wait_idle(&|line| job.lock().unwrap().log.push(line));
     // A test launcher installs the build of `test-build.zip` in its folder when there is one (a
     // build not released yet), the same way as a downloaded release.
     if cfg!(feature = "testbuild") {
@@ -2089,6 +2112,7 @@ fn place(
 
 /// Swaps the installed build with the one the last update replaced.
 pub(crate) fn rollback(job: &Arc<Mutex<Job>>) -> Result<(), String> {
+    super::ready::wait_idle(&|line| job.lock().unwrap().log.push(line));
     let package = package_dir();
     let kept = previous_package();
     if previous_tag().is_none() {
