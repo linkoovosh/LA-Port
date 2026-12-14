@@ -5142,9 +5142,13 @@ fn play(
         report_known_problems(job, p);
     }
     // A start of LinkoArts build that ended well (or that the player stopped) takes the
-    // device-removed data of the next start off again.
+    // device-removed data of the next start off again, once it reached the world: a start
+    // stopped or closed before that leaves it on (linko::dred_next_after).
     if ours && (result.is_ok() || stopped) {
-        linko::set_dred_next(false);
+        let reached = linko::reached_world(this_run(&job.lock().unwrap()));
+        if let Some(on) = linko::dred_next_after(false, reached) {
+            linko::set_dred_next(on);
+        }
     }
     // A start that reached the world: this build's shaders are built here, and the next starts
     // keep the game's start watchdog (linko.rs).
@@ -5196,7 +5200,12 @@ fn play(
             tail.push(crash::launcher_line(&crash));
         }
         tail.extend(linko::game_crash_log());
-        linko::set_dred_next(crash.kind == "device_lost");
+        if let Some(on) = linko::dred_next_after(
+            crash.kind == "device_lost",
+            linko::reached_world(this_run(&j)),
+        ) {
+            linko::set_dred_next(on);
+        }
         j.log.push(format!(
             "The game stopped: {} (exit code {}); the window says what to do.",
             crash.kind,

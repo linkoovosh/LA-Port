@@ -1286,6 +1286,22 @@ fn dred_next() -> bool {
     dred_next_file().is_file()
 }
 
+/// What a start's end means for the next one's device-removed data: on after a GPU loss
+/// (`lost`), off again after a start that reached the world (`reached_world`) without one, and
+/// as it was after a start that did not get there (stopped, closed or crashed early). A player
+/// of 15 Dec 2026 (d335d3, RTX 5060 Ti) lost the GPU, and the next loss came with it off: a
+/// start between them that never reached the world had taken it off, though the launcher's
+/// other notes of that first start (warm-build.txt beside it) were read.
+pub(crate) fn dred_next_after(lost: bool, reached_world: bool) -> Option<bool> {
+    if lost {
+        Some(true)
+    } else if reached_world {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// After a start of the build: `lost` when it ended in a GPU loss (the next start then records
 /// device-removed data), else the next start goes without it again.
 pub(crate) fn set_dred_next(lost: bool) {
@@ -2657,6 +2673,17 @@ mod tests {
         {"when":{"dlss":"balanced"},"set":{"VICTORY_UPSCALER_SCALE":"0.58"}},
         {"when":{"dlss":"off"},"set":{"VICTORY_UPSCALER":"off"}},
         {"when":{"dlss":["quality","balanced","performance"],"framegen":"on"},"set":{"VICTORY_FRAME_GENERATION":"2x"}}]}"#;
+
+    #[test]
+    fn device_removed_data_stays_on_until_a_start_reaches_the_world_without_a_loss() {
+        // A GPU loss, early or late: on for the next start.
+        assert_eq!(dred_next_after(true, false), Some(true));
+        assert_eq!(dred_next_after(true, true), Some(true));
+        // A start stopped, closed or crashed otherwise before the world: left as it was.
+        assert_eq!(dred_next_after(false, false), None);
+        // One that reached the world without a loss: off again.
+        assert_eq!(dred_next_after(false, true), Some(false));
+    }
 
     #[test]
     fn the_mark_of_the_heap_ab_an_older_launcher_left_is_taken_away() {
