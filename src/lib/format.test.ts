@@ -96,6 +96,13 @@ describe("shortCommit", () => {
     expect(shortCommit("0123456789abcdef")).toBe("0123456")
   })
 
+  it("keeps a release tag whole", () => {
+    expect(shortCommit("v0.48.16")).toBe("v0.48.16")
+    expect(shortCommit("v0.48.1")).toBe("v0.48.1")
+    expect(shortCommit("launcher-v0.8.7")).toBe("launcher-v0.8.7")
+    expect(shortCommit("v0.48.10-test")).toBe("v0.48.10-test")
+  })
+
   it("is null without a commit", () => {
     expect(shortCommit(null)).toBeNull()
     expect(shortCommit(undefined)).toBeNull()

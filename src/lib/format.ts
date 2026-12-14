@@ -70,8 +70,13 @@ export function fps(p: Project) {
   return p.fps != null && p.fps >= 0.5 ? Math.round(p.fps) : null
 }
 
+/**
+ * A commit's first seven characters; a release tag ("v0.48.16") or any other name is shown whole,
+ * so that "v0.48.16" is not cut to "v0.48.1".
+ */
 export function shortCommit(c: string | null | undefined) {
-  return c ? c.slice(0, 7) : null
+  if (!c) return null
+  return /^[0-9a-f]{8,}$/i.test(c) ? c.slice(0, 7) : c
 }
 
 /**
