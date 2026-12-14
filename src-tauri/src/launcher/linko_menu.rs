@@ -742,6 +742,15 @@ pub(crate) fn larp_ini_chosen() -> Vec<&'static str> {
     chosen
 }
 
+/// The game's language as chosen in F10 (`language` of the build's `settings.ini`); none when
+/// not chosen (the build's own).
+pub(crate) fn game_language() -> Option<String> {
+    let settings = std::fs::read_to_string(linko::larp_settings_file()).unwrap_or_default();
+    ini_values(&settings)
+        .remove("language")
+        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("default"))
+}
+
 /// [`larp_ini_chosen`] from the texts of the settings file and the menu's own file.
 fn chosen_in(settings: &str, menu: &str) -> Vec<&'static str> {
     let values = ini_values(settings);

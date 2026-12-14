@@ -1486,6 +1486,19 @@ pub(crate) fn deploy() -> Vec<String> {
             }
         }
     }
+    // Modmee in Russian when the game or the launcher speaks it (the owner's word of 14 Dec 2026).
+    if let Some(runner) = super::linko::runner_exe().parent() {
+        let russian = crate::i18n::current() == crate::i18n::Locale::Ru
+            || super::linko_menu::game_language()
+                .is_some_and(|l| l.to_ascii_lowercase().starts_with("ru"));
+        if let Some(note) = put_modmee_language(
+            &runner.join("plugins"),
+            &root().join(MODMEE_LANGUAGE_MARK),
+            on.contains("modmee") && russian,
+        ) {
+            notes.push(note);
+        }
+    }
     // ViceHook's plugin reload off unless the player chose a key (whatever mods are on: the
     // build's own ViceHook loads the online mod too).
     let package_mods = super::linko::package_dir().join("mods");
@@ -2172,6 +2185,53 @@ fn with_reload_key_off(text: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// LinkoArts' Russian of Modmee's texts, in the format of its `modmee_language.example.tsv`:
+/// Modmee reads `runner\plugins\modmee_language.tsv`.
+const MODMEE_RU: &[u8] = include_bytes!("../../linkoarts/modmee_language.ru.tsv");
+
+/// The SHA-256 of the translation the launcher last put in (in its own folder): a file there of
+/// another hash is the player's own and is left.
+const MODMEE_LANGUAGE_MARK: &str = "modmee_language.sha256";
+
+/// Modmee's translation in `plugins` (Modmee's folder in the build): ours put in when `wanted`
+/// (Modmee on and Russian spoken) and taken out when not, a file of the player's own left either
+/// way. `mark` keeps the hash of the one put in. A note for the log when something changed.
+fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<String> {
+    let file = plugins.join("modmee_language.tsv");
+    let ours = hex(ring::digest::digest(&ring::digest::SHA256, MODMEE_RU).as_ref());
+    let put = std::fs::read_to_string(mark)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let there = std::fs::read(&file)
+        .ok()
+        .map(|bytes| hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()));
+    // The player's own: not ours now, nor one we put in before.
+    if there.as_ref().is_some_and(|h| *h != ours && *h != put) {
+        return None;
+    }
+    if !wanted {
+        if there.is_some() {
+            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(mark);
+            return Some("mods: Modmee's Russian taken out".to_owned());
+        }
+        return None;
+    }
+    if !plugins.is_dir() {
+        return None;
+    }
+    let _ = std::fs::create_dir_all(mark.parent().unwrap_or(plugins));
+    let _ = std::fs::write(mark, &ours);
+    if there.as_deref() == Some(ours.as_str()) {
+        return None;
+    }
+    Some(match std::fs::write(&file, MODMEE_RU) {
+        Ok(()) => "mods: Modmee in Russian (runner\\plugins\\modmee_language.tsv)".to_owned(),
+        Err(error) => format!("mods: could not put Modmee's Russian in: {error}"),
+    })
 }
 
 /// Modmee's editor key with Kerosene on (see `deploy`).
@@ -3423,6 +3483,54 @@ mod tests {
             .path("LOCALAPPDATA/larp/mods/x.dll"),
             None
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn modmee_speaks_russian_unless_the_player_has_a_translation_of_their_own() {
+        let dir = std::env::temp_dir().join(format!("linko-modmee-ru-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plugins = dir.join("runner").join("plugins");
+        let mark = dir.join("launcher").join(MODMEE_LANGUAGE_MARK);
+        let file = plugins.join("modmee_language.tsv");
+        // Our translation: every line of Modmee's example, the tab between the two.
+        let text = std::str::from_utf8(MODMEE_RU).unwrap();
+        assert!(text
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .all(|l| l.split('\t').count() == 2));
+        assert!(text.contains("BODY\tТЕЛО"));
+        // No Modmee in the build: nothing.
+        assert_eq!(put_modmee_language(&plugins, &mark, true), None);
+        std::fs::create_dir_all(&plugins).unwrap();
+        assert!(put_modmee_language(&plugins, &mark, true).is_some());
+        assert_eq!(std::fs::read(&file).unwrap(), MODMEE_RU);
+        // Once in, nothing more to do.
+        assert_eq!(put_modmee_language(&plugins, &mark, true), None);
+        // An older translation of ours is replaced.
+        std::fs::write(&file, b"BODY\tTELO\n").unwrap();
+        let old = hex(ring::digest::digest(&ring::digest::SHA256, b"BODY\tTELO\n").as_ref());
+        std::fs::write(&mark, &old).unwrap();
+        assert!(put_modmee_language(&plugins, &mark, true).is_some());
+        assert_eq!(std::fs::read(&file).unwrap(), MODMEE_RU);
+        // English, or Modmee off: ours goes.
+        assert!(put_modmee_language(&plugins, &mark, false).is_some());
+        assert!(!file.exists());
+        // The player's own stays, put in or taken out alike.
+        std::fs::write(&file, b"BODY\tMy body\n").unwrap();
+        assert_eq!(put_modmee_language(&plugins, &mark, true), None);
+        assert_eq!(put_modmee_language(&plugins, &mark, false), None);
+        assert_eq!(std::fs::read(&file).unwrap(), b"BODY\tMy body\n");
+        // And it is no program: the check before our servers leaves it.
+        assert!(foreign_in(
+            &Places {
+                package: dir.clone(),
+                local: None
+            },
+            &BTreeSet::new(),
+            &[]
+        )
+        .is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

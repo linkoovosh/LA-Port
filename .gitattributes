@@ -1,2 +1,3 @@
 src-tauri/tests/mirror-manifest.json -text
 src-tauri/tests/mirror-manifest.sig -text
+src-tauri/linkoarts/modmee_language.ru.tsv -text
