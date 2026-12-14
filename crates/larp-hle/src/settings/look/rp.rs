@@ -3,8 +3,8 @@
 //! `[rp]` in its status there and nowhere else.
 //!
 //! * «Новый персонаж»: the first name, the last name, the date of birth and the sex, checked here
-//!   the way the mod will (two to twenty letters of one alphabet, «-» and «'» between, a real
-//!   date), then
+//!   the way the server will (two to sixteen letters of one alphabet, one «-» between two of
+//!   them, a real date), then
 //!   `rp_char_create`; the server's refusal in plain words. Once made: the passport's number, and
 //!   «Внешность» opens the character editor. It opens by itself while the account has no character
 //!   (after the greeting), and again a minute after Esc shut it.
@@ -44,13 +44,14 @@ const BORN: usize = 2;
 const SEX: usize = 3;
 const GO: usize = 4;
 
-/// A part of a name: this many characters at least and at most (the mod's rule, world-sync 3fcb33a).
+/// A part of a name: this many letters at least and at most, and one hyphen between two of them
+/// (the server's rule, narrower than the mod's: world-sync 6e802b7).
 const NAME_LEAST: usize = 2;
-const NAME_MOST: usize = 20;
+const NAME_MOST: usize = 16;
 
-/// The signs a name may have between its letters (Анна-Мария, O'Neil).
+/// The sign a name may have between its letters (Анна-Мария), once.
 fn name_sign(c: char) -> bool {
-    matches!(c, '-' | '\'')
+    c == '-'
 }
 /// How long the server's answer is waited for.
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
@@ -160,16 +161,17 @@ pub(in crate::settings) fn name_fault(part: &str) -> Option<&'static str> {
     if n == 0 {
         return Some("rp.create.fault.empty");
     }
-    // Letters, with «-» or «'» only between two of them.
+    // Letters, with one «-» between two of them.
     let chars: Vec<char> = part.chars().collect();
     let signs_inside = chars.iter().enumerate().all(|(i, c)| !name_sign(*c) || (i > 0 && i + 1 < chars.len() && !name_sign(chars[i - 1]) && !name_sign(chars[i + 1])));
-    if !chars.iter().all(|c| c.is_alphabetic() || name_sign(*c)) || !signs_inside {
+    let signs = chars.iter().filter(|c| name_sign(**c)).count();
+    if !chars.iter().all(|c| c.is_alphabetic() || name_sign(*c)) || !signs_inside || signs > 1 {
         return Some("rp.create.fault.letters");
     }
     if alphabet(part).is_none() {
         return Some("rp.create.fault.mixed");
     }
-    if !(NAME_LEAST..=NAME_MOST).contains(&n) {
+    if !(NAME_LEAST..=NAME_MOST).contains(&(n - signs)) {
         return Some("rp.create.fault.length");
     }
     None
@@ -593,7 +595,8 @@ fn keys_with(s: &mut State, fresh: &[u8], shift: bool, typed: fn(u8, bool) -> Op
                 FIRST | LAST => {
                     let Some(c) = typed(vk, shift).filter(|c| c.is_alphabetic() || name_sign(*c)) else { continue };
                     let field = if w.focus == FIRST { &mut w.first } else { &mut w.last };
-                    if field.chars().count() < NAME_MOST {
+                    // Sixteen letters and the hyphen.
+                    if field.chars().count() < NAME_MOST + 1 {
                         field.push(c);
                         *field = name_case(field);
                     }
@@ -1218,11 +1221,13 @@ mod tests {
         assert_eq!(name_fault("John"), None);
         assert_eq!(name_fault(""), Some("rp.create.fault.empty"));
         assert_eq!(name_fault("Я"), Some("rp.create.fault.length"));
-        assert_eq!(name_fault("Абвгдеёжзийклмнопрсту"), Some("rp.create.fault.length"));
+        assert_eq!(name_fault("Абвгдеёжзийклмноп"), Some("rp.create.fault.length"), "17 letters");
+        assert_eq!(name_fault("Абвгдеёж-зийклмно"), None, "16 letters and the hyphen");
+        assert_eq!(name_fault("Анна-Мария-Луиза"), Some("rp.create.fault.letters"), "one hyphen only");
         assert_eq!(name_fault("Ivан"), Some("rp.create.fault.mixed"));
         assert_eq!(name_fault("Ivan2"), Some("rp.create.fault.letters"));
         assert_eq!(name_fault("Анна-Мария"), None);
-        assert_eq!(name_fault("O'Neil"), None);
+        assert_eq!(name_fault("O'Neil"), Some("rp.create.fault.letters"), "the server takes no «'»");
         assert_eq!(name_fault("-Анна"), Some("rp.create.fault.letters"));
         assert_eq!(name_fault("Ан--на"), Some("rp.create.fault.letters"));
         assert_eq!(name_case("анна-мария"), "Анна-Мария");
