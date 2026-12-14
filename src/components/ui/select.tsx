@@ -11,6 +11,9 @@ interface Props<T extends string> {
   placeholder?: string
 }
 
+/** Room kept between an open list and the window's edges; the top keeps clear of the title bar (h-10). */
+export const COLLISION_PADDING = { top: 48, right: 8, bottom: 8, left: 8 }
+
 export function Select<T extends string>({ value, options, onChange, label, className, placeholder }: Props<T>) {
   return (
     <S.Root value={value} onValueChange={(v) => onChange(v as T)}>
@@ -27,12 +30,16 @@ export function Select<T extends string>({ value, options, onChange, label, clas
         </S.Icon>
       </S.Trigger>
       <S.Portal>
+        {/* A long list (the build's releases) is held inside the window: as tall as the room on the
+            side it opens to (Radix opens it where there is more), kept off the title bar, and
+            scrolled in the list itself, which shows its scroll bar (styles.css). */}
         <S.Content
           position="popper"
           sideOffset={6}
-          className="glass z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg p-1"
+          collisionPadding={COLLISION_PADDING}
+          className="glass z-50 max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg p-1"
         >
-          <S.Viewport>
+          <S.Viewport className="overscroll-contain">
             {options.map((o) => (
               <S.Item
                 key={o.value}

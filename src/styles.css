@@ -122,6 +122,15 @@
 }
 
 /*
+ * Radix hides a select list's scroll bar with a style tag of its own, which comes after this sheet;
+ * a long list (the build's releases) must show that it scrolls, so this one is important.
+ */
+[data-radix-select-viewport] {
+  scrollbar-width: thin !important;
+  scrollbar-color: var(--color-fill-4) transparent !important;
+}
+
+/*
  * The other looks. Each overrides the same tokens as the default above; anything not listed keeps
  * the dark values. Light and calm are flat: no ambient glow, no gradient backgrounds.
  */

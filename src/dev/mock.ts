@@ -76,6 +76,11 @@ const promo = params.has("promo")
 /** NVIDIA's shader heap as the runner would say it (`linko_nv_status`). */
 const mockNv: { mb: number; note: "done" | "cancelled" | null } = { mb: 512, note: null }
 const weakPc = params.get("pc") === "weak"
+/** `?versions=64`: that many releases of the build, newest first, as a long list to choose from. */
+const manyVersions = Math.min(Number(params.get("versions")) || 0, 200)
+const mockVersions = manyVersions > 0
+  ? Array.from({ length: manyVersions }, (_, i) => (i < 14 ? `v0.48.${14 - i}` : i === 14 ? "v0.48" : i < 62 ? `v0.${62 - i}` : `v0.0.${manyVersions - i}`))
+  : promo ? ["v0.48.3", "v0.48.2", "v0.48.1", "v0.48"] : ["v0.14", "v0.12", "v0.11", "v0.10"]
 
 /** The build's texts as the launcher has them now (src-tauri/src/launcher/linko.rs, locales/ru). */
 const PROMO_TEXTS: Record<string, { summary: string; highlights: string[]; blockers: string[] }> = {
@@ -399,7 +404,7 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
-    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: promo ? ["v0.48.3", "v0.48.2", "v0.48.1", "v0.48"] : ["v0.14", "v0.12", "v0.11", "v0.10"], wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
+    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
   }
 }
 

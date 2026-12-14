@@ -7,6 +7,7 @@ import { useT } from "@/i18n"
 import { openUrl } from "@/lib/api"
 import { run, useStore } from "@/lib/store"
 import type { Project } from "@/lib/types"
+import { newestFirst } from "@/lib/release-order"
 import { githubVersionLinks } from "@/lib/version-links"
 
 export function ChangesTab({ project: p }: { project: Project }) {
@@ -35,7 +36,7 @@ export function ChangesTab({ project: p }: { project: Project }) {
           <Select
             label={t("library.changes.version")}
             value={linko?.wanted ?? "newest"}
-            options={[{ value: "newest", label: t("library.changes.newest", { tag: versions[0] }) }, ...versions.map((tag) => ({ value: tag, label: tag }))]}
+            options={[{ value: "newest", label: t("library.changes.newest", { tag: versions[0] }) }, ...newestFirst(versions).map((tag) => ({ value: tag, label: tag }))]}
             onChange={(v) => void run({ type: "set_linko_version", tag: v === "newest" ? null : v })}
           />
           <p className="text-caption text-fg-3">{t("library.changes.versionHint")}</p>
