@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { getLocale, t } from "@/i18n"
 import { act } from "@/lib/api"
 import { withSpec } from "@/lib/compat"
-import { heapAsk, heapFor, heapKept, HEAP_KEPT } from "@/lib/nv-heap"
+import { heapAsk, heapFor, heapKept, heapNos, heapNosAfter, HEAP_KEPT, HEAP_NOS } from "@/lib/nv-heap"
 import { cardOf, larpRecommended, recommendedFor, withLarpRecommended, withRecommended } from "@/lib/linko-presets"
 import { allProjects, useStore } from "@/lib/store"
 import type { LinkoMenuView, LinkoNvView, SystemInfo } from "@/lib/types"
@@ -76,8 +76,8 @@ export async function recommendOnFirstPlay(repo: string): Promise<void> {
 
 /**
  * NVIDIA's shader heap at the driver's default on an NVIDIA card: Windows is asked to raise it,
- * and asked again when the driver lost it later; a No (or a failure) is not asked again at Play
- * (the crash window still offers it). See lib/nv-heap.ts.
+ * and asked again when the driver lost it later; asked at every Play until the player said No (or
+ * it failed) twice since it was last raised (the crash window still offers it). See lib/nv-heap.ts.
  */
 async function raiseShaderHeap(system: SystemInfo | null) {
   const card = cardOf(system)
@@ -88,8 +88,12 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
   }
   if (view.state !== "ready") return
-  if (!heapAsk(localStorage.getItem(HEAP_KEPT), view.mb)) {
-    if (view.mb != null && view.mb > 512) localStorage.setItem(HEAP_KEPT, "raised")
+  const nos = heapNos(localStorage.getItem(HEAP_NOS), localStorage.getItem(HEAP_KEPT))
+  if (!heapAsk(nos, view.mb)) {
+    if (view.mb != null && view.mb > 512) {
+      localStorage.setItem(HEAP_KEPT, "raised")
+      localStorage.setItem(HEAP_NOS, "0")
+    }
     return
   }
   const mb = heapFor(card.vram_gb)
@@ -100,7 +104,9 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     await new Promise((resolve) => window.setTimeout(resolve, 500))
     const now = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
     if (now.state !== "busy") {
-      localStorage.setItem(HEAP_KEPT, heapKept(now.note, now.mb))
+      const kept = heapKept(now.note, now.mb)
+      localStorage.setItem(HEAP_KEPT, kept)
+      localStorage.setItem(HEAP_NOS, String(heapNosAfter(nos, kept)))
       break
     }
   }

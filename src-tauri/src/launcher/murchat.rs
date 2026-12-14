@@ -1764,6 +1764,7 @@ pub(crate) fn crash(
     code: Option<&str>,
     detail: Option<&str>,
     head: &[String],
+    noted: &[String],
     tail: &[String],
 ) {
     if with(|l| l.reports == "never") {
@@ -1774,13 +1775,13 @@ pub(crate) fn crash(
         code.unwrap_or("").to_owned(),
         detail.unwrap_or("").to_owned(),
     );
-    let (head, tail) = (head.to_vec(), tail.to_vec());
+    let (head, noted, tail) = (head.to_vec(), noted.to_vec(), tail.to_vec());
     std::thread::spawn(move || {
         let info = crate::system::known_or_detect();
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
         // A line is cut at CRASH_LINE_MAX: one list of pipelines thousands of names long took
         // all of a report of 11 Dec, and nothing of the GPU's loss was left in it.
-        let log = crash_text(&head, &tail, &super::mod_log::part());
+        let log = crash_text(&head, &noted, &tail, &super::mod_log::part());
         let log = crate::report::scrub(&log, &private);
         // The detail can name a file in the player's folders (a start Windows refused, the
         // build's own error): taken out as in the log.
@@ -1811,8 +1812,9 @@ pub(crate) fn crash(
 /// [`CRASH_HEAD_MAX`], their beginning kept), then the last lines in the room left (their end
 /// kept). A report of 11 Dec (a GPU loss a minute in) held only the loss's own 200 lines, and
 /// nothing said what the game was started with. `mods` (the mods' log, [`super::mod_log`]) goes
-/// at the end, its room taken from the last lines'.
-pub(crate) fn crash_text(head: &[String], tail: &[String], mods: &str) -> String {
+/// at the end, its room taken from the last lines'. `noted` ([`keep_noted`]) goes after the
+/// start, the lines of it the start does not hold already.
+pub(crate) fn crash_text(head: &[String], noted: &[String], tail: &[String], mods: &str) -> String {
     let clean = |l: &String| short_line(&without_colours(l), CRASH_LINE_MAX);
     let mut start = String::from("== Start (settings, card, mods)\n");
     for line in head.iter().map(clean) {
@@ -1821,6 +1823,18 @@ pub(crate) fn crash_text(head: &[String], tail: &[String], mods: &str) -> String
         }
         start.push_str(&line);
         start.push('\n');
+    }
+    let noted: Vec<String> = noted
+        .iter()
+        .map(clean)
+        .filter(|line| !start.contains(&format!("{line}\n")))
+        .collect();
+    if !noted.is_empty() && !head.is_empty() {
+        start.push_str("== NVIDIA shader heap during the game\n");
+        for line in noted {
+            start.push_str(&line);
+            start.push('\n');
+        }
     }
     let room = (60 * 1024usize).saturating_sub(start.len() + 32 + mods.len());
     let mut last: Vec<String> = tail.iter().map(clean).collect();
@@ -2036,6 +2050,24 @@ fn session_summary(stopped: bool, played: &str, fps: Option<&str>) -> String {
         line.push_str(&format!(" · {fps} fps"));
     }
     format!("session {line}").chars().take(200).collect()
+}
+
+/// Whether a line of the game is about NVIDIA's shader heap: what the start read, the game's
+/// question, the player's answer ("heap ask: ..."), how `nv-profile` went ("nv-profile: ...").
+/// Reports of 14 Dec 2026 held the start's first lines and the last ones, and a question asked
+/// in between, answered or not, was in neither.
+fn noted(line: &str) -> bool {
+    line.contains("shader heap") || line.contains("heap ask:") || line.contains("nv-profile:")
+}
+
+/// The most lines [`keep_noted`] holds.
+const NOTED_MAX: usize = 40;
+
+/// Keeps a start's lines about the shader heap ([`noted`]), the first [`NOTED_MAX`] of them.
+pub(crate) fn keep_noted(kept: &mut Vec<String>, line: &str) {
+    if kept.len() < NOTED_MAX && noted(line) {
+        kept.push(line.to_owned());
+    }
 }
 
 /// The most lines [`keep_for_session`] holds before it thins them.
@@ -2351,6 +2383,7 @@ pub(crate) fn act(what: &str, on: bool, ids: &[String]) -> Result<(), String> {
                         "device_removed",
                         Some("0x887a0005"),
                         Some("тест: сымитированный вылет"),
+                        &[],
                         &[],
                         &tail,
                     )
@@ -2712,7 +2745,7 @@ mod tests {
         let tail: Vec<String> = (0..9000)
             .map(|i| format!("\u{1b}[31mlast line {i:05}\u{1b}[0m"))
             .collect();
-        let text = crash_text(&head, &tail, "");
+        let text = crash_text(&head, &[], &tail, "");
         assert!(text.len() <= 60 * 1024, "{}", text.len());
         assert!(text.starts_with("== Start (settings, card, mods)\nstart line 00000\n"));
         assert!(text.contains("\n== Last lines\n"));
@@ -2725,7 +2758,40 @@ mod tests {
         let start = text.split("== Last lines").next().unwrap();
         assert!(start.len() <= CRASH_HEAD_MAX);
         // No head (a start that printed nothing): the last lines alone, as before.
-        assert_eq!(crash_text(&[], &["a".into(), "b".into()], ""), "a\nb");
+        assert_eq!(crash_text(&[], &[], &["a".into(), "b".into()], ""), "a\nb");
+    }
+
+    #[test]
+    fn a_crash_report_says_the_shader_heap_question_its_answer_and_how_it_went() {
+        // 14 Dec 2026, 18:16: an 8 minute game, the start's lines ended before the world, and the
+        // game's question (asked in the world) was in neither part of the report.
+        let head: Vec<String> = vec![
+            "nvidia         shader heap: 512 MiB, the driver's default".into(),
+            "settings       menu: LARP_PROMPTS=live".into(),
+        ];
+        let mut noted = Vec::new();
+        for line in [
+            "nvidia         shader heap: 512 MiB, the driver's default",
+            "2026-12-14T13:08:00Z  INFO larp_gpu::host: a frame",
+            "settings       shader heap: 512 MiB, below the 2048 MiB this card wants: asked in the game",
+            "settings       heap ask: raise",
+            "settings       nv-profile: cancelled (UAC)",
+        ] {
+            keep_noted(&mut noted, line);
+        }
+        assert_eq!(noted.len(), 4);
+        let tail: Vec<String> = vec!["ERROR larp_gpu::host: device removed".into()];
+        let text = crash_text(&head, &noted, &tail, "");
+        let start = text.split("== Last lines").next().unwrap();
+        assert!(start.contains("== NVIDIA shader heap during the game\nsettings       shader heap: 512 MiB, below the 2048 MiB this card wants: asked in the game\nsettings       heap ask: raise\nsettings       nv-profile: cancelled (UAC)\n"), "{start}");
+        // The start's own line is not said twice.
+        assert_eq!(text.matches("the driver's default").count(), 1);
+        // Nothing noted: no section.
+        assert!(!crash_text(&head, &[], &tail, "").contains("during the game"));
+        for _ in 0..100 {
+            keep_noted(&mut noted, "settings       heap ask: esc");
+        }
+        assert_eq!(noted.len(), NOTED_MAX);
     }
 
     #[test]

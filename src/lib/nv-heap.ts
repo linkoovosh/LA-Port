@@ -21,10 +21,32 @@ export function heapFor(vramGb: number | null | undefined): 1024 | 2048 {
   return vramGb != null && vramGb >= 11.5 ? 2048 : 1024
 }
 
-/** Whether Windows is asked at this start: the heap at the driver's 512 MiB, and no No or failure before. */
-export function heapAsk(kept: string | null, mb: number | null | undefined): boolean {
+/**
+ * How many times in a row Windows' question was answered No (or the change failed) since the heap
+ * was last raised. One No was forever until 14 Dec 2026, and players' reports that day had the
+ * driver's 512 MiB, "in no profile", and the GPU lost: now it is asked at every Play until two.
+ */
+export const HEAP_NOS = "linko.nvHeap.nos"
+
+/** After this many No the launcher stops asking at Play (the game's own window and the crash window still offer it). */
+export const HEAP_MAX_NOS = 2
+
+/** The No kept: the count, else one for a No or failure kept by a launcher before the count. */
+export function heapNos(nos: string | null, kept: string | null): number {
+  const n = Number.parseInt(nos ?? "", 10)
+  if (Number.isFinite(n) && n >= 0) return n
+  return kept === "declined" || kept === "failed" ? 1 : 0
+}
+
+/** Whether Windows is asked at this start: the heap at the driver's 512 MiB (none set, or no profile at all), and fewer than two No since it was raised. */
+export function heapAsk(nos: number, mb: number | null | undefined): boolean {
   if (mb != null && mb > 512) return false
-  return kept !== "declined" && kept !== "failed"
+  return nos < HEAP_MAX_NOS
+}
+
+/** The No count after an ask that went `kept`: back to none once raised, one more otherwise. */
+export function heapNosAfter(nos: number, kept: HeapKept): number {
+  return kept === "raised" ? 0 : nos + 1
 }
 
 /** What to keep after an ask (or a start that found it raised): from the heap read again and how the change went. */

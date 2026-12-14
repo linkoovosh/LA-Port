@@ -1,19 +1,37 @@
 import { describe, expect, it } from "vitest"
-import { heapAsk, heapFor, heapKept } from "./nv-heap"
+import { heapAsk, heapFor, heapKept, heapNos, heapNosAfter } from "./nv-heap"
 
 describe("NVIDIA shader heap", () => {
   it("is asked for again when the driver lost it after it was raised", () => {
     // A player of 13 Dec 2026: 2048 MiB in the morning, the driver's 512 in the evening.
-    expect(heapAsk("raised", 512)).toBe(true)
-    expect(heapAsk(null, 512)).toBe(true)
-    expect(heapAsk(null, null)).toBe(true)
+    expect(heapAsk(heapNos(null, "raised"), 512)).toBe(true)
+    expect(heapAsk(0, 512)).toBe(true)
+    // No profile at all: the heap read as none.
+    expect(heapAsk(0, null)).toBe(true)
   })
 
-  it("is not asked for after a No or a failure, nor while it is raised", () => {
-    expect(heapAsk("declined", 512)).toBe(false)
-    expect(heapAsk("failed", 512)).toBe(false)
-    expect(heapAsk(null, 2048)).toBe(false)
-    expect(heapAsk("declined", 1024)).toBe(false)
+  it("is asked at every Play until two No since it was raised, and never while it is raised", () => {
+    // Players of 14 Dec 2026: "in no profile", 512 MiB, the GPU lost; one No had been forever.
+    let nos = heapNos(null, null)
+    expect(heapAsk(nos, 512)).toBe(true)
+    nos = heapNosAfter(nos, heapKept("cancelled", 512))
+    expect(nos).toBe(1)
+    expect(heapAsk(nos, 512)).toBe(true)
+    nos = heapNosAfter(nos, heapKept("failed", 512))
+    expect(heapAsk(nos, 512)).toBe(false)
+    expect(heapAsk(7, 512)).toBe(false)
+    // Raised: the count starts again.
+    expect(heapNosAfter(2, heapKept("done", 2048))).toBe(0)
+    expect(heapAsk(0, 2048)).toBe(false)
+    expect(heapAsk(1, 1024)).toBe(false)
+  })
+
+  it("counts a No kept by an older launcher as one, so the player is asked once more", () => {
+    expect(heapNos(null, "declined")).toBe(1)
+    expect(heapNos(null, "failed")).toBe(1)
+    expect(heapNos(null, "raised")).toBe(0)
+    expect(heapNos("2", "declined")).toBe(2)
+    expect(heapNos("junk", null)).toBe(0)
   })
 
   it("keeps how the ask went", () => {

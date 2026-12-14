@@ -7,7 +7,7 @@ import { useT } from "@/i18n"
 import { act, inTauri } from "@/lib/api"
 import { withSpec } from "@/lib/compat"
 import { cardOf } from "@/lib/linko-presets"
-import { HEAP_KEPT, heapFor, heapKept, type HeapKept } from "@/lib/nv-heap"
+import { HEAP_KEPT, HEAP_NOS, heapFor, heapKept, heapNos, heapNosAfter, type HeapKept } from "@/lib/nv-heap"
 import { allProjects, run, useStore } from "@/lib/store"
 import type { CrashKind, LinkoNvView } from "@/lib/types"
 
@@ -74,8 +74,8 @@ function TdrRaise() {
 
 /**
  * NVIDIA's shader heap at the driver's 512 MiB: the button that raises it (the runner asks for
- * administrator rights), then how it went. Asking at Play is once per answer (lib/nv-heap.ts); a
- * No there is not asked again, so the crash that follows offers it here.
+ * administrator rights), then how it went. Play asks until two No since it was raised
+ * (lib/nv-heap.ts), so the crash that follows offers it here too; a No here counts as one.
  */
 function HeapRaise() {
   const t = useT()
@@ -88,7 +88,9 @@ function HeapRaise() {
       const now = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
       if (now.state === "busy") return
       const kept = heapKept(now.note, now.mb)
+      const nos = heapNos(localStorage.getItem(HEAP_NOS), localStorage.getItem(HEAP_KEPT))
       localStorage.setItem(HEAP_KEPT, kept)
+      localStorage.setItem(HEAP_NOS, String(heapNosAfter(nos, kept)))
       setState(kept)
     }, 1000)
     return () => window.clearInterval(id)

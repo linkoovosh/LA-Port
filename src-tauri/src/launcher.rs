@@ -744,6 +744,9 @@ pub(crate) struct Job {
     /// many (murchat::keep_for_session): the job's log keeps its last 4000 lines, and a game
     /// log of 11 Dec (4 h 28 min) said nothing of its first three hours.
     run_kept: Vec<String>,
+    /// This start's lines about NVIDIA's shader heap after its first ones (the game's question,
+    /// the player's answer, how `nv-profile` went: murchat::keep_noted), for a crash report.
+    run_noted: Vec<String>,
     /// Where this start's output begins in the job's log, counted with the lines already
     /// dropped (`omitted_log_lines`): the log holds every start since the launcher opened, and a
     /// report of 11 Dec mixed two games (the first one's play time in the second one's report).
@@ -5066,6 +5069,7 @@ fn play(
         let mut j = job.lock().unwrap();
         j.run_head.clear();
         j.run_kept.clear();
+        j.run_noted.clear();
         j.run_start = j.omitted_log_lines + j.log.len();
     }
     job.lock().unwrap().crash = None;
@@ -5153,6 +5157,7 @@ fn play(
             crash.code.as_deref(),
             crash.detail.as_deref(),
             &j.run_head,
+            &j.run_noted,
             &tail,
         );
         j.crash = Some(crash);
@@ -5291,6 +5296,7 @@ fn run_with_output(
                     j.run_head.push(line.clone());
                 }
                 murchat::keep_for_session(&mut j.run_kept, &line);
+                murchat::keep_noted(&mut j.run_noted, &line);
                 j.log.push(line);
                 if j.log.len() > 4000 {
                     j.log.drain(..1000);
