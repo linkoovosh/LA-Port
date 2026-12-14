@@ -35,6 +35,9 @@ pub(super) mod hud;
 /// LinkoArts Online's line icons.
 mod icons;
 
+/// LinkoArts: an RP server's windows (the new character, knocked out, cash offered) and its jail band.
+pub(super) mod rp;
+
 /// Where the cursor is in the new look.
 #[derive(Default)]
 pub(super) struct Place {
@@ -64,6 +67,8 @@ pub(super) struct Place {
     pub(super) greet: greet::Greet,
     /// LinkoArts: the notices, the balance and the chat ([`hud`]).
     pub(super) hud: hud::Hud,
+    /// LinkoArts: an RP server's windows ([`rp`]).
+    pub(super) rp: rp::Win,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2346,6 +2351,9 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
     if s.menu.look.hud.chat_open {
         return false;
     }
+    if s.menu.look.rp.open {
+        return rp::mouse(s, ev);
+    }
     if s.menu.look.greet.open {
         return greet::mouse(s, ev);
     }
@@ -2471,6 +2479,8 @@ const FILL3: Rgb = (0x37, 0x35, 0x3D);
 const TITLE_FACE: &str = "Segoe UI Semibold";
 const HEAD_FACE: &str = "Segoe UI Semibold";
 const BODY_FACE: &str = "Segoe UI";
+/// LinkoArts: Segoe UI in italic (an RP chat's actions); the canvas makes it from [`BODY_FACE`].
+const ITALIC_FACE: &str = "Segoe UI Italic";
 const CHINESE_FACE: &str = "Microsoft YaHei UI";
 
 #[repr(C)]
@@ -2606,9 +2616,10 @@ impl Canvas {
     fn font(&mut self, (face, px, weight): Font) -> *mut c_void {
         let face = if self.chinese { CHINESE_FACE } else { face };
         *self.fonts.entry((face, px, weight)).or_insert_with(|| {
-            let name: Vec<u16> = face.encode_utf16().chain([0]).collect();
+            let (real, italic) = if face == ITALIC_FACE { (BODY_FACE, 1) } else { (face, 0) };
+            let name: Vec<u16> = real.encode_utf16().chain([0]).collect();
             // SAFETY: a font of our own, deleted in `drop`.
-            unsafe { CreateFontW(-(px as i32), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, name.as_ptr()) }
+            unsafe { CreateFontW(-(px as i32), 0, 0, 0, weight, italic, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, name.as_ptr()) }
         })
     }
 
@@ -2628,7 +2639,7 @@ impl Canvas {
     fn text(&mut self, x: f32, mid: f32, text: &str, font: Font, (r, g, b): Rgb) {
         let f = self.font(font);
         let wide: Vec<u16> = text.encode_utf16().collect();
-        let top = mid - font.1 as f32 * if font.0 == BODY_FACE { 0.70 } else { 0.62 };
+        let top = mid - font.1 as f32 * if font.0 == BODY_FACE || font.0 == ITALIC_FACE { 0.70 } else { 0.62 };
         // SAFETY: our DC and font; the text is ours.
         unsafe {
             SelectObject(self.dc, f);
