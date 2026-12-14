@@ -127,7 +127,7 @@ fn polylines(d: &str) -> Vec<Vec<(f32, f32)>> {
                 push(&mut out, (x, y));
             }
             'C' | 'S' => {
-                let three = cmd.to_ascii_uppercase() == 'C';
+                let three = cmd.eq_ignore_ascii_case(&'C');
                 let (c1, c2, end) = if three {
                     let v: Vec<f32> = (0..6).filter_map(|_| num(&mut k)).collect();
                     if v.len() < 6 {
