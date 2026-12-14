@@ -101,6 +101,7 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                   {s.address}
                   {s.code ? ` · ${s.code}` : ""}
                 </p>
+                {s.official && <p className="text-caption text-fg-2">{t("linko.servers.locked")}</p>}
                 {s.account && (
                   <p className="truncate text-caption text-accent">
                     {t("mods.account.signedIn", { name: s.account.name })}

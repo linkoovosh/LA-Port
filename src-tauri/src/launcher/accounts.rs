@@ -73,6 +73,10 @@ pub(crate) struct Entry {
     /// (`welcome.min_release`; 0: any, or not said).
     #[serde(default)]
     pub min_release: u32,
+    /// The mods the server lets in (`welcome.mods_allowed`: the launcher's mod ids, names or
+    /// file names); none: not said, the launcher's default for our servers.
+    #[serde(default)]
+    pub mods_allowed: Option<Vec<String>>,
 }
 
 /// One thing a server sells: its id in MurCHAT's catalogue, its name there and its price.
@@ -167,6 +171,7 @@ impl Entry {
         self.min_release = welcome["min_release"]
             .as_u64()
             .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32);
+        self.mods_allowed = mods_allowed_of(&welcome["mods_allowed"]);
     }
 
     fn sign_out(&mut self) {
@@ -774,6 +779,49 @@ fn address_of(address: &str) -> Result<String, String> {
         .ok_or_else(|| msg_str!("A server address is like 95.12.34.56 or 95.12.34.56:7790.").into())
 }
 
+/// `welcome.mods_allowed` as kept: up to 100 names of up to 64 characters; none when the
+/// server did not say a list.
+fn mods_allowed_of(value: &Value) -> Option<Vec<String>> {
+    let list = value.as_array()?;
+    Some(
+        list.iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && m.len() <= 64 && !m.chars().any(char::is_control))
+            .map(str::to_owned)
+            .take(100)
+            .collect(),
+    )
+}
+
+/// The mods our servers let in until a server says its own list (`LinkoArts-Online-план.md`,
+/// «Решение владельца: на наших серверах никаких чит-меню», 14 Dec 2026): Kerosene, Kerosene
+/// Multi, Modmee and VISE. (ViceHook is the build's own, not a mod of the launcher.)
+pub(crate) const DEFAULT_MODS_ALLOWED: &[&str] = &["kerosene", "kerosene-multi", "modmee", "vise"];
+
+/// Whether `address` is one of our servers (with accounts, its own rules for mods): the official
+/// one. On them no cheat menu: only the allowed mods run, F5 and ViceHook's console are off.
+pub(crate) fn our_server(address: &str) -> bool {
+    is_official(address)
+}
+
+/// The mods the coming start may run, when it is on one of our servers (online on, pointed at
+/// it): the server's `mods_allowed`, else [`DEFAULT_MODS_ALLOWED`]. None anywhere else: single
+/// player, a host's server, ROCKNITE's, as before.
+pub(crate) fn mods_allowed_for_run() -> Option<Vec<String>> {
+    let address = super::mods::current_server().filter(|_| super::mods::online_on())?;
+    our_server(&address).then(|| allowed_on(&address))
+}
+
+fn allowed_on(address: &str) -> Vec<String> {
+    with_store(|s| s.get(address).and_then(|e| e.mods_allowed.clone())).unwrap_or_else(|| {
+        DEFAULT_MODS_ALLOWED
+            .iter()
+            .map(|m| (*m).to_owned())
+            .collect()
+    })
+}
+
 fn is_official(address: &str) -> bool {
     address == super::host::OFFICIAL_ADDRESS
 }
@@ -1163,6 +1211,21 @@ mod tests {
     use super::*;
 
     const A: &str = "95.12.34.56:7790";
+
+    #[test]
+    fn the_servers_list_of_allowed_mods_is_kept_or_the_default_stands() {
+        assert_eq!(mods_allowed_of(&Value::Null), None);
+        assert_eq!(mods_allowed_of(&json!("kerosene")), None);
+        assert_eq!(
+            mods_allowed_of(&json!([" kerosene ", "Multi.asi", "", 5, "x".repeat(65)])),
+            Some(vec!["kerosene".to_owned(), "Multi.asi".to_owned()])
+        );
+        // An empty list is a list: nothing allowed.
+        assert_eq!(mods_allowed_of(&json!([])), Some(Vec::new()));
+        assert!(our_server(super::super::host::OFFICIAL_ADDRESS));
+        assert!(!our_server(A));
+        assert!(!our_server("127.0.0.1:7790"));
+    }
 
     #[test]
     fn a_server_with_accounts_plays_on_saves_of_its_own() {

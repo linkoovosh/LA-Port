@@ -1287,7 +1287,7 @@ pub(crate) fn set_enabled(id: &str, on: bool) -> Result<(), String> {
 
 /// Whether a mod that is on opens its menu on F5 (the build then leaves the key to it).
 pub(crate) fn frees_f5() -> bool {
-    let on = enabled();
+    let (on, _) = on_for_run();
     CATALOGUE
         .iter()
         .any(|m| m.frees_f5 && on.contains(m.id) && installed(m.id))
@@ -1376,7 +1376,15 @@ pub(crate) fn deploy() -> Vec<String> {
     if !super::linko::package_dir().is_dir() {
         return notes;
     }
-    let on = enabled();
+    // On one of our servers only the allowed mods go in for this start; the others stay on in
+    // the launcher and are back at the next start elsewhere (`on_for_run`).
+    let (on, off) = on_for_run();
+    if !off.is_empty() {
+        notes.push(format!(
+            "mods: off for this start on our server, where only the allowed mods run: {}",
+            off.join(", ")
+        ));
+    }
     let previous: BTreeSet<String> = std::fs::read_to_string(deployed_file())
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
@@ -1486,8 +1494,19 @@ pub(crate) fn deploy() -> Vec<String> {
     if let Some(note) = bring_back_vicehook_ini(&package_mods, &kept_vicehook_ini()) {
         notes.push(note);
     }
+    // A start before that ended without the launcher seeing it (closed meanwhile): the player's
+    // own ViceHook.ini comes back before anything else is looked at.
+    if let Some(note) = unlock_vicehook_keys(&package_mods, &locked_vicehook_ini()) {
+        notes.push(note);
+    }
     if let Some(note) = reload_key_off(&package_mods) {
         notes.push(note);
+    }
+    // On one of our servers ViceHook's console and plugin reload are off for this start.
+    if super::accounts::mods_allowed_for_run().is_some() {
+        if let Some(note) = lock_vicehook_keys(&package_mods, &locked_vicehook_ini()) {
+            notes.push(note);
+        }
     }
     // Linkomods: what is on, in the Mods page's order, for the build's F10 tab.
     let community: Vec<&'static ModDef> = COMMUNITY.lock().unwrap().clone();
@@ -1619,25 +1638,217 @@ fn keep_vicehook_ini(mods: &Path, kept: &Path) {
     }
 }
 
-/// The bytes of a `ViceHook.ini` with [`RELOAD_KEY_OFF`] put in `[keys]`, every other byte kept;
-/// `None` when `[keys]` has a `reload_key` already. Windows reads the file (ViceHook uses
-/// `GetPrivateProfileStringW`) as UTF-16 after its byte-order mark, else in the ANSI code page:
-/// the first is kept UTF-16, the second is edited byte for byte (its names are ASCII).
-fn ini_with_reload_key_off(bytes: &[u8]) -> Option<Vec<u8>> {
+/// The mods on for the coming start: the ones on, and on one of our servers only those its list
+/// lets in (`accounts::mods_allowed_for_run`); and the names of those left off for it. Nothing in
+/// the launcher's own choice changes.
+fn on_for_run() -> (BTreeSet<String>, Vec<String>) {
+    let allowed = super::accounts::mods_allowed_for_run();
+    split_for_run(&enabled(), allowed.as_deref(), &|id| {
+        let name = find(id).map_or_else(|| id.to_owned(), |d| d.name.to_owned());
+        (name, record(id).map(|r| r.files).unwrap_or_default())
+    })
+}
+
+/// [`on_for_run`] with what is known of a mod (`about`: its name and its files).
+fn split_for_run(
+    on: &BTreeSet<String>,
+    allowed: Option<&[String]>,
+    about: &dyn Fn(&str) -> (String, Vec<String>),
+) -> (BTreeSet<String>, Vec<String>) {
+    let Some(allowed) = allowed else {
+        return (on.clone(), Vec::new());
+    };
+    let mut kept = BTreeSet::new();
+    let mut off = Vec::new();
+    for id in on {
+        let (name, files) = about(id);
+        if mod_allowed(id, &name, &files, allowed) {
+            kept.insert(id.clone());
+        } else {
+            off.push(name);
+        }
+    }
+    (kept, off)
+}
+
+/// Whether a server's list lets the mod `id` in: an entry naming its id, its name or one of its
+/// files (`Multi.asi`, `mods/Multi.asi`, `Multi`), without case.
+fn mod_allowed(id: &str, name: &str, files: &[String], allowed: &[String]) -> bool {
+    allowed.iter().any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        entry == id.to_ascii_lowercase()
+            || entry == name.to_ascii_lowercase()
+            || files.iter().any(|file| {
+                let file = file.to_ascii_lowercase();
+                let base = file.rsplit('/').next().unwrap_or(&file);
+                let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
+                entry == file || entry == base || entry == stem
+            })
+    })
+}
+
+/// ViceHook's keys a start on one of our servers has: no console, no plugin reload.
+const LOCKED_KEYS: [(&str, &str); 2] = [("console_key", "none"), ("reload_key", "none")];
+
+/// The player's own `ViceHook.ini` while a start on one of our servers has its keys off (a file
+/// of that name ending `.none`: the player had none).
+fn locked_vicehook_ini() -> PathBuf {
+    root().join("ViceHook.ini.player")
+}
+
+fn no_file_mark(kept: &Path) -> PathBuf {
+    kept.with_extension("none")
+}
+
+/// Before a start on one of our servers: the player's `ViceHook.ini` kept at `kept`, and the
+/// build's has [`LOCKED_KEYS`]. A copy already kept (a start whose end the launcher did not see)
+/// is the player's and stays. A note for the log.
+fn lock_vicehook_keys(mods: &Path, kept: &Path) -> Option<String> {
+    if !mods.join("ViceHook.dll").is_file() {
+        return None;
+    }
+    let file = mods.join("ViceHook.ini");
+    let bytes = std::fs::read(&file).ok();
+    if !kept.exists() && !no_file_mark(kept).exists() {
+        if let Some(folder) = kept.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let saved = match &bytes {
+            Some(bytes) => std::fs::write(kept, bytes),
+            None => std::fs::write(no_file_mark(kept), b""),
+        };
+        if let Err(error) = saved {
+            return Some(format!(
+                "mods: ViceHook's keys left as they are (the player's file not kept: {error})"
+            ));
+        }
+    }
+    let text = ini_edited(&bytes.unwrap_or_default(), &|t| {
+        Some(with_keys_set(t, &LOCKED_KEYS))
+    })?;
+    Some(match std::fs::write(&file, text) {
+        Ok(()) => {
+            "mods: ViceHook's console and plugin reload off for this start on our server".to_owned()
+        }
+        Err(error) => format!("mods: could not turn ViceHook's console off: {error}"),
+    })
+}
+
+/// After a start on one of our servers (or before the next, when the launcher did not see its
+/// end): the player's own `ViceHook.ini` back as it was. A note for the log.
+fn unlock_vicehook_keys(mods: &Path, kept: &Path) -> Option<String> {
+    let file = mods.join("ViceHook.ini");
+    if kept.is_file() {
+        let bytes = std::fs::read(kept).ok()?;
+        std::fs::write(&file, bytes).ok()?;
+        let _ = std::fs::remove_file(kept);
+    } else if no_file_mark(kept).is_file() {
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(no_file_mark(kept));
+    } else {
+        return None;
+    }
+    Some("mods: the player's own ViceHook keys back".to_owned())
+}
+
+/// `bytes` of an ini edited as text by `edit`, in the file's own encoding: UTF-16 after its
+/// byte-order mark, else byte for byte (the names edited are ASCII). None when `edit` says so.
+fn ini_edited(bytes: &[u8], edit: &dyn Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
     if let Some(body) = bytes.strip_prefix(&[0xff, 0xfe]) {
         let units: Vec<u16> = body
             .chunks_exact(2)
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
-        let text = with_reload_key_off(&String::from_utf16_lossy(&units))?;
+        let text = edit(&String::from_utf16_lossy(&units))?;
         let mut out = vec![0xff, 0xfe];
         out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
         return Some(out);
     }
     // Each byte as the character of the same number, and back: nothing but ASCII changes.
     let text: String = bytes.iter().map(|&byte| char::from(byte)).collect();
-    let text = with_reload_key_off(&text)?;
+    let text = edit(&text)?;
     Some(text.chars().map(|c| c as u8).collect())
+}
+
+/// `text` (an ini) with each of `keys` set in `[keys]`: its lines there replaced (every one, as
+/// Windows reads the first), the ones missing put first in the first `[keys]`, or a `[keys]` of
+/// their own at the end. Every other line stays.
+fn with_keys_set(text: &str, keys: &[(&str, &str)]) -> String {
+    let newline = if text.contains('\n') && !text.contains("\r\n") {
+        "\n"
+    } else {
+        "\r\n"
+    };
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut section = String::new();
+    let mut seen = vec![false; keys.len()];
+    let mut keys_at = None;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[') {
+            section = name
+                .split(']')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            out.push_str(line);
+            if section == "keys" && keys_at.is_none() {
+                if !line.ends_with('\n') {
+                    out.push_str(newline);
+                }
+                keys_at = Some(out.len());
+            }
+            continue;
+        }
+        let named = (section == "keys")
+            .then(|| trimmed.split_once('='))
+            .flatten()
+            .and_then(|(key, _)| {
+                keys.iter()
+                    .position(|(k, _)| key.trim().eq_ignore_ascii_case(k))
+            });
+        match named {
+            Some(i) => {
+                seen[i] = true;
+                let end = if line.ends_with("\r\n") {
+                    "\r\n"
+                } else if line.ends_with('\n') {
+                    "\n"
+                } else {
+                    ""
+                };
+                out.push_str(&format!("{}={}{end}", keys[i].0, keys[i].1));
+            }
+            None => out.push_str(line),
+        }
+    }
+    let missing: String = keys
+        .iter()
+        .zip(&seen)
+        .filter(|(_, seen)| !**seen)
+        .map(|((k, v), _)| format!("{k}={v}{newline}"))
+        .collect();
+    if !missing.is_empty() {
+        match keys_at {
+            Some(at) => out.insert_str(at, &missing),
+            None => {
+                if !out.is_empty() && !out.ends_with('\n') {
+                    out.push_str(newline);
+                }
+                out.push_str(&format!("[keys]{newline}{missing}"));
+            }
+        }
+    }
+    out
+}
+
+/// The bytes of a `ViceHook.ini` with [`RELOAD_KEY_OFF`] put in `[keys]`, every other byte kept;
+/// `None` when `[keys]` has a `reload_key` already. Windows reads the file (ViceHook uses
+/// `GetPrivateProfileStringW`) as UTF-16 after its byte-order mark, else in the ANSI code page:
+/// the first is kept UTF-16, the second is edited byte for byte (its names are ASCII).
+fn ini_with_reload_key_off(bytes: &[u8]) -> Option<Vec<u8>> {
+    ini_edited(bytes, &with_reload_key_off)
 }
 
 /// `text` (an ini) with [`RELOAD_KEY_OFF`] as the first line of its first `[keys]` section, or a
@@ -1751,6 +1962,11 @@ pub(crate) fn harvest() {
             }
         }
     }
+    // The player's own ViceHook.ini back after a start on one of our servers, then kept.
+    let _ = unlock_vicehook_keys(
+        &super::linko::package_dir().join("mods"),
+        &locked_vicehook_ini(),
+    );
     // ViceHook's keys, whatever mods are on (see `deploy`).
     keep_vicehook_ini(
         &super::linko::package_dir().join("mods"),
@@ -2675,6 +2891,127 @@ mod tests {
         // Without ViceHook in the build nothing goes in.
         std::fs::remove_file(mods.join("ViceHook.dll")).unwrap();
         assert_eq!(bring_back_vicehook_ini(&mods, &kept), None);
+        assert!(!ini.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn on_our_server_only_the_allowed_mods_go_in_for_the_start() {
+        let on: BTreeSet<String> = [
+            "kerosene",
+            "kerosene-multi",
+            "vicemon",
+            "portwatch-cptn",
+            "modmee",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let about = |id: &str| match id {
+            "kerosene" => (
+                "Kerosene".to_owned(),
+                names(&["mods/Kerosene.asi", "mods/Kerosene/settings.ini"]),
+            ),
+            "kerosene-multi" => ("Kerosene Multi".to_owned(), names(&["mods/Multi.asi"])),
+            "vicemon" => ("ViceMon".to_owned(), names(&["mods/ViceMon.asi"])),
+            "modmee" => (
+                "Modmee Character Editor".to_owned(),
+                names(&["runner/plugins/modmee.asi"]),
+            ),
+            _ => ("CptnTrainer".to_owned(), names(&["mods/CptnTrainer.dll"])),
+        };
+        // Elsewhere: everything that is on.
+        assert_eq!(split_for_run(&on, None, &about), (on.clone(), Vec::new()));
+        // The default list of our servers.
+        let default: Vec<String> = super::super::accounts::DEFAULT_MODS_ALLOWED
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        let (kept, off) = split_for_run(&on, Some(&default), &about);
+        assert_eq!(
+            kept.into_iter().collect::<Vec<_>>(),
+            ["kerosene", "kerosene-multi", "modmee"]
+        );
+        assert_eq!(off, ["CptnTrainer", "ViceMon"]);
+        // A server's own list, by file, name or stem, without case.
+        let list = names(&["MULTI.ASI", "modmee character editor", "kerosene"]);
+        let (kept, off) = split_for_run(&on, Some(&list), &about);
+        assert_eq!(
+            kept.into_iter().collect::<Vec<_>>(),
+            ["kerosene", "kerosene-multi", "modmee"]
+        );
+        assert_eq!(off.len(), 2);
+        assert!(mod_allowed(
+            "x",
+            "X",
+            &names(&["mods/Multi.asi"]),
+            &names(&["Multi"])
+        ));
+        assert!(!mod_allowed(
+            "x",
+            "X",
+            &names(&["mods/Multi.asi"]),
+            &names(&["Mult"])
+        ));
+        // An empty list lets nothing in.
+        assert!(split_for_run(&on, Some(&[]), &about).0.is_empty());
+    }
+
+    #[test]
+    fn vicehook_keys_are_set_and_the_rest_of_the_file_stays() {
+        let text = "[keys]\r\nconsole_key=`\r\nRELOAD_KEY = F12\r\n[debug]\r\nperf_log=1\r\n";
+        assert_eq!(
+            with_keys_set(text, &LOCKED_KEYS),
+            "[keys]\r\nconsole_key=none\r\nreload_key=none\r\n[debug]\r\nperf_log=1\r\n"
+        );
+        // Missing ones first in [keys]; a console key elsewhere is not ViceHook's.
+        assert_eq!(
+            with_keys_set(
+                "[debug]\nconsole_key=F1\n[keys]\nreload_key=F12\n",
+                &LOCKED_KEYS
+            ),
+            "[debug]\nconsole_key=F1\n[keys]\nconsole_key=none\nreload_key=none\n"
+        );
+        assert_eq!(
+            with_keys_set("", &LOCKED_KEYS),
+            "[keys]\r\nconsole_key=none\r\nreload_key=none\r\n"
+        );
+        assert_eq!(
+            with_keys_set("[keys]", &LOCKED_KEYS),
+            "[keys]\r\nconsole_key=none\r\nreload_key=none\r\n"
+        );
+    }
+
+    #[test]
+    fn the_players_vicehook_keys_come_back_after_a_start_on_our_server() {
+        let dir = std::env::temp_dir().join(format!("linko-vicehook-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mods = dir.join("package").join("mods");
+        let kept = dir.join("launcher").join("ViceHook.ini.player");
+        std::fs::create_dir_all(&mods).unwrap();
+        let ini = mods.join("ViceHook.ini");
+        // No ViceHook in the build: nothing.
+        assert_eq!(lock_vicehook_keys(&mods, &kept), None);
+        std::fs::write(mods.join("ViceHook.dll"), b"MZ").unwrap();
+        let players = b"; mine \xff\r\n[keys]\r\nconsole_key=F12\r\nreload_key=none\r\n";
+        std::fs::write(&ini, players).unwrap();
+        assert!(lock_vicehook_keys(&mods, &kept).is_some());
+        assert_eq!(
+            std::fs::read(&ini).unwrap(),
+            b"; mine \xff\r\n[keys]\r\nconsole_key=none\r\nreload_key=none\r\n"
+        );
+        // After the game: byte for byte as it was, and nothing more to do.
+        assert!(unlock_vicehook_keys(&mods, &kept).is_some());
+        assert_eq!(std::fs::read(&ini).unwrap(), players);
+        assert!(!kept.exists());
+        assert_eq!(unlock_vicehook_keys(&mods, &kept), None);
+        // A player without a file of their own: none again after.
+        std::fs::remove_file(&ini).unwrap();
+        lock_vicehook_keys(&mods, &kept).unwrap();
+        assert!(std::fs::read_to_string(&ini)
+            .unwrap()
+            .contains("console_key=none"));
+        unlock_vicehook_keys(&mods, &kept).unwrap();
         assert!(!ini.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
