@@ -40,6 +40,8 @@ struct LinkoView {
     mode: linko::Mode,
     /// NVIDIA's files are there: without them DLSS and frame generation stay off.
     nvidia_ready: bool,
+    /// AMD's FidelityFX runtime is there: FSR upscaling and frame generation work.
+    amd_ready: bool,
     /// The installed build's release ("v0.10"), when one is installed.
     installed: Option<String>,
     /// The releases the player can choose among, newest first (empty until GitHub was asked).
@@ -269,6 +271,8 @@ struct SettingsView {
     graphics: GraphicsSettings,
     /// NVIDIA's Streamline files for DLSS and frame generation (Get NVIDIA's files).
     nvidia: NvidiaView,
+    /// AMD's FidelityFX runtime for FSR (Get AMD's FSR files), as NVIDIA's.
+    amd: NvidiaView,
     /// The FSR upscaler DLL the player chose, and whether that file is still there.
     fsr_dll: Option<String>,
     fsr_ok: bool,
@@ -470,6 +474,7 @@ impl App {
                 proxy_url: self.saved.proxy_url.clone(),
                 game_dir: self.saved.game_dir.clone(),
                 nvidia: self.nvidia_view(),
+                amd: self.amd_view(),
                 fsr_dll: self.saved.fsr_dll.clone(),
                 fsr_ok: self
                     .saved
@@ -537,6 +542,7 @@ impl App {
             linko: LinkoView {
                 mode: self.saved.linko_mode.checked(),
                 nvidia_ready: linko::nvidia_ready(),
+                amd_ready: linko::amd_ready(),
                 installed: project_installed(linko::REPO)
                     .then(linko::installed_tag)
                     .flatten(),
@@ -613,6 +619,19 @@ impl App {
             status: localize_opt(fetch.status.as_deref()),
             ready: crate::streamline::present(&dir, &crate::streamline::needed(true, true))
                 .is_none(),
+            got_mb: fetch.got >> 20,
+            total_mb: fetch.total >> 20,
+            dir: dir.display().to_string(),
+        }
+    }
+
+    fn amd_view(&self) -> NvidiaView {
+        let fetch = self.fidelityfx.lock().unwrap().clone();
+        let dir = linko::amd_dir();
+        NvidiaView {
+            busy: fetch.busy,
+            status: localize_opt(fetch.status.as_deref()),
+            ready: crate::fidelityfx::ready(&dir),
             got_mb: fetch.got >> 20,
             total_mb: fetch.total >> 20,
             dir: dir.display().to_string(),

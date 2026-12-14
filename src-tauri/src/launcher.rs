@@ -1018,6 +1018,8 @@ pub(crate) struct App {
     pub(crate) updater: updater::Updater,
     /// "Get NVIDIA's files": the background download and its last status.
     pub(crate) streamline: crate::streamline::Shared,
+    /// "Get AMD's FSR files": the background download and its last status (fidelityfx.rs).
+    pub(crate) fidelityfx: crate::fidelityfx::Shared,
     projects: ProjectsSlot,
     pub(crate) job: Arc<Mutex<Job>>,
     builds: ProjectBuilds,
@@ -1911,6 +1913,7 @@ impl App {
             saved,
             updater: updater::Updater::default(),
             streamline: Arc::new(Mutex::new(crate::streamline::Fetch::default())),
+            fidelityfx: Arc::new(Mutex::new(crate::fidelityfx::Fetch::default())),
             projects: Arc::new(Mutex::new(None)),
             job: Arc::new(Mutex::new(Job::default())),
             builds: ProjectBuilds::default(),

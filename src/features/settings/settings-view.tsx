@@ -94,6 +94,14 @@ export function SettingsView() {
                       {s.nvidia.busy ? <Spinner /> : null} {t("settings.nvidia.get")}
                     </Button>
                   </Row>
+                  <Row
+                    label={t("settings.amd.title")}
+                    hint={s.amd.busy ? (s.amd.status ?? t("settings.amd.fetching", { got: s.amd.got_mb, total: s.amd.total_mb })) : (s.amd.status ?? (s.amd.ready ? t("settings.amd.ready") : t("settings.amd.missing")))}
+                  >
+                    <Button size="sm" variant={s.amd.ready ? "secondary" : "primary"} disabled={s.amd.busy} onClick={() => void run({ type: "get_amd_files" })}>
+                      {s.amd.busy ? <Spinner /> : null} {t("settings.amd.get")}
+                    </Button>
+                  </Row>
                   <LinkoMfgUnlocker />
                 </Group>
                 <Group title={t("settings.shaders.title")} description={t("settings.shaders.description")}>

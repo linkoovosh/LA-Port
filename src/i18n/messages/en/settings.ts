@@ -90,6 +90,13 @@ export default {
     missing: "Not here yet: DLSS and frame generation stay off, and the game is 2-3 fps slower. Press Get NVIDIA's files (about 276 MB from NVIDIA's GitHub; about 70 MB is kept).",
     get: "Get NVIDIA's files",
   },
+  amd: {
+    title: "AMD's FSR files (FSR upscaling, frame generation)",
+    ready: "Ready: AMD's FidelityFX runtime (SDK 2.4.0), with AMD's licence beside it. On an AMD or Intel card FSR is the upscaler; FSR also works on any card when chosen in F10.",
+    missing: "Not here yet: on an AMD or Intel card there is no upscaling, and FSR in F10 does not work. Press Get AMD's FSR files (about 83 MB from AMD's GitHub, checked by SHA-256).",
+    fetching: "Downloading AMD's FSR files: {got} of {total} MB",
+    get: "Get AMD's FSR files",
+  },
   fsr: {
     title: "FSR upscaler DLL",
     none: "Not set. Choose the amd_fidelityfx_upscaler_dx12.dll from your own AMD or FSR download.",

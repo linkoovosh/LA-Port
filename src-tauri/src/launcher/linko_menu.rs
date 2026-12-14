@@ -665,6 +665,40 @@ pub(crate) fn larp_table_into_ini(table: &BTreeMap<String, String>) -> (Vec<Stri
     (handled, notes)
 }
 
+/// Once, when FSR first stands in for DLSS on this PC (a card without DLSS, AMD's runtime there):
+/// an `upscaler = off` in F10's file goes, so the start's FSR goes in where F10 has none. The
+/// launcher wrote that `off` itself at earlier starts, from the build's table, which turns the
+/// upscaler off without NVIDIA's files. Says what it did; the mark is kept beside the file.
+pub(crate) fn fsr_once() -> Option<String> {
+    let file = linko::larp_settings_file();
+    let mark = file.with_file_name("linkoarts-fsr-default.txt");
+    if mark.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let (new, changed) = without_upscaler_off(&text);
+    if changed && write_ini(&file, &new).is_err() {
+        return None;
+    }
+    let _ = std::fs::write(
+        &mark,
+        "FSR in place of DLSS: F10's upscaler = off taken out once\r\n",
+    );
+    changed.then(|| "F10's upscaler was off (the launcher wrote it without NVIDIA's files): FSR from now on, once; F10 can turn it off again.".to_owned())
+}
+
+/// `text` without an `upscaler = off` line, and whether it had one.
+fn without_upscaler_off(text: &str) -> (String, bool) {
+    let off = ini_values(text)
+        .get("upscaler")
+        .is_some_and(|v| v.eq_ignore_ascii_case("off"));
+    if off {
+        (ini_without(text, &["upscaler"]), true)
+    } else {
+        (text.to_owned(), false)
+    }
+}
+
 /// The launch table's switches a build on larp keeps in its key layout's file (`controls.ini`,
 /// F10 → Controls): a variable there fixed the row ("Set by LARP_VEHICLE_AUTO_CENTER"), so the
 /// player could not turn the car camera's alignment on or off.
@@ -1206,6 +1240,23 @@ pub(crate) fn tdr_raise() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upscaler_off_the_launcher_wrote_goes_once_for_fsr() {
+        let text = "[picture]\r\nupscaler = off\r\nupscaler_mode = balanced\r\n";
+        let (new, changed) = without_upscaler_off(text);
+        assert!(changed);
+        assert!(!new.contains("upscaler = off"));
+        assert!(new.contains("upscaler_mode = balanced"));
+        // Another choice of the player's stays.
+        for kept in [
+            "[picture]\r\nupscaler = fsr\r\n",
+            "[picture]\r\nupscaler = dlss\r\n",
+            "",
+        ] {
+            assert_eq!(without_upscaler_off(kept), (kept.to_owned(), false));
+        }
+    }
 
     #[test]
     fn a_profile_replaces_the_bindings_and_keeps_the_options() {

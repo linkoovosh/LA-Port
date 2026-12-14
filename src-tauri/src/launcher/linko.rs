@@ -839,6 +839,40 @@ pub(crate) fn nvidia_dir() -> PathBuf {
         .fold(victory_base(), |path, part| path.join(part))
 }
 
+/// AMD's FidelityFX runtime for FSR (`fidelityfx.rs`): the launcher's own folder, by the SDK's
+/// version, beside NVIDIA's.
+pub(crate) fn amd_dir() -> PathBuf {
+    victory_base()
+        .join("amd-fidelityfx")
+        .join(crate::fidelityfx::VERSION)
+}
+
+/// Whether AMD's FidelityFX runtime is there: FSR upscaling and FSR frame generation work.
+pub(crate) fn amd_ready() -> bool {
+    crate::fidelityfx::ready(&amd_dir())
+}
+
+/// FSR in place of DLSS on a card without it (AMD, Intel): with AMD's runtime there and an upscaler
+/// chosen in the Mode tab, the start's switches name FSR, at the render size the Mode tab's choice
+/// is for, and FSR's frame generation when frame generation is on (FSR makes one frame between
+/// two). The build's table, made for NVIDIA, turns the upscaler off without NVIDIA's files.
+fn fsr_in_place_of_dlss(settings: &mut BTreeMap<String, String>, mode: &Mode) {
+    let scale = match mode.dlss {
+        Dlss::Off => return,
+        Dlss::Quality => "0.667",
+        Dlss::Balanced => "0.58",
+        Dlss::Performance => "0.5",
+    };
+    settings.insert("VICTORY_UPSCALER".into(), "fsr".into());
+    settings.insert("VICTORY_UPSCALER_SCALE".into(), scale.into());
+    settings.remove("VICTORY_DLSS_PATH");
+    settings.remove("VICTORY_STREAMLINE_DIR");
+    if mode.framegen == FrameGen::On {
+        settings.insert("VICTORY_FRAME_GENERATOR".into(), "fsr".into());
+        settings.insert("VICTORY_FRAME_GENERATION".into(), "2x".into());
+    }
+}
+
 /// Whether NVIDIA's files are there, as `play.ps1` asks it: by the interposer.
 pub(crate) fn nvidia_ready() -> bool {
     nvidia_dir().join("sl.interposer.dll").is_file()
@@ -950,7 +984,30 @@ pub(crate) fn environment(
     let nvidia = nvidia_dir();
     let ready = nvidia_ready();
     let nvidia_text = nvidia.display().to_string();
-    let settings = manifest.settings_on(mode, ready.then_some(nvidia_text.as_str()), &card);
+    let mut settings = manifest.settings_on(mode, ready.then_some(nvidia_text.as_str()), &card);
+    // AMD's FidelityFX runtime, when it is there: FSR in F10 works on any card, and on a card
+    // without DLSS it is the upscaler (14 Dec 2026: "FSR not there: LARP_FSR_PATH unset").
+    let amd = amd_ready();
+    let fsr = amd && !card.nvidia && mode.dlss != Dlss::Off;
+    if amd {
+        settings.insert("VICTORY_FSR_PATH".into(), amd_dir().display().to_string());
+    }
+    if fsr {
+        fsr_in_place_of_dlss(&mut settings, mode);
+        if let Some(note) = super::linko_menu::fsr_once() {
+            notes.push(note);
+        }
+        notes.push(format!(
+            "FSR in place of DLSS on this card ({}): AMD's FidelityFX runtime from {}.",
+            card.vendor.unwrap_or("unknown"),
+            amd_dir().display()
+        ));
+    } else if !card.nvidia && mode.dlss != Dlss::Off {
+        notes.push(format!(
+            "No upscaler: AMD's FSR files are not in {}. Get them in Settings (from AMD's GitHub).",
+            amd_dir().display()
+        ));
+    }
     notes.push(format!(
         "LinkoArts build {}: {} switches; DLSS {}; frame generation {}.",
         manifest.build,
@@ -966,7 +1023,7 @@ pub(crate) fn environment(
             (None, _) => "off: it needs DLSS",
         }
     ));
-    if !ready && mode.dlss != Dlss::Off {
+    if !ready && mode.dlss != Dlss::Off && card.nvidia {
         notes.push(format!(
             "DLSS is not on: NVIDIA's files are not in {nvidia_text}. Get them in Settings (from NVIDIA's GitHub); the game is 2-3 fps faster with DLSS."
         ));
@@ -2492,6 +2549,65 @@ mod tests {
         assert!(with("\"VICTORY_THIN\"", "\"PATH\"").is_err());
         assert!(with("cache-victory-nvidia-b2", "..").is_err());
         assert!(with("02384a60fda6f2d0", "02384a60fda6f2d0,x").is_err());
+    }
+
+    /// The upscaler's steps of a build on larp's launch table (linkoarts.json, 0.48.16).
+    const LARP_TABLE: &str = r#"{"format":1,"build":"0.48.16","runner":"runner/LinkoArts-VI.exe","args":["run","{game}","--console","series-s","--execute"],"cache":"cache-larp-030","data":"data-coolfox","nvidia":"nvidia-sdk/Streamline/bin/x64","steps":[
+        {"when":{"dlss":["quality","balanced","performance"]},"set":{"VICTORY_UPSCALER":"dlss","VICTORY_DLSS_PATH":"{nvidia_dir}","VICTORY_STREAMLINE_DIR":"{nvidia_dir}"}},
+        {"when":{"dlss":"balanced"},"set":{"VICTORY_UPSCALER_SCALE":"0.58"}},
+        {"when":{"dlss":"off"},"set":{"VICTORY_UPSCALER":"off"}},
+        {"when":{"dlss":["quality","balanced","performance"],"framegen":"on"},"set":{"VICTORY_FRAME_GENERATION":"2x"}}]}"#;
+
+    #[test]
+    fn fsr_stands_in_for_dlss_on_a_card_without_it() {
+        // The build's table without NVIDIA's files turns the upscaler off (an AMD card's start).
+        let amd = Card {
+            nvidia: false,
+            vendor: Some("amd"),
+            vram_gb: Some(16.0),
+        };
+        let mode = Mode {
+            framegen: FrameGen::On,
+            ..Mode::default()
+        };
+        // The steps of a build on larp's own table (linkoarts.json of 0.48.16) about the upscaler.
+        let larp = Manifest::parse(LARP_TABLE).unwrap();
+        let mut settings = larp.settings_on(&mode, None, &amd);
+        assert_eq!(
+            settings.get("VICTORY_UPSCALER").map(String::as_str),
+            Some("off")
+        );
+        fsr_in_place_of_dlss(&mut settings, &mode);
+        let get = |k: &str| settings.get(k).map(String::as_str);
+        assert_eq!(get("VICTORY_UPSCALER"), Some("fsr"));
+        assert_eq!(get("VICTORY_UPSCALER_SCALE"), Some("0.58"));
+        assert_eq!(get("VICTORY_FRAME_GENERATOR"), Some("fsr"));
+        assert_eq!(get("VICTORY_FRAME_GENERATION"), Some("2x"));
+        assert_eq!(get("VICTORY_DLSS_PATH"), None);
+        // The render size follows the Mode tab's choice; no frame generation unless it is on.
+        for (dlss, scale) in [(Dlss::Quality, "0.667"), (Dlss::Performance, "0.5")] {
+            let mode = Mode {
+                dlss,
+                framegen: FrameGen::Off,
+                ..Mode::default()
+            };
+            let mut s = BTreeMap::new();
+            fsr_in_place_of_dlss(&mut s, &mode);
+            assert_eq!(
+                s.get("VICTORY_UPSCALER_SCALE").map(String::as_str),
+                Some(scale)
+            );
+            assert!(!s.contains_key("VICTORY_FRAME_GENERATOR"));
+        }
+        // No upscaler chosen: nothing changes.
+        let off = Mode {
+            dlss: Dlss::Off,
+            ..Mode::default()
+        };
+        let mut s = larp.settings_on(&off, None, &amd);
+        let before = s.clone();
+        fsr_in_place_of_dlss(&mut s, &off);
+        assert_eq!(s, before);
     }
 
     #[test]

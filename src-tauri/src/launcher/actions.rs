@@ -118,6 +118,8 @@ pub(crate) enum Action {
     StorageScan,
     /// "Get NVIDIA's files": downloads and checks NVIDIA's Streamline files for DLSS (only on the player's press).
     GetNvidiaFiles,
+    /// "Get AMD's FSR files": downloads AMD's FidelityFX runtime for FSR (fidelityfx.rs).
+    GetAmdFiles,
     /// Sets (or clears, with none) the FSR upscaler DLL the title's FidelityFX path uses.
     SetFsrDll {
         path: Option<String>,
@@ -850,6 +852,10 @@ impl App {
             }
             Action::GetNvidiaFiles => {
                 crate::streamline::start(&self.streamline, &ctx, linko::nvidia_dir());
+                Value::Null
+            }
+            Action::GetAmdFiles => {
+                crate::fidelityfx::start(&self.fidelityfx, &ctx, linko::amd_dir());
                 Value::Null
             }
             Action::SetFsrDll { path } => {
@@ -1602,6 +1608,21 @@ impl App {
                 crate::streamline::start(&self.streamline, ctx, linko::nvidia_dir());
             }
             return Err(msg_str!("NVIDIA's files for DLSS are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.").into());
+        }
+        // AMD's files for FSR, on a card without DLSS (AMD, Intel) and an upscaler chosen: fetched
+        // now when they are not there, as NVIDIA's are.
+        let other = !nvidia
+            && self
+                .hardware()
+                .gpus
+                .iter()
+                .any(|(vendor, _)| matches!(*vendor, Some("amd" | "intel")));
+        if other && self.saved.linko_mode.dlss != linko::Dlss::Off && !linko::amd_ready() {
+            let busy = self.fidelityfx.lock().unwrap().busy;
+            if !busy {
+                crate::fidelityfx::start(&self.fidelityfx, ctx, linko::amd_dir());
+            }
+            return Err(msg_str!("AMD's files for FSR are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.").into());
         }
         Ok(())
     }

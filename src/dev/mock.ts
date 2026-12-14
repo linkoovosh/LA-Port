@@ -162,6 +162,9 @@ const state = {
     ? { code: params.get("code") ?? "0x887a0005", kind: params.get("crash"), detail: params.get("detail"), small_heap: params.has("heap"), short_tdr: params.has("tdr"), before_first_frame: params.has("early"), mods: params.has("early") ? ["Kerosene", "ViceMon"] : [] }
     : null) as Snapshot["job"]["crash"],
   nvidiaBusy: false,
+  // `?state=nonvidia`: AMD's FSR files not fetched either.
+  amd: mode !== "nonvidia" && mode !== "fresh",
+  amdBusy: false,
   // `?mods=1`: Kerosene with its multiplayer and VISE installed, the multiplayer on and connected.
   mods: MOCK_MODS(params.has("mods") || params.has("modsold")),
   // MurCHAT (?murchat=1: connected, with friends).
@@ -360,6 +363,14 @@ function snapshot(): Snapshot {
         total_mb: state.nvidiaBusy ? 263 : 0,
         dir: "C:\\Users\\you\\AppData\\Local\\VIctory\\nvidia-sdk\\Streamline\\bin\\x64",
       },
+      amd: {
+        busy: state.amdBusy,
+        status: null,
+        ready: state.amd,
+        got_mb: state.amdBusy ? 31 : 0,
+        total_mb: state.amdBusy ? 83 : 0,
+        dir: "C:\\Users\\you\\AppData\\Local\\VIctory\\amd-fidelityfx\\v2.4.0",
+      },
       fsr_dll: null,
       fsr_ok: true,
       mac_runner: NO_RUNNER,
@@ -404,7 +415,7 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
-    linko: { mode: state.linko, nvidia_ready: state.nvidia, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
+    linko: { mode: state.linko, nvidia_ready: state.nvidia, amd_ready: state.amd, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3 },
   }
 }
 
@@ -812,6 +823,14 @@ async function act(a: Action): Promise<unknown> {
       }
       return view
     }
+    case "get_amd_files":
+      state.amdBusy = true
+      setTimeout(() => {
+        state.amdBusy = false
+        state.amd = true
+        changed()
+      }, 2500)
+      break
     case "get_nvidia_files":
       state.nvidiaBusy = true
       setTimeout(() => {

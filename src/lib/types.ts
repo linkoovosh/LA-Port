@@ -283,6 +283,8 @@ export interface Snapshot {
     extra_env: string
     graphics: Graphics
     nvidia: { busy: boolean; status: string | null; ready: boolean; got_mb: number; total_mb: number; dir: string }
+    /** AMD's FidelityFX runtime for FSR upscaling and frame generation (fidelityfx.rs), as NVIDIA's files. */
+    amd: { busy: boolean; status: string | null; ready: boolean; got_mb: number; total_mb: number; dir: string }
     fsr_dll: string | null
     fsr_ok: boolean
     /** Windows builds on a Mac: the compatibility runner and MetalFX. Empty off macOS. */
@@ -357,6 +359,8 @@ export interface Snapshot {
     mode: LinkoMode
     /** NVIDIA's files are there: without them DLSS and frame generation stay off. */
     nvidia_ready: boolean
+    /** AMD's FSR files are there: FSR upscaling and frame generation work. */
+    amd_ready: boolean
     /** The installed build's release ("v0.10"); null when none is installed. */
     installed: string | null
     /** The releases the player can choose among, newest first (empty until GitHub was asked). */
@@ -806,6 +810,7 @@ export type Action =
   | { type: "storage_scan" }
   | { type: "clear_cache"; repo: string }
   | { type: "get_nvidia_files" }
+  | { type: "get_amd_files" }
   | { type: "set_fsr_dll"; path: string | null }
   | { type: "set_mac_runner"; runner: MacRunnerChoice }
   | { type: "clear_previous"; repo: string }

@@ -9,6 +9,7 @@ import { openUrl, platformName } from "@/lib/api"
 import { COMMUNITY_URL, SUPPORT_URL } from "@/lib/links"
 import { shortStage } from "@/lib/format"
 import { allProjects, run, useAlias, useJob, useSelected, useStore } from "@/lib/store"
+import { mainGpu } from "@/lib/compat"
 import type { Project } from "@/lib/types"
 import { useShallow } from "zustand/react/shallow"
 import { cn } from "@/lib/utils"
@@ -240,6 +241,9 @@ function Checklist() {
             files: s.snap.files.ok,
             chosen: s.snap.files.chosen,
             nvidia: s.snap.linko.nvidia_ready,
+            amd: s.snap.linko.amd_ready,
+            // A card without DLSS (AMD, Intel): FSR is its upscaler, from AMD's files.
+            noDlss: (mainGpu(s.snap.system)?.vendor ?? "NVIDIA") !== "NVIDIA",
             dlss: s.snap.linko.mode.dlss,
             installed: s.snap.linko.installed,
             drive: s.snap.linko.cache_drive,
@@ -292,6 +296,16 @@ function Checklist() {
       level: state.nvidia ? "good" : state.dlss === "off" ? "good" : "warn",
       onClick: state.nvidia ? toMode : () => setView("settings"),
     },
+    ...(state.noDlss || state.amd
+      ? [
+          {
+            label: t("linko.status.amd"),
+            value: state.amd ? t("linko.status.amdReady") : state.dlss === "off" ? t("linko.status.amdNotNeeded") : t("linko.status.amdMissing"),
+            level: (state.amd || state.dlss === "off" ? "good" : "warn") as Level,
+            onClick: state.amd ? toMode : () => setView("settings"),
+          },
+        ]
+      : []),
     {
       label: t("linko.status.disk"),
       value:

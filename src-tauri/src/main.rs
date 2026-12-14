@@ -17,6 +17,7 @@ mod build_activity;
 mod build_zip;
 mod controller_keys;
 mod diagnose;
+mod fidelityfx;
 mod fullscreen;
 mod github;
 mod job_log;
