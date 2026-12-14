@@ -313,7 +313,9 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
     };
     let lobby = lobby.unwrap_or_else(|| unreachable!());
     let in_world = lobby.in_world.unwrap_or(true);
-    let greeting = lobby.account.as_ref().is_some_and(|a| a.welcome);
+    // The greeting waits for «Далее» only once in the lobby: before it (no character, the server
+    // lets no one in) the greeting cannot show, so «Новый персонаж» does not wait for it.
+    let greeting = lobby.state == "connected" && lobby.account.as_ref().is_some_and(|a| a.welcome);
     let menu_open = crate::settings::menu_open();
     let chat_open = s.menu.look.hud.chat_open;
     let w = &mut s.menu.look.rp;
@@ -1252,9 +1254,11 @@ mod tests {
         let mut s = state();
         let now = Instant::now();
         let need = Rp { need_char: true, ..Rp::default() };
-        // Before the lobby too: the mod writes `[rp]` while it signs in.
+        // Before the lobby too: the mod writes `[rp]` while it signs in, the greeting not answered
+        // (it shows only in the lobby, which the server keeps until the character is made).
         let mut before = lobby(need.clone());
         before.state = "connecting".into();
+        before.account.as_mut().unwrap().welcome = true;
         poll(&mut s, Some(&before), now);
         assert!(s.menu.look.rp.due);
         s.menu.look.rp.due = false;
