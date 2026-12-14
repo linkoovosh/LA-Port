@@ -58,6 +58,16 @@ pub(in crate::settings) fn grouped(n: i64) -> String {
     if n < 0 { format!("−{out}") } else { out }
 }
 
+/// The money under the balance: «На счёте: $ 120 000 · В игре: $ 20 000», or only the first part
+/// while the game does not follow the server (the mod's `money_game` is empty).
+fn money_line(money: Option<i64>, in_game: Option<i64>) -> Option<String> {
+    let money = grouped(money?);
+    Some(match in_game {
+        Some(g) => larp_core::i18n::format("player.money.split", &[&money, &grouped(g)]),
+        None => larp_core::i18n::format("player.money.account", &[&money]),
+    })
+}
+
 /// The most a purchase may cost to be bought without asking, when the player said so.
 const NO_ASK_UP_TO: i64 = 5;
 
@@ -1362,6 +1372,7 @@ struct PView {
     players: u32,
     tokens: Option<i64>,
     money: Option<i64>,
+    money_game: Option<i64>,
     page: Page,
     page_title: String,
     rows: Vec<Row>,
@@ -1405,6 +1416,7 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
         players: lobby.players.max(1),
         tokens: a.mur_tokens,
         money: a.money,
+        money_game: a.money_game,
         page: m.page,
         page_title: title(m.page).to_owned(),
         picked: m.row.min(list.len().saturating_sub(1)),
@@ -1644,8 +1656,10 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     if v.page == Page::Balance {
         let big = (TITLE_FACE, geo.px(56.0), 600);
         c.text(left, y + geo.s(40.0), &v.tokens.map_or_else(|| "— ◆".to_owned(), |n| format!("{n} ◆")), big, FG);
-        if let Some(money) = v.money {
-            c.text(left, y + geo.s(98.0), &format!("$ {money}"), (BODY_FACE, geo.px(30.0), 400), DIM);
+        if let Some(money) = money_line(v.money, v.money_game) {
+            let font = (BODY_FACE, geo.px(30.0), 400);
+            let money = c.fitted(&money, font, right - left);
+            c.text(left, y + geo.s(98.0), &money, font, DIM);
         }
         y += geo.s(132.0);
     }
@@ -2355,6 +2369,17 @@ mod tests {
         assert!(report.iter().any(|r| r.label.contains("уходи")), "the last chat lines");
         assert!(report.iter().any(|r| matches!(&r.kind, Kind::AdminOrder(o, false) if o.cmd == "resolve" && o.uid == "5")));
         assert_eq!(played(4800), tf("admin.played.hours", &[&1, &20]));
+    }
+
+    #[test]
+    fn the_balance_says_the_money_on_the_account_and_in_the_game() {
+        assert_eq!(money_line(None, Some(5)), None, "no account: nothing");
+        let both = money_line(Some(120_000), Some(20_000)).unwrap();
+        assert_eq!(both, larp_core::i18n::format("player.money.split", &[&"120\u{a0}000", &"20\u{a0}000"]));
+        assert!(both.contains("120\u{a0}000") && both.contains("20\u{a0}000"), "{both}");
+        let alone = money_line(Some(300), None).unwrap();
+        assert_eq!(alone, larp_core::i18n::format("player.money.account", &[&"300"]));
+        assert!(alone.contains("300") && alone != both, "{alone}");
     }
 
     #[test]

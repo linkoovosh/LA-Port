@@ -365,6 +365,7 @@ pub(in crate::settings) struct Notice {
 /// signed_in = Linko            ; empty: not signed in
 /// account_role = player
 /// money = 300
+/// money_game = 20000          ; what the game holds of it; empty: the game does not follow the server yet
 /// mur_tokens = 120             ; empty: no MurCHAT
 /// need_login = 0
 /// auth_error =                 ; bad_login, banned, no_token…
@@ -391,6 +392,9 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) signed_in: String,
     pub(in crate::settings) role: String,
     pub(in crate::settings) money: Option<i64>,
+    /// What the game holds of the money (the pocket, and BuckMe when the save has one); the rest
+    /// stays on the server and tops the pocket up. `None` while the game does not follow the server.
+    pub(in crate::settings) money_game: Option<i64>,
     pub(in crate::settings) mur_tokens: Option<i64>,
     pub(in crate::settings) need_login: bool,
     pub(in crate::settings) auth_error: String,
@@ -548,6 +552,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "signed_in" => a.signed_in = v,
                     "account_role" => a.role = v,
                     "money" => a.money = number(&v),
+                    "money_game" => a.money_game = number(&v),
                     "mur_tokens" => a.mur_tokens = number(&v),
                     "need_login" => a.need_login = v == "1",
                     "auth_error" => a.auth_error = v,
@@ -1535,7 +1540,7 @@ mod tests {
     fn a_linkoarts_servers_account_is_read_after_the_players() {
         let text = "state=connected\nrole=client\ncode=ONLINE\nplayers=2\nme=Linko\n[player]\nname=Ann\nstate=playing\n\
             [account]\nserver=LinkoArts\nmotd=Привет\naccounts=required\nwelcome=1\nsigned_in=Linko\naccount_role=player\n\
-            money=300\nmur_tokens=120\nneed_login=0\nauth_error=\nauth_message=\ncharacter=1\nedit=paid\nedit_price=50\n\
+            money=300\nmoney_game=200\nmur_tokens=120\nneed_login=0\nauth_error=\nauth_message=\ncharacter=1\nedit=paid\nedit_price=50\n\
             shop_answer=7:buy:ok\nkicked=\n[rule]\ntext=Без читов\n[rule]\ntext=\n[shop]\nid=character_edit\ntitle=Смена внешности\nprice=50\n";
         let lobby = parse_lobby(text);
         assert_eq!(lobby.members.len(), 1, "the account's keys are not a player's");
@@ -1543,6 +1548,8 @@ mod tests {
         let a = lobby.account.clone().expect("an account");
         assert_eq!((a.server.as_str(), a.welcome, a.signed_in.as_str()), ("LinkoArts", true, "Linko"));
         assert_eq!((a.money, a.mur_tokens, a.edit_price), (Some(300), Some(120), Some(50)));
+        assert_eq!(a.money_game, Some(200), "what the game holds of it");
+        assert_eq!(parse_lobby("state=connected\n[account]\nmoney=300\nmoney_game=\n").account.unwrap().money_game, None, "the game not following yet");
         assert_eq!(a.edit, "paid");
         assert!(a.character);
         assert_eq!(a.rules, vec!["Без читов".to_owned()]);
