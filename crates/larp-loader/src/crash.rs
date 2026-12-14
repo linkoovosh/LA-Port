@@ -550,6 +550,91 @@ unsafe fn past_script_null_pointer(info: *mut EXCEPTION_POINTERS) -> bool {
     true
 }
 
+/// Where the title's entity test goes on when [`model_lookup_no_match`]
+/// says so: its own "no match", for an entity whose model the title's
+/// lookup does not know. `rip` and `r14` are the faulting thread's, `base`
+/// the title image's, `kind` the access (0 read), `address` the one read.
+/// `read` fills its buffer from an address or says it cannot. The title's
+/// code bytes `lookup` describes are checked first, so other code is never
+/// touched.
+fn model_lookup_no_match(
+    lookup: &crate::hooks::ModelLookup,
+    base: usize,
+    rip: usize,
+    r14: usize,
+    kind: usize,
+    address: usize,
+    read: impl Fn(usize, &mut [u8]) -> bool,
+) -> Option<usize> {
+    if kind != 0 || r14 != 0 || address != lookup.field || rip != base.checked_add(lookup.at)? {
+        return None;
+    }
+    // No allocation here: this runs in the exception handler.
+    let mut found = [0u8; 32];
+    for &(rva, want) in lookup.code {
+        let found = found.get_mut(..want.len())?;
+        if !read(base.checked_add(rva)?, found) || found != want {
+            return None;
+        }
+    }
+    base.checked_add(lookup.no_match)
+}
+
+/// LinkoArts: the title's test of an entity in a search of the entities near
+/// a place answers "no match" for an entity whose model its lookup does not
+/// know, instead of reading through the empty answer. A player's two
+/// `0xc0000005` at title+0x4aad563 (read 0x8) of 14 Dec 2026 (0.48.14, 12
+/// and 2 minutes in, no mission) were such reads: each time CptnTrainer had
+/// just asked the title to spawn a plane and then for the closest vehicle,
+/// and the native's loop met a vehicle without a known model. The function
+/// leaves by its own "no match" (`hooks::ModelLookup`), as for any entity
+/// that does not fit. Said at the 1st, 2nd, 4th, 8th... time.
+/// `LARP_ENTITY_FAULT=1` leaves the fault to end the run as before.
+///
+/// # Safety
+/// `info` is the exception being dispatched, non-null with its record and context.
+unsafe fn past_entity_without_model(info: *mut EXCEPTION_POINTERS) -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PASSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // SAFETY: by the contract.
+    let (record, context) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    if record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record.NumberParameters < 2 {
+        return false;
+    }
+    if *OFF.get_or_init(|| std::env::var("LARP_ENTITY_FAULT").is_ok_and(|v| v.trim() == "1")) {
+        return false;
+    }
+    let rip = context.Rip as usize;
+    let Some((name, rva)) = module_and_offset(rip) else {
+        return false;
+    };
+    let Some(lookup) = crate::hooks::model_lookup(&name) else {
+        return false;
+    };
+    let (kind, address) = (record.ExceptionInformation[0], record.ExceptionInformation[1]);
+    let read = |at: usize, buf: &mut [u8]| {
+        if at == 0 || !readable(at, buf.len()) {
+            return false;
+        }
+        // SAFETY: `buf.len()` bytes at `at` are committed readable memory per `readable`.
+        unsafe { std::ptr::copy_nonoverlapping(at as *const u8, buf.as_mut_ptr(), buf.len()) };
+        true
+    };
+    let Some(no_match) = model_lookup_no_match(lookup, rip - rva, rip, context.R14 as usize, kind, address, read) else {
+        return false;
+    };
+    context.Rip = no_match as u64;
+    let n = PASSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        println!(
+            "larp: the title's entity test read the model of an entity whose model it does not know (address {address:#x}) \
+             at {name}+{rva:#x}: that entity counts as no match and the game goes on ({n} so far; \
+             LARP_ENTITY_FAULT=1 ends the run there instead)"
+        );
+    }
+    true
+}
+
 unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     if info.is_null() {
         return EXCEPTION_CONTINUE_SEARCH;
@@ -579,6 +664,10 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     }
     // SAFETY: as above.
     if unsafe { past_script_null_pointer(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // SAFETY: as above.
+    if unsafe { past_entity_without_model(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
@@ -1923,5 +2012,65 @@ mod script_call_tests {
         let mut m = Memory::of_a_script_call(base, rsp, thread);
         m.0.retain(|(at, _)| *at != rsp + 0x58);
         assert!(end_of(&m, base, 0x3de5030, rsp, 0, 0x2c).is_none());
+    }
+}
+
+#[cfg(test)]
+mod entity_model_tests {
+    use super::*;
+
+    const IMAGE: &str = "larp-image-b99f876b74d4a77f.dll";
+    /// The title's base in the player's two runs of 14 Dec 2026.
+    const BASES: [usize; 2] = [0x7ffb61c20000, 0x7ffb6ff10000];
+
+    /// The title's code at `base` where the entity test's layout was read from.
+    fn code_at(base: usize) -> Vec<(usize, Vec<u8>)> {
+        let lookup = crate::hooks::model_lookup(IMAGE).unwrap();
+        lookup.code.iter().map(|&(rva, bytes)| (base + rva, bytes.to_vec())).collect()
+    }
+
+    fn reader(regions: &[(usize, Vec<u8>)]) -> impl Fn(usize, &mut [u8]) -> bool + '_ {
+        move |at, buf| {
+            let Some((start, bytes)) = regions.iter().find(|(start, b)| at >= *start && at + buf.len() <= start + b.len())
+            else {
+                return false;
+            };
+            buf.copy_from_slice(&bytes[at - start..at - start + buf.len()]);
+            true
+        }
+    }
+
+    fn no_match(regions: &[(usize, Vec<u8>)], base: usize, rva: usize, r14: usize, kind: usize, address: usize) -> Option<usize> {
+        let lookup = crate::hooks::model_lookup(IMAGE).unwrap();
+        model_lookup_no_match(lookup, base, base + rva, r14, kind, address, reader(regions))
+    }
+
+    #[test]
+    fn an_entity_whose_model_is_not_known_is_no_match() {
+        // The reports: read 0x8 at +0x4aad563, r14 0 (rax rbx rsi rdi 0 too).
+        for base in BASES {
+            let code = code_at(base);
+            assert_eq!(no_match(&code, base, 0x4aad563, 0, 0, 0x8), Some(base + 0x4aad5e9));
+        }
+    }
+
+    #[test]
+    fn any_other_fault_or_code_is_left_to_end_the_run() {
+        let base = BASES[0];
+        let code = code_at(base);
+        // A write, another address, a model there, another place.
+        assert_eq!(no_match(&code, base, 0x4aad563, 0, 1, 0x8), None);
+        assert_eq!(no_match(&code, base, 0x4aad563, 0, 0, 0x10), None);
+        assert_eq!(no_match(&code, base, 0x4aad563, 0x1_0000_0000, 0, 0x8), None);
+        assert_eq!(no_match(&code, base, 0x4aad567, 0, 0, 0x8), None);
+        // The title's code is not what the layout was read from: any one byte.
+        let lookup = crate::hooks::model_lookup(IMAGE).unwrap();
+        for (i, &(rva, bytes)) in lookup.code.iter().enumerate() {
+            let mut other = code.clone();
+            other[i].1[bytes.len() - 1] ^= 0xff;
+            assert_eq!(no_match(&other, base, 0x4aad563, 0, 0, 0x8), None, "{rva:#x}");
+        }
+        // Code that cannot be read.
+        assert_eq!(no_match(&code[1..], base, 0x4aad563, 0, 0, 0x8), None);
     }
 }
