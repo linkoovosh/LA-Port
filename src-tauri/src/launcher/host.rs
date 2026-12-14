@@ -184,7 +184,7 @@ pub(crate) fn remove(address: &str) -> Result<(), String> {
 }
 
 /// Players and the most a server takes, as its `/status` says; none when it does not answer.
-fn status_of(address: &str) -> Option<(u64, u64)> {
+pub(crate) fn status_of(address: &str) -> Option<(u64, u64)> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_millis(1500))
         .timeout_read(std::time::Duration::from_millis(1500))

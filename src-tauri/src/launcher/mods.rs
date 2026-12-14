@@ -2223,6 +2223,15 @@ pub(crate) fn view() -> Value {
     })
 }
 
+/// The online mod on this PC, for the Online page: its version, the newest one, and which of
+/// LinkoArts' releases it is (0: none, or older than any with a number).
+pub(crate) fn online_mod_state() -> Value {
+    refresh_latest();
+    let mut state = community_state(MULTI);
+    state["release"] = json!(multi_release());
+    state
+}
+
 /// The names of the mods that are on, for the sidebar.
 pub(crate) fn enabled_names() -> Vec<String> {
     enabled()

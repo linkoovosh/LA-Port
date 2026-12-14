@@ -29,6 +29,7 @@ pub(crate) mod linkomods;
 pub(crate) mod mod_log;
 pub(crate) mod mods;
 pub(crate) mod murchat;
+pub(crate) mod online;
 #[cfg(all(test, windows))]
 mod parallel_install_tests;
 pub(crate) mod portwatch;

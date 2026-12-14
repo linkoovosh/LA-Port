@@ -9,7 +9,8 @@ import settings from "./settings"
 import format from "./format"
 import linko from "./linko"
 import mods from "./mods"
+import online from "./online"
 
-export const en = { common, shell, dialogs, legal, library, settings, format, linko, mods } as const
+export const en = { common, shell, dialogs, legal, library, settings, format, linko, mods, online } as const
 
 export type Messages = typeof en

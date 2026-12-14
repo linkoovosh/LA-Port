@@ -236,6 +236,14 @@ pub(crate) enum Action {
     OnlineSignOut {
         address: String,
     },
+    /// The Online page: the official server, the account there, the prices, how to play.
+    /// `refresh`: ask the server again (its welcome and the balance).
+    OnlinePage {
+        #[serde(default)]
+        refresh: bool,
+    },
+    /// «Top up»: MurCHAT's window (its shop sells the tokens), or its site without it.
+    OnlineTopUp,
     InstallTools,
     SetGameDir {
         path: String,
@@ -956,6 +964,8 @@ impl App {
                 register,
             } => super::accounts::sign_in(&address, &name, &password, register)?,
             Action::OnlineSignOut { address } => super::accounts::sign_out(&address)?,
+            Action::OnlinePage { refresh } => super::online::view(refresh),
+            Action::OnlineTopUp => super::online::top_up()?,
             Action::Murchat { what, on, ids } => {
                 super::murchat::act(&what, on, &ids)?;
                 super::mods::view()

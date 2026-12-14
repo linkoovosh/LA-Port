@@ -32,7 +32,7 @@ function mockAccount(address: string): OnlineAccountView {
     murchat: { used: official, connected: true, problem: null },
   }
 }
-import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
+import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
 // A picture for the preview's MurCHAT people (a violet paw, as MurCHAT's).
@@ -505,6 +505,51 @@ async function act(a: Action): Promise<unknown> {
     case "online_sign_out":
       delete mockAccounts[a.address]
       return mockAccount(a.address)
+    case "online_page": {
+      // ?server=down: the server does not answer; ?oldmod: the online mod is older than the server lets in.
+      const official = "https://linkoarst-murchat.ru/linkoarts/online"
+      const down = params.get("server") === "down"
+      const multi = state.mods.find((m) => m.id === "kerosene-multi")
+      const old = params.has("oldmod")
+      const known = Boolean(mockAccounts[official])
+      return {
+        server: {
+          name: "LinkoArts · MurCHAT",
+          address: official,
+          status: down ? { state: "down", players: null, max: null, checking: false } : { state: "up", players: promo ? 0 : 12, max: 50, checking: false },
+          chosen: state.multi.account_server === official,
+        },
+        account: mockAccount(official),
+        prices: known
+          ? [
+              { id: "character_edit", title: "Смена внешности", price: 50 },
+              { id: "spawn_car", title: "Машина", price: 5 },
+              { id: "spawn_air", title: "Вертолёт или самолёт", price: 10 },
+              { id: "teleport_place", title: "Телепорт на место", price: 5 },
+              { id: "teleport_waypoint", title: "Телепорт на метку", price: 15 },
+            ]
+          : [
+              { id: "character_edit", title: "", price: 50 },
+              { id: "spawn_car", title: "", price: 5 },
+              { id: "spawn_air", title: "", price: 10 },
+              { id: "teleport_place", title: "", price: 5 },
+              { id: "teleport_waypoint", title: "", price: 15 },
+            ],
+        prices_from_server: known,
+        mod: {
+          installed: old ? "v1.1.1-linkoarts.7" : multi?.installed ?? null,
+          latest: multi?.latest ?? null,
+          release: old ? 7 : 8,
+          min_release: 8,
+          old,
+          enabled: Boolean(multi?.enabled),
+          busy: false,
+          error: null,
+        },
+      } satisfies OnlinePageView
+    }
+    case "online_top_up":
+      return { opened: params.has("nomurchat") ? "site" : "murchat" }
     case "portwatch_mods":
       return { mods: PORTWATCH_SAMPLE, busy: false, error: null, updated: "2026-12-12T16:00:00Z" }
     case "mods":

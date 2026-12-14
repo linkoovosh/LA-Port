@@ -9,5 +9,6 @@ import settings from "./settings"
 import format from "./format"
 import linko from "./linko"
 import mods from "./mods"
+import online from "./online"
 
-export const ru = { common, shell, dialogs, legal, library, settings, format, linko, mods } satisfies Translation<Messages>
+export const ru = { common, shell, dialogs, legal, library, settings, format, linko, mods, online } satisfies Translation<Messages>

@@ -66,6 +66,44 @@ pub(crate) struct Entry {
     pub rules: Vec<String>,
     #[serde(default)]
     pub accounts: String,
+    /// What the server sells for Mur tokens (`welcome.shop`, MurCHAT's catalogue and prices).
+    #[serde(default)]
+    pub shop: Vec<ShopItem>,
+    /// The oldest of LinkoArts' releases of the online mod the server lets in
+    /// (`welcome.min_release`; 0: any, or not said).
+    #[serde(default)]
+    pub min_release: u32,
+}
+
+/// One thing a server sells: its id in MurCHAT's catalogue, its name there and its price.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub(crate) struct ShopItem {
+    pub id: String,
+    pub title: String,
+    pub price: u32,
+}
+
+/// `welcome.shop` as kept: ids as MurCHAT's catalogue writes them (`[a-z0-9_]{2,40}`), prices
+/// 1 to 1000 (its range), at most 50; anything else is left out.
+fn shop_of(shop: &Value) -> Vec<ShopItem> {
+    shop.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let id = item["id"].as_str()?;
+            let id_ok = (2..=40).contains(&id.len())
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+            let price = item["price"].as_u64().filter(|p| (1..=1000).contains(p))?;
+            id_ok.then(|| ShopItem {
+                id: id.to_owned(),
+                title: one_line(item["title"].as_str().unwrap_or_default(), 60),
+                price: price as u32,
+            })
+        })
+        .take(50)
+        .collect()
 }
 
 impl std::fmt::Debug for Entry {
@@ -125,6 +163,10 @@ impl Entry {
             Some(a @ ("optional" | "required")) => a.to_owned(),
             _ => "off".to_owned(),
         };
+        self.shop = shop_of(&welcome["shop"]);
+        self.min_release = welcome["min_release"]
+            .as_u64()
+            .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32);
     }
 
     fn sign_out(&mut self) {
@@ -968,6 +1010,11 @@ pub(crate) fn summary(address: &str) -> Value {
     .unwrap_or(Value::Null)
 }
 
+/// What is kept of the server at `address` (nothing yet: an empty one).
+pub(crate) fn kept(address: &str) -> Entry {
+    with_store(|s| s.get(address).cloned()).unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------------------------
 // Play.
 
@@ -1225,6 +1272,42 @@ mod tests {
         );
         // No good token: nothing.
         assert!(!s.take_mod_token(b, "", b, Some("Me_1")));
+    }
+
+    #[test]
+    fn the_shop_and_the_least_mod_of_a_welcome_are_kept_and_bad_items_left_out() {
+        let mut e = Entry::default();
+        e.take_welcome(&json!({
+            "server": "LinkoArts Online",
+            "accounts": "optional",
+            "min_release": 8,
+            "shop": [
+                { "id": "character_edit", "title": "Смена внешности", "price": 50 },
+                { "id": "spawn_air", "title": "Вертолёт\nили самолёт", "price": 10 },
+                { "id": "Bad Id", "title": "x", "price": 5 },
+                { "id": "free", "title": "x", "price": 0 },
+                { "id": "dear", "title": "x", "price": 5000 },
+                { "id": "teleport_place", "price": 5 },
+            ],
+        }));
+        assert_eq!(e.min_release, 8);
+        let shop: Vec<(&str, &str, u32)> = e
+            .shop
+            .iter()
+            .map(|i| (i.id.as_str(), i.title.as_str(), i.price))
+            .collect();
+        assert_eq!(
+            shop,
+            [
+                ("character_edit", "Смена внешности", 50),
+                ("spawn_air", "Вертолёт или самолёт", 10),
+                ("teleport_place", "", 5),
+            ]
+        );
+        // A welcome without them: none kept from before.
+        e.take_welcome(&json!({ "accounts": "optional" }));
+        assert!(e.shop.is_empty());
+        assert_eq!(e.min_release, 0);
     }
 
     #[test]

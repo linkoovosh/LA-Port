@@ -544,6 +544,25 @@ export interface OnlineAccountView {
   murchat: { used: boolean; connected: boolean; problem: string | null }
 }
 
+/** The Online page (src-tauri/src/launcher/online.rs `view`). */
+export interface OnlinePageView {
+  server: {
+    name: string
+    address: string
+    /** Its `/status`: `up` answered, `down` did not, `checking` not asked yet. */
+    status: { state: "up" | "down" | "checking"; players: number | null; max: number | null; checking: boolean }
+    /** The game is pointed at it. */
+    chosen: boolean
+  }
+  account: OnlineAccountView | null
+  /** What the server sells, in the page's order: `title` is the server's own name (empty for the planned ones). */
+  prices: { id: string; title: string; price: number }[]
+  /** The prices are the server's catalogue (`false`: the planned ones, until it has said). */
+  prices_from_server: boolean
+  /** The online mod on this PC; `old`: older than a server of ours lets in. */
+  mod: { installed: string | null; latest: string | null; release: number; min_release: number; old: boolean; enabled: boolean; busy: boolean; error: string | null }
+}
+
 /** LinkoArts Online's own server on this PC (src-tauri/src/launcher/host.rs). */
 export interface HostView {
   running: boolean
@@ -712,6 +731,8 @@ export type Action =
   | { type: "online_account"; address: string; refresh?: boolean }
   | { type: "online_sign_in"; address: string; name: string; password: string; register: boolean }
   | { type: "online_sign_out"; address: string }
+  | { type: "online_page"; refresh?: boolean }
+  | { type: "online_top_up" }
   | {
       type: "murchat"
       what: "connect" | "disconnect" | "nick" | "invite" | "clear_party" | "report_send" | "report_drop" | "reports_ask" | "reports_always" | "reports_never" | "session_send" | "session_drop" | "sessions_ask" | "sessions_always" | "sessions_never" | "reports_delete" | "simulate_crash" | "join_yes" | "join_no" | "online" | "online_prepare" | "join_friend"
