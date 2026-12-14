@@ -285,11 +285,10 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     let geo = Geo { k, ox: (w as f32 - 1920.0 * k) / 2.0, oy: (h as f32 - 1080.0 * k) / 2.0, text: v.text };
     // The game under the window, darkened by 55 %.
     for p in c.px().chunks_exact_mut(4) {
-        p.copy_from_slice(&[GROUND.2, GROUND.1, GROUND.0, 140]);
+        p.copy_from_slice(&[GROUND.2, GROUND.1, GROUND.0, 148]);
     }
     let (ww, wh) = match v.step {
-        // Three rules and the keys, F5's when the server locks it.
-        Step::Hello => (960.0, if v.f5_locked { 698.0 } else { 656.0 }),
+        Step::Hello => (960.0, if v.f5_locked { 660.0 } else { 620.0 }),
         _ => (720.0, 420.0),
     };
     let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
@@ -305,13 +304,32 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         Step::Look => t("greet.step2"),
         Step::Keep => t("greet.keep.step"),
     };
-    c.text(left, y0 + geo.s(56.0), step, caption, DIM);
+    if v.step == Step::Hello {
+        // The brand, and how many play.
+        let by0 = y0 + geo.s(57.0);
+        c.round_rect(left, by0 - geo.s(17.0), left + geo.s(34.0), by0 + geo.s(17.0), geo.s(9.0), ACCENT, 1.0);
+        let lf = (HEAD_FACE, geo.px(19.0), 700);
+        let lw = c.width("L", lf);
+        c.text(left + (geo.s(34.0) - lw) / 2.0, by0, "L", lf, WHITE);
+        let brand = (BODY_FACE, geo.px(18.0), 400);
+        c.text(left + geo.s(46.0), by0, "LinkoArts Online", brand, DIM);
+        let bx = left + geo.s(46.0) + c.width("LinkoArts Online", brand) + geo.s(14.0);
+        let online = counted("greet.online", i64::from(v.players));
+        let of = (HEAD_FACE, geo.px(15.0), 600);
+        let ow = c.width(&online, of) + geo.s(38.0);
+        c.capsule(bx, by0 - geo.s(15.0), ow, geo.s(30.0), (0x1B, 0x3A, 0x2E));
+        c.disc(bx + geo.s(15.0), by0, geo.s(4.0), OK);
+        c.text(bx + geo.s(26.0), by0, &online, of, OK);
+        let sw = c.width(step, caption);
+        c.text(right - geo.s(100.0) - sw, by0, step, caption, DIM);
+    } else {
+        c.text(left, y0 + geo.s(56.0), step, caption, DIM);
+    }
     if v.step != Step::Keep {
-        let bar = |c: &mut Canvas, x: f32, on: bool| c.capsule(x, y0 + geo.s(52.0), geo.s(40.0), geo.s(6.0), if on { ACCENT } else { FILL3 });
+        let bar = |c: &mut Canvas, x: f32, on: bool| c.capsule(x, y0 + geo.s(54.0), geo.s(40.0), geo.s(6.0), if on { ACCENT } else { FILL3 });
         bar(&mut c, right - geo.s(88.0), true);
         bar(&mut c, right - geo.s(40.0), v.step == Step::Look);
     }
-    let body = (BODY_FACE, geo.px(26.0), 400);
     let small = (BODY_FACE, geo.px(22.0), 400);
     let mut hits = Vec::new();
     // The buttons along the foot, the main one last at the right.
@@ -321,7 +339,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     for (i, b) in v.buttons.iter().enumerate().rev() {
         let label = button_label(*b, v);
         let font = (HEAD_FACE, geo.px(24.0), 600);
-        let bw = (c.width(&label, font) + geo.s(56.0)).max(geo.s(if i + 1 == v.buttons.len() { 180.0 } else { 140.0 }));
+        let bw = (c.width(&label, font) + geo.s(56.0)).max(geo.s(if *b == Button::Next { 240.0 } else if i + 1 == v.buttons.len() { 180.0 } else { 140.0 }));
         placed.push((i, *b, label, bx - bw, bw));
         bx -= bw + geo.s(16.0);
     }
@@ -335,7 +353,20 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         }
         let font = (HEAD_FACE, geo.px(24.0), 600);
         let lw = c.width(&label, font);
-        c.text(x + (bw - lw) / 2.0, by + bh / 2.0, &label, font, if b == Button::Cancel && !focused { FG } else { WHITE });
+        if b == Button::Next {
+            // «Далее →» and its key inside the button.
+            let kf = (HEAD_FACE, geo.px(14.0), 600);
+            let kw = c.width("Enter", kf) + geo.s(16.0);
+            let total = lw + geo.s(40.0) + kw;
+            let tx = x + (bw - total) / 2.0;
+            c.text(tx, by + bh / 2.0, &label, font, WHITE);
+            super::icons::draw(&mut c, "arrow", tx + lw + geo.s(18.0), by + bh / 2.0, geo.s(20.0), WHITE);
+            let kx = tx + lw + geo.s(40.0);
+            c.round_rect(kx, by + bh / 2.0 - geo.s(12.0), kx + kw, by + bh / 2.0 + geo.s(12.0), geo.s(6.0), WHITE, 0.2);
+            c.text(kx + geo.s(8.0), by + bh / 2.0, "Enter", kf, WHITE);
+        } else {
+            c.text(x + (bw - lw) / 2.0, by + bh / 2.0, &label, font, if b == Button::Cancel && !focused { FG } else { WHITE });
+        }
         hits.push(([x, by, x + bw, by + bh], i));
     }
     let leftmost = placed.last().map_or(right, |p| p.3);
@@ -344,75 +375,83 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             let title = larp_core::i18n::format("greet.title", &[&v.server]);
             let title_font = (TITLE_FACE, geo.px(40.0), 600);
             let title = c.fitted(&title, title_font, right - left);
-            c.text(left, y0 + geo.s(113.0), &title, title_font, FG);
-            // How to play: the keys, in a card above the foot; the greeting and the rules above it
-            // take the room left, the rules cut short (the whole list is a key away).
-            let mut keys = vec![("Home", t("greet.key.home")), ("F10", t("greet.key.f10"))];
+            c.text(left, y0 + geo.s(124.0), &title, title_font, FG);
+            let motd_font = (BODY_FACE, geo.px(21.0), 400);
+            let mut y = y0 + geo.s(172.0);
+            for line in c.wrap(&v.motd, motd_font, right - left).into_iter().take(3) {
+                c.text(left, y, &line, motd_font, (0xC3, 0xC2, 0xC6));
+                y += geo.s(30.0);
+            }
+            // Two cards side by side: the main rules, and how to play.
+            let mut keys = vec![("Home", t("greet.key.home")), ("T", t("greet.key.chat")), ("F10", t("greet.key.f10"))];
             if v.f5_locked {
                 keys.push(("F5", t("greet.key.f5")));
             }
-            let (cy1, row) = (by - geo.s(22.0), geo.s(42.0));
-            let cy0 = cy1 - geo.s(20.0) - row * keys.len() as f32;
-            let mut y = y0 + geo.s(168.0);
-            let motd = c.wrap(&v.motd, body, right - left);
-            // Room for the rules' title, two rules and the link at least.
-            let motd_lines = motd.len().min(3).min(if v.rules.is_empty() { 3 } else { 2 });
-            for line in motd.into_iter().take(motd_lines) {
-                c.text(left, y, &line, body, (0xC3, 0xC2, 0xC6));
-                y += geo.s(34.0);
+            let (cy0, cy1) = (y0 + geo.s(246.0), by - geo.s(64.0));
+            let gap = geo.s(20.0);
+            let half = (right - left - gap) * 0.47;
+            let (ax0, ax1, bx0, bx1) = (left, left + half, left + half + gap, right);
+            for (x0c, x1c) in [(ax0, ax1), (bx0, bx1)] {
+                c.round_rect(x0c, cy0, x1c, cy1, geo.s(18.0), WHITE, 0.04);
+                c.round_outline(x0c, cy0, x1c, cy1, geo.s(18.0), geo.s(1.0), WHITE, 0.08);
             }
-            if !v.rules.is_empty() {
-                y += geo.s(20.0);
-                c.text(left, y, t("greet.rules"), (HEAD_FACE, geo.px(24.0), 600), FG);
-                y += geo.s(40.0);
-                let rule_font = (BODY_FACE, geo.px(24.0), 400);
-                // As many as leave room for the link above the card.
-                let fit = (((cy0 - geo.s(30.0) - y) / geo.s(36.0)).floor().max(0.0) as usize).min(v.rules.len());
-                for r in v.rules.iter().take(fit) {
-                    c.disc(left + geo.s(10.0), y, geo.s(4.0), ACCENT_FG);
-                    let line = c.fitted(r, rule_font, right - left - geo.s(30.0));
-                    c.text(left + geo.s(28.0), y, &line, rule_font, (0xC3, 0xC2, 0xC6));
-                    y += geo.s(36.0);
-                }
-                c.text(left, y, t("greet.rules_more"), small, ACCENT_FG);
+            let head = (HEAD_FACE, geo.px(15.0), 700);
+            let item = (BODY_FACE, geo.px(19.0), 400);
+            let pad = geo.s(22.0);
+            c.text(ax0 + pad, cy0 + geo.s(30.0), &t("greet.rules").to_uppercase(), head, DIM);
+            let mut ry = cy0 + geo.s(66.0);
+            for (n, r) in v.rules.iter().enumerate() {
+                let sq = geo.s(26.0);
+                c.round_rect(ax0 + pad, ry - sq / 2.0, ax0 + pad + sq, ry + sq / 2.0, geo.s(7.0), (0x2C, 0x26, 0x48), 1.0);
+                let nf = (HEAD_FACE, geo.px(14.0), 700);
+                let num = (n + 1).to_string();
+                let nw = c.width(&num, nf);
+                c.text(ax0 + pad + (sq - nw) / 2.0, ry, &num, nf, ACCENT_FG);
+                let line = c.fitted(r, item, ax1 - ax0 - pad * 2.0 - sq - geo.s(12.0));
+                c.text(ax0 + pad + sq + geo.s(12.0), ry, &line, item, FG);
+                ry += geo.s(38.0);
             }
-            c.round_rect(left, cy0, right, cy1, geo.s(18.0), RAISED, 1.0);
-            let key_font = (HEAD_FACE, geo.px(22.0), 600);
+            let link = c.fitted(t("greet.rules_more"), (BODY_FACE, geo.px(16.0), 400), ax1 - ax0 - pad * 2.0);
+            c.text(ax0 + pad, cy1 - geo.s(30.0), &link, (BODY_FACE, geo.px(16.0), 400), ACCENT_FG);
+            c.text(bx0 + pad, cy0 + geo.s(30.0), &t("greet.how").to_uppercase(), head, DIM);
+            let key_font = (HEAD_FACE, geo.px(15.0), 700);
+            let row_h = (cy1 - cy0 - geo.s(56.0)) / keys.len() as f32;
             for (j, (key, what)) in keys.iter().enumerate() {
-                let mid = cy0 + geo.s(10.0) + row * j as f32 + row / 2.0;
-                let kw = geo.s(78.0);
-                c.round_rect(left + geo.s(24.0), mid - geo.s(16.0), left + geo.s(24.0) + kw, mid + geo.s(16.0), geo.s(7.0), (0x3E, 0x3C, 0x45), 1.0);
+                let mid = cy0 + geo.s(50.0) + row_h * j as f32 + row_h / 2.0;
+                let kw = geo.s(62.0);
+                c.round_rect(bx0 + pad, mid - geo.s(15.0), bx0 + pad + kw, mid + geo.s(15.0), geo.s(7.0), (0x3A, 0x38, 0x42), 1.0);
                 let tw = c.width(key, key_font);
-                c.text(left + geo.s(24.0) + (kw - tw) / 2.0, mid, key, key_font, FG);
-                let what = c.fitted(what, small, right - left - geo.s(140.0));
-                c.text(left + geo.s(116.0), mid, &what, small, (0xC3, 0xC2, 0xC6));
+                c.text(bx0 + pad + (kw - tw) / 2.0, mid, key, key_font, FG);
+                let what = c.fitted(what, item, bx1 - bx0 - pad * 2.0 - kw - geo.s(14.0));
+                c.text(bx0 + pad + kw + geo.s(14.0), mid, &what, item, (0xC3, 0xC2, 0xC6));
             }
-            // Who is signed in, the balance and how many play.
+            // Who is signed in, with the balance.
             let mid = by + bh / 2.0;
             if let Some(note) = &v.note {
-                let line = c.fitted(note, small, leftmost - left - geo.s(80.0));
+                let line = c.fitted(note, small, leftmost - left - geo.s(30.0));
                 c.text(left, mid, &line, small, ACCENT_FG);
             } else if v.name.is_empty() {
-                let line = c.fitted(t("greet.not_signed"), small, leftmost - left - geo.s(80.0));
+                let line = c.fitted(t("greet.not_signed"), small, leftmost - left - geo.s(30.0));
                 c.text(left, mid, &line, small, WARN);
             } else {
-                c.disc(left + geo.s(16.0), mid, geo.s(16.0), ACCENT);
+                c.ring(left + geo.s(24.0), mid, geo.s(26.0), geo.s(2.0), (0x6B, 0x5A, 0xB8));
+                c.disc(left + geo.s(24.0), mid, geo.s(24.0), ACCENT);
                 let ini = super::player::initials(&v.name);
-                let ini_font = (HEAD_FACE, geo.px(15.0), 600);
+                let ini_font = (HEAD_FACE, geo.px(18.0), 700);
                 let iw = c.width(&ini, ini_font);
-                c.text(left + geo.s(16.0) - iw / 2.0, mid, &ini, ini_font, WHITE);
-                let room = leftmost - left - geo.s(130.0);
-                let who = c.fitted(&larp_core::i18n::format("greet.signed", &[&v.name]), small, room);
-                c.text(left + geo.s(44.0), mid - geo.s(12.0), &who, small, FG);
-                let mut stats = Vec::new();
+                c.text(left + geo.s(24.0) - iw / 2.0, mid, &ini, ini_font, WHITE);
+                let room = leftmost - left - geo.s(90.0);
+                let who = c.fitted(&v.name, (HEAD_FACE, geo.px(19.0), 600), room);
+                c.text(left + geo.s(62.0), mid - geo.s(11.0), &who, (HEAD_FACE, geo.px(19.0), 600), FG);
+                let signed = format!("{} · ", t("greet.signed_short"));
+                let sf = (BODY_FACE, geo.px(16.0), 400);
+                c.text(left + geo.s(62.0), mid + geo.s(13.0), &signed, sf, DIM);
                 if let Some(n) = v.tokens {
-                    stats.push(tokens_text(n));
+                    let sx = left + geo.s(62.0) + c.width(&signed, sf);
+                    super::icons::draw(&mut c, "gem", sx + geo.s(7.0), mid + geo.s(13.0), geo.s(14.0), ACCENT_FG);
+                    c.text(sx + geo.s(20.0), mid + geo.s(13.0), &tokens_text(n), sf, DIM);
                 }
-                stats.push(counted("greet.players", i64::from(v.players)));
-                let stats = c.fitted(&stats.join(" · "), caption, room);
-                c.text(left + geo.s(44.0), mid + geo.s(14.0), &stats, caption, DIM);
             }
-            c.text_right(leftmost - geo.s(16.0), mid, "Enter", caption, FG4);
         }
         Step::Look | Step::Keep => {
             let (title, text) = match v.step {
@@ -572,7 +611,7 @@ mod tests {
             let ((w, h, px), hits) = paint_with_hits(&v, 1920, 1080).expect("painted");
             assert_eq!(px.len(), (w * h) as usize);
             assert_eq!(hits.len(), list.len(), "{step:?}: every button can be clicked");
-            assert_eq!(px[(20 * w + 20) as usize][3], 140, "the game shows, darkened");
+            assert_eq!(px[(20 * w + 20) as usize][3], 148, "the game shows, darkened");
             assert_eq!(px[(540 * w + 960) as usize][3], 255, "the window is solid");
         }
     }

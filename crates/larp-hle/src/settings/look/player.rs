@@ -165,10 +165,49 @@ struct Row {
     rule_above: bool,
     /// «Режим админа»: on or off.
     toggle: Option<bool>,
+    /// Its icon (`super::icons`), empty for none.
+    icon: &'static str,
+    /// The line under the label (what the section has, the group of a car).
+    sub: String,
+    /// A group's heading above the row («ПОКУПКИ», «СЕРВЕР»).
+    head: Option<String>,
 }
 
 fn row(label: impl Into<String>, value: impl Into<String>, kind: Kind) -> Row {
-    Row { label: label.into(), value: value.into(), kind, dim: false, pending: false, price: None, reason: None, rule_above: false, toggle: None }
+    Row {
+        label: label.into(),
+        value: value.into(),
+        kind,
+        dim: false,
+        pending: false,
+        price: None,
+        reason: None,
+        rule_above: false,
+        toggle: None,
+        icon: "",
+        sub: String::new(),
+        head: None,
+    }
+}
+
+/// The icon of a thing for sale, by its kind and group.
+fn perk_icon(item: &str, group: &str) -> &'static str {
+    let g = folded(group);
+    match item {
+        SPAWN_AIR if g.contains("самол") || g.contains("plane") => "plane",
+        SPAWN_AIR => "heli",
+        SPAWN_CAR if g.contains("лод") || g.contains("boat") || g.contains("кат") => "boat",
+        SPAWN_CAR => "car",
+        TELEPORT_WAYPOINT => "map",
+        _ => "pin",
+    }
+}
+
+/// A thing for sale as a row: its icon, its group under its name.
+fn perk_row(label: String, item: &'static str, arg: String, title: String, group: String, sub: String, a: &Account) -> Row {
+    let icon = perk_icon(item, &group);
+    let r = row(label, "", Kind::Perk { item, arg, title, group });
+    priced(Row { icon, sub, ..r }, a, item)
 }
 
 /// The reasons a player is reported for: their text key, and what the server is told.
@@ -244,36 +283,53 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
     let from_text = |items: &[&str]| from(items).map_or_else(|| t("player.not_sold").to_owned(), |p| larp_core::i18n::format("player.from", &[&p]));
     match m.page {
         Page::Main => {
+            let sub = |key: &str| t(key).to_owned();
             let mut out = vec![
-                Row { dim: from(&[SPAWN_CAR, SPAWN_AIR]).is_none(), ..row(t("player.transport"), from_text(&[SPAWN_CAR, SPAWN_AIR]), Kind::Go(Page::Transport)) },
+                Row {
+                    dim: from(&[SPAWN_CAR, SPAWN_AIR]).is_none(),
+                    icon: "car",
+                    sub: sub("player.transport.sub"),
+                    head: Some(t("player.group.buy").to_owned()),
+                    ..row(t("player.transport"), from_text(&[SPAWN_CAR, SPAWN_AIR]), Kind::Go(Page::Transport))
+                },
                 Row {
                     dim: from(&[TELEPORT_PLACE, TELEPORT_WAYPOINT]).is_none(),
+                    icon: "pin",
+                    sub: sub("player.teleport.sub"),
                     ..row(t("player.teleport"), from_text(&[TELEPORT_PLACE, TELEPORT_WAYPOINT]), Kind::Go(Page::Teleport))
                 },
-                row(t("player.character"), t("player.character.value"), Kind::Go(Page::Character)),
-                row(t("player.balance"), a.mur_tokens.map_or_else(|| "—".to_owned(), |n| format!("{n} ◆")), Kind::Go(Page::Balance)),
-                Row { rule_above: true, ..row(t("player.players"), lobby.players.max(1).to_string(), Kind::Go(Page::Players)) },
-                row(t("player.rules"), "", Kind::Go(Page::Rules)),
-                row(t("player.report"), "", Kind::Go(Page::ReportWho)),
-                row(t("player.settings"), "F10", Kind::Settings),
+                Row { icon: "shirt", sub: sub("player.character.sub"), ..row(t("player.character"), "", Kind::Go(Page::Character)) },
+                Row {
+                    icon: "wallet",
+                    sub: sub("player.balance.sub"),
+                    ..row(t("player.balance"), a.mur_tokens.map_or_else(|| "—".to_owned(), |n| format!("{n} ◆")), Kind::Go(Page::Balance))
+                },
+                Row {
+                    icon: "users",
+                    head: Some(t("player.group.server").to_owned()),
+                    ..row(t("player.players"), lobby.players.max(1).to_string(), Kind::Go(Page::Players))
+                },
+                Row { icon: "book", ..row(t("player.rules"), "", Kind::Go(Page::Rules)) },
+                Row { icon: "flag", ..row(t("player.report"), "", Kind::Go(Page::ReportWho)) },
+                Row { icon: "sliders", ..row(t("player.settings"), "F10", Kind::Settings) },
             ];
             if a.admin() {
-                out.push(Row { toggle: Some(a.admin_mode), ..row(t("player.admin"), "", Kind::Admin) });
+                out.push(Row { icon: "shield", toggle: Some(a.admin_mode), ..row(t("player.admin"), "", Kind::Admin) });
             }
-            out.push(row(t("player.leave"), "", Kind::Leave));
+            out.push(Row { icon: "logout", rule_above: true, ..row(t("player.leave"), "", Kind::Leave) });
             out
         }
         Page::Transport => {
             let (list, item) = if m.air { (&m.perks.air, SPAWN_AIR) } else { (&m.perks.car, SPAWN_CAR) };
             let mut out = Vec::new();
             if let Some(b) = m.bought.iter().rev().find(|b| b.item == item) {
-                let label = larp_core::i18n::format("player.again", &[&b.title]);
-                out.push(priced(row(label, "", Kind::Perk { item, arg: b.arg.clone(), title: b.title.clone(), group: String::new() }), a, item));
+                let label = larp_core::i18n::format("player.again", &[&b.title]).trim_start_matches("↻ ").to_owned();
+                let sub = larp_core::i18n::format("player.again.at", &[&b.at]);
+                out.push(Row { icon: "repeat", ..perk_row(label, item, b.arg.clone(), b.title.clone(), String::new(), sub, a) });
             }
-            let groups = groups(list);
-            let group = groups.get(m.group.min(groups.len().saturating_sub(1))).map(String::as_str);
-            for p in shown(list, &m.search, group) {
-                out.push(priced(row(p.title.clone(), "", Kind::Perk { item, arg: p.id.clone(), title: p.title.clone(), group: p.category.clone() }), a, item));
+            let group = picked_group(m, list);
+            for p in shown(list, &m.search, group.as_deref()) {
+                out.push(perk_row(p.title.clone(), item, p.id.clone(), p.title.clone(), p.category.clone(), p.category.clone(), a));
             }
             if out.is_empty() {
                 out.push(Row { dim: true, ..row(t(if m.search.is_empty() { "player.list.empty" } else { "player.list.nothing" }), "", Kind::Info) });
@@ -282,24 +338,20 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Teleport => {
             let mut out = Vec::new();
-            let mut mark = priced(row(t("player.waypoint"), "", Kind::Waypoint), a, TELEPORT_WAYPOINT);
+            let mut mark = priced(Row { icon: "map", sub: t("player.waypoint.sub").to_owned(), ..row(t("player.waypoint"), "", Kind::Waypoint) }, a, TELEPORT_WAYPOINT);
             if mark.reason.is_none() && !a.waypoint {
                 mark.dim = true;
                 mark.reason = Some(t("player.refused.no_waypoint").to_owned());
             }
             out.push(mark);
             if let Some(b) = m.bought.iter().rev().find(|b| b.item == TELEPORT_PLACE) {
-                let label = larp_core::i18n::format("player.again", &[&b.title]);
-                out.push(priced(row(label, "", Kind::Perk { item: TELEPORT_PLACE, arg: b.arg.clone(), title: b.title.clone(), group: String::new() }), a, TELEPORT_PLACE));
+                let label = larp_core::i18n::format("player.again", &[&b.title]).trim_start_matches("↻ ").to_owned();
+                let sub = larp_core::i18n::format("player.again.at", &[&b.at]);
+                out.push(Row { icon: "repeat", ..perk_row(label, TELEPORT_PLACE, b.arg.clone(), b.title.clone(), String::new(), sub, a) });
             }
-            let groups = groups(&m.perks.place);
-            let group = groups.get(m.group.min(groups.len().saturating_sub(1))).map(String::as_str);
-            for p in shown(&m.perks.place, &m.search, group) {
-                out.push(priced(
-                    row(p.title.clone(), "", Kind::Perk { item: TELEPORT_PLACE, arg: p.id.clone(), title: p.title.clone(), group: p.category.clone() }),
-                    a,
-                    TELEPORT_PLACE,
-                ));
+            let group = picked_group(m, &m.perks.place);
+            for p in shown(&m.perks.place, &m.search, group.as_deref()) {
+                out.push(perk_row(p.title.clone(), TELEPORT_PLACE, p.id.clone(), p.title.clone(), p.category.clone(), p.category.clone(), a));
             }
             if !m.search.is_empty() && out.len() == 1 {
                 out.push(Row { dim: true, ..row(t("player.list.nothing"), "", Kind::Info) });
@@ -387,7 +439,7 @@ fn foot(m: &Menu) -> &'static str {
         (Some(_), _) => "player.foot.ask",
         (None, Page::Main) => "player.foot.main",
         (None, Page::Transport) => "player.foot.transport",
-        (None, Page::Teleport) => "player.foot.teleport",
+        (None, Page::Teleport) => "player.foot.places",
         (None, _) => "player.foot",
     })
 }
@@ -450,7 +502,7 @@ fn act_with(s: &mut State, act: u32, lobby: &Lobby, a: &Account) {
     let list = rows(m, lobby, a);
     let n = list.len().max(1);
     let at = m.row.min(n - 1);
-    let has_groups = matches!(m.page, Page::Transport | Page::Teleport) && m.search.is_empty() && group_count(m) > 1;
+    let has_groups = matches!(m.page, Page::Transport | Page::Teleport) && m.search.is_empty() && group_count(m) > 2;
     s.menu.note = None;
     if act & UP != 0 {
         s.menu.look.player.row = (at + n - 1) % n;
@@ -471,12 +523,38 @@ fn act_with(s: &mut State, act: u32, lobby: &Lobby, a: &Account) {
     }
 }
 
+/// The chips of «Транспорт» or «Телепорт»: «Все» first, then the groups (none when the list
+/// has no groups).
 fn group_count(m: &Menu) -> usize {
-    match m.page {
+    let n = match m.page {
         Page::Transport => groups(if m.air { &m.perks.air } else { &m.perks.car }).len(),
         Page::Teleport => groups(&m.perks.place).len(),
         _ => 0,
+    };
+    if n == 0 { 0 } else { n + 1 }
+}
+
+/// The group picked: `None` for «Все» (and while searching).
+fn picked_group(m: &Menu, list: &[Perk]) -> Option<String> {
+    if !m.search.is_empty() || m.group == 0 {
+        return None;
     }
+    groups(list).get(m.group - 1).cloned()
+}
+
+/// The chips with how many each has (what the search found, while searching).
+fn chips(m: &Menu, list: &[Perk]) -> Vec<(String, usize)> {
+    let groups = groups(list);
+    if groups.is_empty() {
+        return Vec::new();
+    }
+    let found = shown(list, &m.search, None);
+    let mut out = vec![(t("player.group.all").to_owned(), found.len())];
+    for g in groups {
+        let n = found.iter().filter(|p| p.category == g).count();
+        out.push((g, n));
+    }
+    out
 }
 
 /// Enter on a row.
@@ -901,8 +979,8 @@ enum Spot {
     Row(usize),
     Back,
     Kind(bool),
-    GroupPrev,
-    GroupNext,
+    /// A group's chip, by its place («Все» first).
+    Chip(usize),
     Button(usize),
     NoAsk,
 }
@@ -953,8 +1031,12 @@ pub(in crate::settings) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
                     m.row = 0;
                     m.top = 0;
                 }
-                Some(Spot::GroupPrev) => act_on(s, LEFT),
-                Some(Spot::GroupNext) => act_on(s, RIGHT),
+                Some(Spot::Chip(i)) => {
+                    m.search.clear();
+                    m.group = i;
+                    m.row = 0;
+                    m.top = 0;
+                }
                 Some(Spot::NoAsk) => m.no_ask = !m.no_ask,
                 // A click beside the panel shuts it (not while a purchase waits).
                 None if x > PANEL_W / 1920.0 && m.dialog.is_none() => super::super::menu::close(s),
@@ -980,8 +1062,9 @@ struct PView {
     top: usize,
     search: String,
     air: bool,
-    /// The group shown, its place and how many («Спортивные», 3, 9).
-    group: Option<(String, usize, usize)>,
+    /// The chips of the groups with their counts («Все 5», «Спортивные 3»), and the one picked.
+    chips: Vec<(String, usize)>,
+    chip: usize,
     prices: (Option<i64>, Option<i64>),
     dialog: Option<Dialog>,
     focus: usize,
@@ -997,15 +1080,13 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
     let m = &s.menu.look.player;
     let list = rows(m, lobby, a);
     let name = if !a.signed_in.is_empty() { a.signed_in.clone() } else { lobby.me.clone() };
-    let groups = match m.page {
-        Page::Transport => groups(if m.air { &m.perks.air } else { &m.perks.car }),
-        Page::Teleport => groups(&m.perks.place),
-        _ => Vec::new(),
+    let list_of = match m.page {
+        Page::Transport => Some(if m.air { &m.perks.air } else { &m.perks.car }),
+        Page::Teleport => Some(&m.perks.place),
+        _ => None,
     };
-    let group = (m.search.is_empty() && !groups.is_empty()).then(|| {
-        let at = m.group.min(groups.len() - 1);
-        (groups[at].clone(), at + 1, groups.len())
-    });
+    let chips = list_of.map(|l| chips(m, l)).unwrap_or_default();
+    let chip = if m.search.is_empty() { m.group.min(chips.len().saturating_sub(1)) } else { 0 };
     let page_note = match m.page {
         Page::Transport => Some(t(if m.air { "player.note.air" } else { "player.note.car" }).to_owned()),
         Page::Teleport => Some(t("player.note.teleport").to_owned()),
@@ -1024,7 +1105,8 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
         top: m.top,
         search: m.search.clone(),
         air: m.air,
-        group,
+        chips,
+        chip,
         prices: (a.price(SPAWN_CAR), a.price(SPAWN_AIR)),
         dialog: m.dialog.clone(),
         focus: m.focus,
@@ -1086,119 +1168,169 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     let k = h as f32 / 1080.0;
     let geo = Geo { k, ox: 0.0, oy: 0.0, text: v.text };
     let panel_x1 = geo.x(PANEL_W).min(w as f32);
-    // The panel: the plum gradient, nearly solid, a violet edge on its right.
+    // The panel: dark violet at the top to near black, nearly solid; a violet line on its right.
     {
         let (fh, x1) = ((h.max(2) - 1) as f32, panel_x1.ceil() as usize);
         let px = c.px();
+        let (top, mid, low) = ((0x1F, 0x1B, 0x2C), (0x12, 0x10, 0x1A), GROUND);
         for y in 0..h as usize {
             let t = y as f32 / fh;
-            let (l, r) = (mix_rgb(PLUM_TL, PLUM_BL, t), mix_rgb(PLUM_TR, PLUM_BR, t));
+            let col = if t < 0.5 { mix_rgb(top, mid, t * 2.0) } else { mix_rgb(mid, low, (t - 0.5) * 2.0) };
             for x in 0..x1.min(w as usize) {
-                let col = mix_rgb(l, r, x as f32 / x1.max(1) as f32);
                 let i = (y * w as usize + x) * 4;
-                px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, 240]);
+                px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, 247]);
             }
         }
     }
-    c.rect(panel_x1 - geo.s(3.0), 0.0, panel_x1, h as f32, ACCENT, 1.0, true);
+    c.gradient(panel_x1 - geo.s(2.0), 0.0, panel_x1, h as f32, ACCENT_HOVER, ACCENT_HOVER);
     let left = geo.x(40.0);
     let right = panel_x1 - geo.s(40.0);
     let mut hits: Vec<([f32; 4], Spot)> = Vec::new();
-    // The player: initials in a disc, the name, the server and how many play.
-    let (ax, ay, ar) = (left + geo.s(44.0), geo.y(92.0), geo.s(44.0));
+    // The player: initials in a ringed disc, the name, the server with a green dot.
+    let (ax, ay, ar) = (left + geo.s(44.0), geo.y(84.0), geo.s(44.0));
+    c.ring(ax, ay, ar + geo.s(3.0), geo.s(2.0), (0x6B, 0x5A, 0xB8));
+    c.disc(ax, ay, ar, ACCENT);
+    c.gradient(ax - ar * 0.7, ay - ar * 0.7, ax + ar * 0.7, ay + ar * 0.7, ACCENT_HOVER, ACCENT);
+    c.disc(ax, ay, ar * 0.72, ACCENT_HOVER);
     c.disc(ax, ay, ar, ACCENT);
     let ini = initials(&v.name);
-    let ini_font = (HEAD_FACE, geo.px(34.0), 600);
+    let ini_font = (HEAD_FACE, geo.px(32.0), 600);
     let iw = c.width(&ini, ini_font);
     c.text(ax - iw / 2.0, ay, &ini, ini_font, WHITE);
-    let name_x = ax + ar + geo.s(22.0);
-    let name_font = (TITLE_FACE, geo.px(34.0), 400);
+    let name_x = ax + ar + geo.s(20.0);
+    let name_font = (TITLE_FACE, geo.px(32.0), 600);
     let shown_name = c.fitted(&v.name, name_font, right - name_x);
-    c.text(name_x, geo.y(74.0), &shown_name, name_font, FG);
-    let sub_font = (BODY_FACE, geo.px(22.0), 400);
+    c.text(name_x, geo.y(70.0), &shown_name, name_font, FG);
+    let sub_font = (BODY_FACE, geo.px(18.0), 400);
+    c.disc(name_x + geo.s(4.5), geo.y(104.0), geo.s(4.5), OK);
     let sub = larp_core::i18n::format("player.server_line", &[&v.server, &v.players]);
-    let sub = c.fitted(&sub, sub_font, right - name_x);
-    c.text(name_x, geo.y(114.0), &sub, sub_font, DIM);
+    let sub = c.fitted(&sub, sub_font, right - name_x - geo.s(16.0));
+    c.text(name_x + geo.s(16.0), geo.y(104.0), &sub, sub_font, DIM);
     // The chips: Mur tokens and money, and the admin mode while it is on.
-    let chip_font = (HEAD_FACE, geo.px(22.0), 400);
+    let chip_font = (HEAD_FACE, geo.px(19.0), 600);
     let mut x = left;
-    let mut chips = vec![(
+    let mut tops = vec![(
         match v.tokens {
-            Some(n) => format!("◆ {}", tokens_text(n)),
+            Some(n) => tokens_text(n),
             None => larp_core::i18n::format("player.chip.tokens", &[&"—"]),
         },
         ACCENT,
+        true,
     )];
     if let Some(money) = v.money {
-        chips.push((larp_core::i18n::format("player.chip.money", &[&money]), FILL3));
+        tops.push((larp_core::i18n::format("player.chip.money", &[&money]), FILL3, false));
     }
     if v.admin_on {
-        chips.push((t("player.chip.admin").to_owned(), WARN));
+        tops.push((t("player.chip.admin").to_owned(), WARN, false));
     }
-    let (cy0, ch) = (geo.y(160.0), geo.s(44.0));
-    for (chip, ground) in &chips {
-        let cw = c.width(chip, chip_font) + geo.s(36.0);
+    let (cy0, ch) = (geo.y(152.0), geo.s(40.0));
+    for (chip, ground, gem) in &tops {
+        let cw = c.width(chip, chip_font) + geo.s(if *gem { 58.0 } else { 34.0 });
         if x + cw > right + geo.s(30.0) {
             break;
         }
         c.capsule(x, cy0, cw, ch, *ground);
-        c.text(x + geo.s(18.0), cy0 + ch / 2.0, chip, chip_font, if *ground == WARN { GROUND } else { WHITE });
-        x += cw + geo.s(14.0);
+        let mut tx = x + geo.s(17.0);
+        if *gem {
+            super::icons::draw(&mut c, "gem", tx + geo.s(8.0), cy0 + ch / 2.0, geo.s(17.0), WHITE);
+            tx += geo.s(24.0);
+        }
+        c.text(tx, cy0 + ch / 2.0, chip, chip_font, if *ground == WARN { GROUND } else { WHITE });
+        x += cw + geo.s(10.0);
     }
-    // The page's title, with «‹» back on any page but the first.
-    let head_font = (HEAD_FACE, geo.px(30.0), 400);
-    let mut tx = left;
-    if v.page != Page::Main {
-        c.chevron(left + geo.s(6.0), geo.y(262.0), geo.s(20.0), false, FG);
-        tx = left + geo.s(26.0);
-        hits.push(([left - geo.s(12.0), geo.y(236.0), left + geo.s(300.0), geo.y(288.0)], Spot::Back));
-    }
-    c.text(tx, geo.y(262.0), &v.page_title, head_font, FG);
-    c.rect(left, geo.y(286.0), right, geo.y(286.0) + geo.s(1.5).max(1.0), WHITE, 0.13, true);
-    let small = (BODY_FACE, geo.px(20.0), 400);
     let body = (BODY_FACE, geo.px(22.0), 400);
-    let mut y = geo.y(302.0);
-    // The search, the kinds and the group (transport and teleport).
+    // The page's title, with «‹» back, on any page but the first (which has its groups instead).
+    let mut y = geo.y(222.0);
+    if v.page != Page::Main {
+        let head_font = (HEAD_FACE, geo.px(30.0), 600);
+        c.chevron(left + geo.s(6.0), geo.y(241.0), geo.s(20.0), false, DIM);
+        c.text(left + geo.s(26.0), geo.y(241.0), &v.page_title, head_font, FG);
+        hits.push(([left - geo.s(12.0), geo.y(215.0), left + geo.s(300.0), geo.y(267.0)], Spot::Back));
+        y = geo.y(272.0);
+    }
+    // The search, the kinds and the groups (transport and teleport).
     if matches!(v.page, Page::Transport | Page::Teleport) {
         let (sy0, sy1) = (y, y + geo.s(52.0));
-        c.round_rect(left, sy0, right, sy1, geo.s(8.0), WHITE, 0.07);
-        c.round_outline(left, sy0, right, sy1, geo.s(8.0), geo.s(2.0), FOCUS, if v.search.is_empty() { 0.35 } else { 0.75 });
+        c.round_rect(left, sy0, right, sy1, geo.s(10.0), WHITE, 0.07);
+        c.round_outline(left, sy0, right, sy1, geo.s(10.0), geo.s(2.0), FOCUS, if v.search.is_empty() { 0.3 } else { 0.75 });
+        let mid = (sy0 + sy1) / 2.0;
+        super::icons::draw(&mut c, "search", left + geo.s(26.0), mid, geo.s(18.0), DIM);
         let (shown, tone) = if v.search.is_empty() { (t("player.search").to_owned(), DIM) } else { (format!("{}▏", v.search), FG) };
-        let shown = c.fitted(&format!("⌕ {shown}"), body, right - left - geo.s(36.0));
-        c.text(left + geo.s(18.0), (sy0 + sy1) / 2.0, &shown, body, tone);
+        let room = right - left - geo.s(if v.search.is_empty() { 60.0 } else { 170.0 });
+        let shown = c.fitted(&shown, body, room);
+        c.text(left + geo.s(46.0), mid, &shown, body, tone);
+        if !v.search.is_empty() {
+            let key_font = (HEAD_FACE, geo.px(14.0), 600);
+            let clear = t("player.search.clear");
+            let cw = c.width(clear, (BODY_FACE, geo.px(16.0), 400));
+            c.text(right - geo.s(14.0) - cw, mid, clear, (BODY_FACE, geo.px(16.0), 400), FG4);
+            let kx = right - geo.s(24.0) - cw - geo.s(34.0);
+            c.round_rect(kx, mid - geo.s(11.0), kx + geo.s(34.0), mid + geo.s(11.0), geo.s(5.0), FILL3, 1.0);
+            c.text(kx + geo.s(6.0), mid, "Esc", key_font, FG);
+        }
         y = sy1 + geo.s(14.0);
         if v.page == Page::Transport {
             let (gy0, gy1) = (y, y + geo.s(48.0));
-            c.round_rect(left, gy0, right, gy1, geo.s(10.0), WHITE, 0.05);
+            c.round_rect(left, gy0, right, gy1, geo.s(12.0), WHITE, 0.05);
             let half = (right - left) / 2.0;
-            for (i, (air, key, price)) in [(false, "player.kind.ground", v.prices.0), (true, "player.kind.air", v.prices.1)].into_iter().enumerate() {
+            for (i, (air, key, price, icon)) in [(false, "player.kind.ground", v.prices.0, "car"), (true, "player.kind.air", v.prices.1, "heli")].into_iter().enumerate() {
                 let (x0, x1) = (left + half * i as f32 + geo.s(4.0), left + half * (i + 1) as f32 - geo.s(4.0));
                 let on = v.air == air;
                 if on {
-                    c.round_rect(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(8.0), (0x3A, 0x2F, 0x78), 1.0);
+                    c.round_rect(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(9.0), GLASS, 1.0);
+                    c.round_outline(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(9.0), geo.s(1.0), WHITE, 0.13);
                 }
-                let label = match price {
-                    Some(p) => format!("{} · {p} ◆", t(key)),
-                    None => t(key).to_owned(),
-                };
-                let label = c.fitted(&label, body, x1 - x0 - geo.s(12.0));
-                let lw = c.width(&label, body);
-                c.text((x0 + x1 - lw) / 2.0, (gy0 + gy1) / 2.0, &label, body, if on { FG } else { DIM });
+                let label = t(key);
+                let lf = (BODY_FACE, geo.px(19.0), 400);
+                let pf = (HEAD_FACE, geo.px(15.0), 600);
+                let ptext = price.map(|p| p.to_string());
+                let pw = ptext.as_ref().map_or(0.0, |p| c.width(p, pf) + geo.s(34.0));
+                let lw = c.width(label, lf);
+                let total = geo.s(26.0) + lw + if pw > 0.0 { geo.s(10.0) + pw } else { 0.0 };
+                let mut cx = (x0 + x1 - total) / 2.0;
+                let midg = (gy0 + gy1) / 2.0;
+                let tone = if on { FG } else { DIM };
+                super::icons::draw(&mut c, icon, cx + geo.s(9.0), midg, geo.s(18.0), tone);
+                cx += geo.s(26.0);
+                c.text(cx, midg, label, lf, tone);
+                cx += lw + geo.s(10.0);
+                if let Some(p) = ptext {
+                    c.capsule(cx, midg - geo.s(12.0), pw, geo.s(24.0), SOFT);
+                    super::icons::draw(&mut c, "gem", cx + geo.s(12.0), midg, geo.s(12.0), ACCENT_FG);
+                    c.text(cx + geo.s(22.0), midg, &p, pf, ACCENT_FG);
+                }
                 hits.push(([x0, gy0, x1, gy1], Spot::Kind(air)));
             }
-            y = gy1 + geo.s(8.0);
+            y = gy1 + geo.s(14.0);
         }
-        if let Some((group, at, of)) = &v.group {
-            let mid = y + geo.s(22.0);
-            c.chevron(left + geo.s(8.0), mid, geo.s(16.0), false, DIM);
-            c.chevron(right - geo.s(8.0), mid, geo.s(16.0), true, DIM);
-            let line = larp_core::i18n::format("player.group", &[group, at, of]);
-            let line = c.fitted(&line, body, right - left - geo.s(60.0));
-            let lw = c.width(&line, body);
-            c.text((left + right - lw) / 2.0, mid, &line, body, FG);
-            hits.push(([left - geo.s(12.0), y, left + geo.s(60.0), y + geo.s(44.0)], Spot::GroupPrev));
-            hits.push(([right - geo.s(60.0), y, right + geo.s(12.0), y + geo.s(44.0)], Spot::GroupNext));
-            y += geo.s(48.0);
+        // The groups as chips with their counts, sliding so the one picked shows.
+        if !v.chips.is_empty() {
+            let cf = (BODY_FACE, geo.px(17.0), 400);
+            let chh = geo.s(34.0);
+            let widths: Vec<f32> = v.chips.iter().map(|(g, n)| c.width(&format!("{g} {n}"), cf) + geo.s(26.0)).collect();
+            let start_of = |i: usize| widths[..i].iter().map(|w| w + geo.s(8.0)).sum::<f32>();
+            let room = right - left;
+            let shift = (start_of(v.chip) + widths[v.chip] - room).max(0.0);
+            for (i, (g, n)) in v.chips.iter().enumerate() {
+                let x0 = left + start_of(i) - shift;
+                let x1 = x0 + widths[i];
+                // Only whole chips; the row slides to show the one picked.
+                if x0 < left - geo.s(1.0) || x1 > right + geo.s(1.0) {
+                    continue;
+                }
+                let on = i == v.chip;
+                let empty = *n == 0 && i > 0;
+                c.capsule(x0, y, widths[i], chh, if on { SOFT } else { (0x22, 0x20, 0x2A) });
+                if on {
+                    c.round_outline(x0, y, x1, y + chh, chh / 2.0, geo.s(1.5), ACCENT, 0.9);
+                }
+                let label = format!("{g} ");
+                let lw = c.width(&label, cf);
+                c.text(x0 + geo.s(13.0), y + chh / 2.0, &label, cf, if on { ACCENT_FG } else if empty { FG4 } else { FG });
+                c.text(x0 + geo.s(13.0) + lw, y + chh / 2.0, &n.to_string(), cf, if on { ACCENT_FG } else { FG4 });
+                hits.push(([x0.max(left), y, x1.min(right), y + chh], Spot::Chip(i)));
+            }
+            y += chh + geo.s(14.0);
         }
     }
     // The balance, large.
@@ -1211,25 +1343,30 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         y += geo.s(132.0);
     }
     // The rows: from `top`, moved on so the row picked is shown.
-    let label_font = (BODY_FACE, geo.px(25.0), 400);
-    let value_font = (BODY_FACE, geo.px(22.0), 400);
-    let chip_font = (HEAD_FACE, geo.px(20.0), 600);
-    let bottom = geo.y(960.0);
+    let label_font = (BODY_FACE, geo.px(22.0), 400);
+    let server_font = (BODY_FACE, geo.px(21.0), 400);
+    let value_font = (BODY_FACE, geo.px(18.0), 400);
+    let sub_font = (BODY_FACE, geo.px(15.0), 400);
+    let head_font = (HEAD_FACE, geo.px(15.0), 700);
+    let price_font = (HEAD_FACE, geo.px(17.0), 600);
+    let bottom = geo.y(940.0);
     let tall_of = |c: &mut Canvas, r: &Row| -> (f32, Vec<String>) {
         let lines = if r.kind == Kind::Info && r.value.is_empty() { c.wrap(&r.label, body, right - left - geo.s(32.0)) } else { vec![r.label.clone()] };
-        let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some();
+        let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() || !r.sub.is_empty();
         let tall = if lines.len() > 1 {
             geo.s(18.0) + geo.s(30.0) * lines.len() as f32
-        } else if two {
-            geo.s(76.0)
         } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint) {
-            geo.s(56.0)
+            geo.s(58.0)
+        } else if two {
+            geo.s(64.0)
+        } else if v.page == Page::Main {
+            geo.s(52.0)
         } else {
-            geo.s(62.0)
+            geo.s(56.0)
         };
-        (tall + if r.rule_above { geo.s(14.0) } else { 0.0 }, lines)
+        let extra = if r.head.is_some() { geo.s(36.0) } else if r.rule_above { geo.s(22.0) } else { 0.0 };
+        (tall + extra, lines)
     };
-    // How many rows fit from `top`; the start moved down until the row picked fits.
     let heights: Vec<f32> = v.rows.iter().map(|r| tall_of(&mut c, r).0 + geo.s(4.0)).collect();
     let fits = |from: usize| {
         let mut room = bottom - y;
@@ -1253,37 +1390,61 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             break;
         }
         let mut ry = y;
-        if r.rule_above {
-            c.rect(left, ry + geo.s(5.0), right, ry + geo.s(5.0) + geo.s(1.5).max(1.0), WHITE, 0.08, true);
-            ry += geo.s(14.0);
+        if let Some(head) = &r.head {
+            c.text(left, ry + geo.s(18.0), head, head_font, FG4);
+            ry += geo.s(36.0);
+        } else if r.rule_above {
+            c.rect(left, ry + geo.s(10.0), right, ry + geo.s(10.0) + geo.s(1.5).max(1.0), WHITE, 0.08, true);
+            ry += geo.s(22.0);
         }
         let rh = tall - (ry - y);
+        let mid = ry + rh / 2.0;
         let picked = i == v.picked && v.dialog.is_none();
         if picked {
-            c.round_rect(left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh, geo.s(12.0), ACCENT, 1.0);
-            c.gradient(left - geo.s(4.0), ry + geo.s(2.0), left + geo.s(120.0), ry + rh - geo.s(2.0), ACCENT_HOVER, ACCENT);
+            c.round_rect(left - geo.s(12.0), ry + geo.s(3.0), right + geo.s(12.0), ry + rh + geo.s(5.0), geo.s(14.0), (0x2A, 0x1E, 0x66), 0.6);
+            c.round_rect(left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh, geo.s(14.0), ACCENT, 1.0);
+            c.gradient(left - geo.s(4.0), ry + geo.s(3.0), left + geo.s(200.0), ry + rh - geo.s(3.0), ACCENT_HOVER, ACCENT);
         }
+        let leave = r.kind == Kind::Leave;
         let tone = if picked {
             WHITE
-        } else if r.kind == Kind::Leave {
+        } else if leave {
             BAD
         } else if r.dim {
             FG4
         } else {
             FG
         };
-        // The main page's numbers.
+        let second = if picked { (0xE6, 0xE1, 0xFF) } else { DIM };
+        // The number (the first page), then the tile with the icon.
         let mut lx = left + geo.s(4.0);
-        if v.page == Page::Main && r.kind != Kind::Leave {
-            c.text(left + geo.s(2.0), ry + rh / 2.0, &(i + 1).to_string(), value_font, if picked { (0xD6, 0xCF, 0xFF) } else { FG4 });
-            lx = left + geo.s(36.0);
+        if v.page == Page::Main && !leave {
+            c.text(left + geo.s(4.0), mid, &(i + 1).to_string(), (BODY_FACE, geo.px(15.0), 400), if picked { (0xD6, 0xCF, 0xFF) } else { FG4 });
+            lx = left + geo.s(32.0);
+        } else if leave {
+            lx = left + geo.s(32.0);
         }
-        // The price chip at the right, red when the tokens are short.
-        let mut chip_w = 0.0;
+        if !r.icon.is_empty() {
+            let big = !r.sub.is_empty() || matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint);
+            let ts = geo.s(if big && v.page == Page::Main { 40.0 } else if big { 36.0 } else { 34.0 });
+            let (tile, ink) = if picked {
+                (mix_rgb(ACCENT, WHITE, 0.2), WHITE)
+            } else if leave {
+                ((0x4A, 0x22, 0x2A), BAD)
+            } else if big {
+                (SOFT, ACCENT_FG)
+            } else {
+                ((0x26, 0x24, 0x2E), (0xC3, 0xC2, 0xC6))
+            };
+            c.round_rect(lx, mid - ts / 2.0, lx + ts, mid + ts / 2.0, geo.s(10.0), tile, 1.0);
+            super::icons::draw(&mut c, r.icon, lx + ts / 2.0, mid, ts * 0.55, ink);
+            lx += ts + geo.s(14.0);
+        }
+        // At the right: the price, the switch, a key, or the value and a chevron.
+        let mut rx = right + geo.s(2.0);
         if let Some(p) = r.price {
-            let text = format!("{p} ◆");
-            let cw = c.width(&text, chip_font) + geo.s(24.0);
-            let (gx, gy) = (right - cw + geo.s(4.0), ry + rh / 2.0 - geo.s(16.0));
+            let text = p.to_string();
+            let cw = c.width(&text, price_font) + geo.s(42.0);
             let short = r.reason.is_some();
             let (ground, fg) = if short {
                 ((0x4A, 0x22, 0x2A), BAD)
@@ -1292,52 +1453,67 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             } else {
                 (SOFT, ACCENT_FG)
             };
-            c.capsule(gx, gy, cw, geo.s(32.0), ground);
-            c.text(gx + geo.s(12.0), gy + geo.s(14.5), &text, chip_font, fg);
-            chip_w = cw + geo.s(12.0);
+            c.capsule(rx - cw, mid - geo.s(15.0), cw, geo.s(30.0), ground);
+            super::icons::draw(&mut c, "gem", rx - cw + geo.s(15.0), mid, geo.s(13.0), fg);
+            c.text(rx - cw + geo.s(27.0), mid, &text, price_font, fg);
+            rx -= cw + geo.s(12.0);
         }
         if let Some(on) = r.toggle {
-            let text = t(if on { "player.toggle.on" } else { "player.toggle.off" });
-            let cw = c.width(text, chip_font) + geo.s(28.0);
-            let (gx, gy) = (right - cw + geo.s(4.0), ry + rh / 2.0 - geo.s(16.0));
-            c.capsule(gx, gy, cw, geo.s(32.0), if on { WARN } else { FILL3 });
-            c.text(gx + geo.s(14.0), gy + geo.s(14.5), text, chip_font, if on { GROUND } else { FG });
-            chip_w = cw + geo.s(12.0);
+            let (sw, sh) = (geo.s(52.0), geo.s(30.0));
+            c.capsule(rx - sw, mid - sh / 2.0, sw, sh, if on { WARN } else { (0x3A, 0x38, 0x44) });
+            let knob = if on { rx - sh / 2.0 } else { rx - sw + sh / 2.0 };
+            c.disc(knob, mid, sh / 2.0 - geo.s(4.0), WHITE);
+            rx -= sw + geo.s(14.0);
+            let word = t(if on { "player.toggle.on" } else { "player.toggle.off" });
+            c.text_right(rx, mid, word, value_font, if on { WARN } else { second });
+            rx -= c.width(word, value_font) + geo.s(12.0);
         }
-        let room = right - lx - chip_w;
-        if (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() {
-            let label = c.fitted(&r.label, label_font, room);
-            c.text(lx, ry + geo.s(26.0), &label, label_font, tone);
-            let (second, second_tone) = match &r.reason {
-                Some(why) => (why.clone(), if picked { WHITE } else { BAD }),
-                None => (r.value.clone(), if picked { WHITE } else { DIM }),
-            };
-            let second = c.fitted(&second, value_font, room);
-            c.text(lx, ry + geo.s(56.0), &second, value_font, second_tone);
-            if r.pending {
-                c.disc(right + geo.s(4.0), ry + rh / 2.0, geo.s(4.0), ACCENT_FG);
+        if r.kind == Kind::Settings {
+            let kf = (HEAD_FACE, geo.px(14.0), 600);
+            let kw = c.width(&r.value, kf) + geo.s(14.0);
+            c.round_rect(rx - kw, mid - geo.s(12.0), rx, mid + geo.s(12.0), geo.s(5.0), FILL3, 1.0);
+            c.text(rx - kw + geo.s(7.0), mid, &r.value, kf, FG);
+            rx -= kw + geo.s(12.0);
+        }
+        let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_));
+        if go {
+            c.chevron(rx - geo.s(6.0), mid, geo.s(16.0), true, if picked { WHITE } else { FG4 });
+            rx -= geo.s(26.0);
+        }
+        if !r.value.is_empty() && r.kind != Kind::Settings && !(matches!(r.kind, Kind::Welcome(_))) {
+            let value = c.fitted(&r.value, value_font, (right - left) * 0.4);
+            let gem = value.ends_with(" ◆");
+            let shown = value.trim_end_matches(" ◆").to_owned();
+            if gem {
+                super::icons::draw(&mut c, "gem", rx - geo.s(7.0), mid, geo.s(14.0), if picked { WHITE } else { ACCENT_FG });
+                rx -= geo.s(20.0);
             }
+            c.text_right(rx, mid, &shown, value_font, second);
+            rx -= c.width(&shown, value_font) + geo.s(12.0);
+        }
+        let room = rx - lx;
+        let font = if r.kind == Kind::Info { body } else if v.page == Page::Main && r.sub.is_empty() { server_font } else { label_font };
+        let under = match (&r.reason, matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) {
+            (Some(why), _) => Some((why.clone(), if picked { WHITE } else { BAD })),
+            (None, true) => Some((r.value.clone(), second)),
+            (None, false) if !r.sub.is_empty() => Some((r.sub.clone(), second)),
+            _ => None,
+        };
+        if let Some((text, col)) = under {
+            let label = c.fitted(&r.label, font, room);
+            c.text(lx, mid - geo.s(10.0), &label, font, tone);
+            let text = c.fitted(&text, sub_font, room);
+            c.text(lx, mid + geo.s(14.0), &text, sub_font, col);
         } else if lines.len() > 1 {
             for (j, line) in lines.iter().enumerate() {
                 c.text(lx, ry + geo.s(24.0) + geo.s(30.0) * j as f32, line, body, tone);
             }
         } else {
-            let mid = ry + rh / 2.0;
-            let value_w = if r.value.is_empty() { 0.0 } else { c.width(&r.value, value_font).min((right - left) * 0.45) };
-            let font = if r.kind == Kind::Info { body } else { label_font };
-            let label = c.fitted(&r.label, font, room - value_w - geo.s(30.0));
+            let label = c.fitted(&r.label, font, room);
             c.text(lx, mid, &label, font, tone);
-            if !r.value.is_empty() {
-                let value = c.fitted(&r.value, value_font, (right - left) * 0.45);
-                let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_));
-                c.text_right(right - chip_w - if go { geo.s(24.0) } else { 0.0 }, mid, &value, value_font, if picked { WHITE } else { DIM });
-            }
-            if matches!(r.kind, Kind::Go(_) | Kind::Player(_)) {
-                c.chevron(right - geo.s(6.0), mid, geo.s(16.0), true, if picked { WHITE } else { DIM });
-            }
-            if r.pending {
-                c.disc(right + geo.s(4.0), mid, geo.s(4.0), ACCENT_FG);
-            }
+        }
+        if r.pending {
+            c.disc(right + geo.s(4.0), mid, geo.s(4.0), ACCENT_FG);
         }
         if r.kind != Kind::Info {
             hits.push(([left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh], Spot::Row(i)));
@@ -1345,20 +1521,23 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         y += tall + geo.s(4.0);
     }
     // What came of the last step, else what this page's purchases do; and the keys.
-    match (&v.note, &v.page_note) {
-        (Some(note), _) => {
-            for (j, line) in c.wrap(note, value_font, right - left).into_iter().take(2).enumerate() {
-                c.text(left, geo.y(984.0) + geo.s(28.0) * j as f32, &line, value_font, ACCENT_FG);
-            }
+    let note_font = (BODY_FACE, geo.px(18.0), 400);
+    let (note, tone) = match (&v.note, &v.page_note) {
+        (Some(note), _) => (Some(note.clone()), ACCENT_FG),
+        (None, Some(note)) => (Some(note.clone()), ACCENT_FG),
+        (None, None) if v.page == Page::Main => (Some(t("player.note.digits").to_owned()), FG4),
+        _ => (None, DIM),
+    };
+    if let Some(note) = note {
+        super::icons::draw(&mut c, "info", left + geo.s(9.0), geo.y(980.0), geo.s(18.0), tone);
+        for (j, line) in c.wrap(&note, note_font, right - left - geo.s(30.0)).into_iter().take(2).enumerate() {
+            c.text(left + geo.s(30.0), geo.y(980.0) + geo.s(24.0) * j as f32, &line, note_font, tone);
         }
-        (None, Some(note)) => c.text(left, geo.y(992.0), note, value_font, ACCENT_FG),
-        _ => {}
     }
-    let foot = c.fitted(&v.foot, small, panel_x1 - left - geo.s(12.0));
-    c.text(left, geo.y(1043.0), &foot, small, DIM);
+    paint_keys(&mut c, geo, &v.foot, left, geo.y(1034.0), panel_x1 - geo.s(20.0));
     // A dialog over the panel.
     if let Some(d) = &v.dialog {
-        c.rect(0.0, 0.0, panel_x1 - geo.s(3.0), h as f32, GROUND, 0.6, true);
+        c.rect(0.0, 0.0, panel_x1 - geo.s(2.0), h as f32, GROUND, 0.6, true);
         paint_dialog(&mut c, geo, d, v, left, right, &mut hits);
     }
     // Beside the panel: nothing (the game shows through).
@@ -1378,6 +1557,29 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     let (fw, fh) = (w as f32, h as f32);
     let hits = hits.into_iter().map(|(r, i)| ([r[0] / fw, r[1] / fh, r[2] / fw, r[3] / fh], i)).collect();
     Some((((w, h, pixels), hits), top))
+}
+
+/// The keys at the foot: «↑↓ выбор · Enter открыть» as key caps and their words. A part's first
+/// word is the key (several keys joined by a space before a word that is not a key are one cap
+/// each).
+fn paint_keys(c: &mut Canvas, geo: Geo, foot: &str, x0: f32, mid: f32, room_right: f32) {
+    let cap_font = (HEAD_FACE, geo.px(14.0), 600);
+    let word_font = (BODY_FACE, geo.px(16.0), 400);
+    let mut x = x0;
+    for part in foot.split(" · ") {
+        let (keys, words) = part.split_once(' ').unwrap_or((part, ""));
+        let cw = c.width(keys, cap_font) + geo.s(16.0);
+        let ww = c.width(words, word_font);
+        if x + cw + geo.s(8.0) + ww > room_right {
+            break;
+        }
+        c.round_rect(x, mid - geo.s(14.0), x + cw, mid + geo.s(14.0), geo.s(6.0), (0x2C, 0x2A, 0x34), 1.0);
+        c.round_outline(x, mid - geo.s(14.0), x + cw, mid + geo.s(14.0), geo.s(6.0), geo.s(1.0), WHITE, 0.13);
+        c.text(x + geo.s(8.0), mid, keys, cap_font, FG);
+        x += cw + geo.s(8.0);
+        c.text(x, mid, words, word_font, DIM);
+        x += ww + geo.s(20.0);
+    }
 }
 
 fn dialog_label(b: DButton, d: &Dialog) -> String {
@@ -1640,7 +1842,8 @@ mod tests {
             [Kind::Go(Page::Transport), Kind::Go(Page::Teleport), Kind::Go(Page::Character), Kind::Go(Page::Balance)]
         );
         assert!(main[0].value.contains('5'), "from 5: {}", main[0].value);
-        assert!(main[4].rule_above, "the second group");
+        assert!(main[0].head.is_some() && main[4].head.is_some(), "two groups: buying, the server");
+        assert!(main.last().unwrap().rule_above, "leaving apart from the rest");
         assert_eq!(main.last().unwrap().kind, Kind::Leave);
         assert!(!main.iter().any(|r| r.kind == Kind::Admin), "a player is not an admin");
         let admin = Account { role: "admin".into(), ..a.clone() };
@@ -1654,9 +1857,12 @@ mod tests {
         let mut s = opened();
         s.menu.look.player.page = Page::Transport;
         let names = |s: &State| rows(&s.menu.look.player, &l, &a).into_iter().map(|r| r.label).collect::<Vec<_>>();
+        assert_eq!(names(&s), ["Banshee", "Comet", "Manana (1977)"], "«Все» first");
+        act_with(&mut s, RIGHT, &l, &a);
         assert_eq!(names(&s), ["Banshee", "Comet"], "the first group");
         act_with(&mut s, RIGHT, &l, &a);
         assert_eq!(names(&s), ["Manana (1977)"]);
+        assert_eq!(chips(&s.menu.look.player, &s.menu.look.player.perks.car), [("Все".to_owned(), 3), ("Спортивные".to_owned(), 2), ("Классика".to_owned(), 1)].map(|(g, n)| (if g == "Все" { t("player.group.all").to_owned() } else { g }, n)));
         assert!(keys_with(&mut s, &[0x09], &l, &a, ascii_typed), "Tab: the air");
         assert_eq!(names(&s), ["Buzzard"]);
         let air = rows(&s.menu.look.player, &l, &a);
@@ -1857,7 +2063,7 @@ mod tests {
         for (name, page, row, search, dialog) in [
             ("home-main", Page::Main, 0, "", None),
             ("home-transport", Page::Transport, 2, "", None),
-            ("home-transport-search", Page::Transport, 0, "ко", None),
+            ("home-transport-search", Page::Transport, 0, "co", None),
             ("home-teleport", Page::Teleport, 0, "", None),
             ("home-balance", Page::Balance, 0, "", None),
             ("home-character", Page::Character, 0, "", None),

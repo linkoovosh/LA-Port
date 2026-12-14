@@ -32,6 +32,9 @@ pub(super) mod greet;
 /// LinkoArts: a LinkoArts server's notices, token balance and chat over the game.
 pub(super) mod hud;
 
+/// LinkoArts Online's line icons.
+mod icons;
+
 /// Where the cursor is in the new look.
 #[derive(Default)]
 pub(super) struct Place {
@@ -2452,7 +2455,6 @@ const DIALOG: Rgb = (0x14, 0x11, 0x1E);
 // only for states.
 const GROUND: Rgb = (0x0C, 0x0B, 0x10);
 const GLASS: Rgb = (0x1C, 0x1A, 0x22);
-const RAISED: Rgb = (0x24, 0x21, 0x2C);
 const FG: Rgb = (0xF4, 0xF3, 0xF6);
 const ACCENT: Rgb = (0x6F, 0x4F, 0xF0);
 const ACCENT_HOVER: Rgb = (0x7F, 0x61, 0xF7);
