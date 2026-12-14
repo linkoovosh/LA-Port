@@ -1140,33 +1140,12 @@ pub(crate) fn environment(
             manifest.build
         ));
     }
-    // A/B of 15 Dec 2026: NVIDIA's shader heap at the driver's 512 MiB and its raise refused
-    // twice: the graphics pipelines drawn in earlier runs are not kept resident (larp's
-    // `LARP_KEEP_DRAWN_PIPELINES=0`), to see whether fewer pipelines held lose the GPU less often.
-    // Their first draw makes them again from their blob on disk (a hitch, not fewer frames on
-    // average). Reports carry [`HEAP_FALLBACK_LINE`]; a player's own line wins.
-    // The window decided it before Play from what it read then; the heap is read again now (a
-    // player's report of 14 Dec 2026 had the A/B with 2048 MiB in the driver's profile).
-    let mut fallback = playing && card.nvidia && heap_fallback();
-    if fallback {
-        let now = super::linko_menu::heap_now();
-        if !ab_still_holds(now) {
-            fallback = false;
-            let _ = set_heap_fallback(false);
-            notes.push(format!(
-                "NVIDIA's shader heap is {} MiB now: no A/B for this start, and none until it is 512 again and refused twice.",
-                now.unwrap_or_default()
-            ));
-        }
-    }
-    HEAP_FALLBACK_NOW.store(fallback, std::sync::atomic::Ordering::Relaxed);
-    if fallback {
-        command.env("VICTORY_KEEP_DRAWN_PIPELINES", "0");
-        notes.push(
-            "NVIDIA's shader heap is at the driver's 512 MiB and its raise was refused twice: the pipelines drawn in earlier runs are not kept resident in this start (LARP_KEEP_DRAWN_PIPELINES=0; first uses may hitch)."
-                .into(),
-        );
-    }
+    // The A/B of 15 Dec 2026 (`LARP_KEEP_DRAWN_PIPELINES=0` with NVIDIA's shader heap at 512 MiB
+    // and its raise refused twice) is gone: the same players' starts with and without it had the
+    // 1% lows at 7.2 against 23.4 fps (RTX 3090), 3.2 against 16 (3060) and 0.8 against 27 (5080),
+    // and older launchers set it with 2048 MiB too. The variable is never set, and the mark an
+    // older launcher left is taken away.
+    forget_heap_fallback_in(&project_state(REPO));
     if dred_next() {
         command.env("VICTORY_D3D12_DRED", "1");
         notes.push(
@@ -1291,50 +1270,10 @@ pub(crate) fn game_crash_log() -> Vec<String> {
     lines
 }
 
-/// The file that says starts go without the drawn pipelines kept ([`set_heap_fallback`]).
-fn heap_fallback_file() -> PathBuf {
-    project_state(REPO).join("heap-fallback.txt")
-}
-
-fn heap_fallback() -> bool {
-    heap_fallback_file().is_file()
-}
-
-/// Whether the last start [`environment`] made went without the drawn pipelines kept.
-static HEAP_FALLBACK_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the A/B still holds with the heap read now (`None`: not read, the window's word stands):
-/// only at the driver's 512 MiB.
-fn ab_still_holds(heap_mb: Option<u32>) -> bool {
-    heap_mb.is_none_or(|mb| mb <= 512)
-}
-
-/// The line a start's session and crash reports carry when it went without them (the A/B of
-/// 15 Dec 2026), at the top of the game's lines.
-pub(crate) const HEAP_FALLBACK_LINE: &str = "launcher       A/B: LARP_KEEP_DRAWN_PIPELINES=0 for this start (NVIDIA shader heap 512 MiB, its raise refused twice)";
-
-/// Whether the start just made went without the drawn pipelines kept.
-pub(crate) fn heap_fallback_this_start() -> bool {
-    HEAP_FALLBACK_NOW.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The window's word before Play (lib/nv-heap.ts `heapFallback`): the heap at 512 MiB and its
-/// raise refused twice, or not.
-pub(crate) fn set_heap_fallback(on: bool) -> Result<(), String> {
-    let file = heap_fallback_file();
-    if on {
-        std::fs::create_dir_all(project_state(REPO)).map_err(|e| e.to_string())?;
-        std::fs::write(
-            &file,
-            "NVIDIA shader heap 512 MiB, its raise refused twice\n",
-        )
-        .map_err(|e| e.to_string())
-    } else {
-        match std::fs::remove_file(&file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
-        }
-    }
+/// The mark of the A/B of 15 Dec 2026 an older launcher kept in the build's state folder: taken
+/// away, as nothing reads it any more.
+fn forget_heap_fallback_in(state: &Path) {
+    let _ = std::fs::remove_file(state.join("heap-fallback.txt"));
 }
 
 /// The file that says the next start records device-removed data ([`set_dred_next`]).
@@ -2720,13 +2659,19 @@ mod tests {
         {"when":{"dlss":["quality","balanced","performance"],"framegen":"on"},"set":{"VICTORY_FRAME_GENERATION":"2x"}}]}"#;
 
     #[test]
-    fn the_ab_holds_only_with_the_heap_at_512_as_read_at_the_start() {
-        // 14 Dec 2026: the A/B with 2048 MiB in the driver's profile.
-        assert!(!ab_still_holds(Some(2048)));
-        assert!(!ab_still_holds(Some(1024)));
-        assert!(ab_still_holds(Some(512)));
-        // Not read (no runner's answer): the window's word stands.
-        assert!(ab_still_holds(None));
+    fn the_mark_of_the_heap_ab_an_older_launcher_left_is_taken_away() {
+        let state = std::env::temp_dir().join(format!("linko-heap-ab-{}", std::process::id()));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(
+            state.join("heap-fallback.txt"),
+            "NVIDIA shader heap 512 MiB\n",
+        )
+        .unwrap();
+        forget_heap_fallback_in(&state);
+        assert!(!state.join("heap-fallback.txt").exists());
+        // Nothing there: nothing to do.
+        forget_heap_fallback_in(&state);
+        let _ = std::fs::remove_dir_all(state);
     }
 
     #[test]

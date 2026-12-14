@@ -846,7 +846,6 @@ export type Action =
   | { type: "set_linko_menu"; var: string; value: string | null }
   | { type: "reset_linko_menu" }
   | { type: "linko_nv_status"; again: boolean }
-  | { type: "set_linko_heap_fallback"; on: boolean }
   | { type: "linko_settings_import"; path: string; apply: boolean }
   | { type: "linko_settings_export"; path: string }
   | { type: "forget_f10_import" }

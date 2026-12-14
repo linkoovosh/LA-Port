@@ -450,11 +450,6 @@ pub(crate) enum Action {
     RefreshLinkoControls {
         build: String,
     },
-    /// Starts without the drawn pipelines kept (`on`): the heap at 512 MiB and its raise refused
-    /// twice, as the window counts it (linko::set_heap_fallback).
-    SetLinkoHeapFallback {
-        on: bool,
-    },
     /// F10's settings from a file the player picked (`linko_share`): what it would change, and
     /// with `apply` that written into `settings.ini`.
     LinkoSettingsImport {
@@ -1476,10 +1471,6 @@ impl App {
             }
             Action::ResetLinkoMenu => {
                 super::linko_menu::reset()?;
-                Value::Null
-            }
-            Action::SetLinkoHeapFallback { on } => {
-                linko::set_heap_fallback(on)?;
                 Value::Null
             }
             Action::LinkoSettingsImport { path, apply } => {

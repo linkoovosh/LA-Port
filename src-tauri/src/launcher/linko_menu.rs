@@ -1205,23 +1205,6 @@ fn nv_read(exe: &Path, note: Option<&str>) -> Value {
     }
 }
 
-/// NVIDIA's shader heap for the runner as the driver has it now (MiB; 512 for its own), read
-/// here and now (`nv-profile --status`), the window's kept answer made the same; none when it
-/// cannot be read.
-pub(crate) fn heap_now() -> Option<u32> {
-    let exe = linko::runner_exe();
-    if !exe.is_file() {
-        return None;
-    }
-    let value = nv_read(&exe, None);
-    let mb = value["mb"].as_u64().and_then(|mb| u32::try_from(mb).ok());
-    let mut kept = NV.lock().unwrap();
-    if !kept.busy {
-        kept.value = Some(value);
-    }
-    mb
-}
-
 /// Sets NVIDIA's shader heap for the runner to `mb` MiB, or (None) removes the launcher's
 /// profile: the runner runs as administrator (Windows asks the player), then the status is read
 /// again. Not while the game runs: the driver reads the profile when the game starts.

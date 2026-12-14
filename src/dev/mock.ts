@@ -776,8 +776,6 @@ async function act(a: Action): Promise<unknown> {
       break
     case "linko_nv_status":
       return { state: "ready", lines: [mockNv.mb > 512 ? `linkoarts-vi.exe: profile "Larp (shader heap)", shader heap ${mockNv.mb} MiB` : "linkoarts-vi.exe: in no profile, shader heap not set (the driver's 512 MiB)"], mb: mockNv.mb, note: mockNv.note }
-    case "set_linko_heap_fallback":
-      break
     case "set_linko_nv_heap":
       // ?heapno: the player answers Windows' prompt No.
       if (params.has("heapno")) mockNv.note = "cancelled"

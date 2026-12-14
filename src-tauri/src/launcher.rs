@@ -5100,10 +5100,6 @@ fn play(
         j.run_head.clear();
         j.run_kept.clear();
         j.run_noted.clear();
-        // The A/B's mark, at the top of the lines both reports start with.
-        if ours && linko::heap_fallback_this_start() {
-            j.run_head.push(linko::HEAP_FALLBACK_LINE.to_owned());
-        }
         j.run_start = j.omitted_log_lines + j.log.len();
     }
     job.lock().unwrap().crash = None;

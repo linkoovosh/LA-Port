@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { getLocale, t } from "@/i18n"
 import { act } from "@/lib/api"
 import { withSpec } from "@/lib/compat"
-import { heapAsk, heapFallback, heapFor, heapKept, heapNos, heapNosAfter, HEAP_KEPT, HEAP_NOS } from "@/lib/nv-heap"
+import { heapAsk, heapFor, heapKept, heapNos, heapNosAfter, HEAP_KEPT, HEAP_NOS } from "@/lib/nv-heap"
 import { cardOf, larpRecommended, recommendedFor, withLarpRecommended, withRecommended } from "@/lib/linko-presets"
 import { allProjects, useStore } from "@/lib/store"
 import type { LinkoMenuView, LinkoNvView, SystemInfo } from "@/lib/types"
@@ -81,12 +81,9 @@ export async function recommendOnFirstPlay(repo: string): Promise<void> {
  */
 async function raiseShaderHeap(system: SystemInfo | null) {
   const card = cardOf(system)
-  if (!card?.nvidia) {
-    await act({ type: "set_linko_heap_fallback", on: false }).catch(() => undefined)
-    return
-  }
+  if (!card?.nvidia) return
   // Read again now, not the answer kept from earlier in this run: the heap may have been raised
-  // since (in the game's own window, or F10), and the A/B is decided by it.
+  // since (in the game's own window, or F10).
   const view = await readHeap()
   if (view.state !== "ready") return
   const nos = heapNos(localStorage.getItem(HEAP_NOS), localStorage.getItem(HEAP_KEPT))
@@ -95,7 +92,6 @@ async function raiseShaderHeap(system: SystemInfo | null) {
       localStorage.setItem(HEAP_KEPT, "raised")
       localStorage.setItem(HEAP_NOS, "0")
     }
-    await act({ type: "set_linko_heap_fallback", on: heapFallback(nos, view.mb) }).catch(() => undefined)
     return
   }
   await askWindows(heapFor(card.vram_gb), nos)
@@ -124,7 +120,6 @@ async function askWindows(mb: number, nos: number) {
       const after = heapNosAfter(nos, kept)
       localStorage.setItem(HEAP_KEPT, kept)
       localStorage.setItem(HEAP_NOS, String(after))
-      await act({ type: "set_linko_heap_fallback", on: heapFallback(after, now.mb) }).catch(() => undefined)
       break
     }
   }
