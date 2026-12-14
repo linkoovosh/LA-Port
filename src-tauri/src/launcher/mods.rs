@@ -1478,6 +1478,11 @@ pub(crate) fn deploy() -> Vec<String> {
             }
         }
     }
+    // ViceHook's plugin reload off unless the player chose a key (whatever mods are on: the
+    // build's own ViceHook loads the online mod too).
+    if let Some(note) = reload_key_off(&super::linko::package_dir().join("mods")) {
+        notes.push(note);
+    }
     // Linkomods: what is on, in the Mods page's order, for the build's F10 tab.
     let community: Vec<&'static ModDef> = COMMUNITY.lock().unwrap().clone();
     let listed: Vec<(&str, &str)> = CATALOGUE
@@ -1548,6 +1553,109 @@ fn preset_keys(folder: &str, keys: &[(&str, &str)]) -> Option<String> {
 }
 
 /// `text` with the `keys` it lacks (or has as `auto`), and which were set.
+/// ViceHook reloads every plugin on Insert by default: a press by mistake broke the game (the
+/// online mod lives through it since its release .10, but the server still loses the player for
+/// a few seconds). `none` is ViceHook's own word for no key (0.3.4 `keyFromText`: `none`, `off`,
+/// `0` or nothing; it writes `none` itself), in `[keys]` of `ViceHook.ini` beside `ViceHook.dll`.
+const RELOAD_KEY_OFF: &str = "reload_key=none";
+
+/// `mods\ViceHook.ini` with `reload_key=none` when ViceHook is in `mods` and the file has no
+/// `reload_key` in `[keys]` (no file at all included); a key the player set (in Kerosene's
+/// hotkeys, which write the file, or by hand) is left. A note for the log when it was written.
+fn reload_key_off(mods: &Path) -> Option<String> {
+    if !mods.join("ViceHook.dll").is_file() {
+        return None;
+    }
+    let file = mods.join("ViceHook.ini");
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Some(format!("mods: could not read ViceHook.ini: {error}")),
+    };
+    let text = ini_with_reload_key_off(&bytes)?;
+    Some(match std::fs::write(&file, text) {
+        Ok(()) => "mods: ViceHook's plugin reload key off (ViceHook.ini [keys] reload_key=none)"
+            .to_owned(),
+        Err(error) => format!("mods: could not turn ViceHook's reload key off: {error}"),
+    })
+}
+
+/// The bytes of a `ViceHook.ini` with [`RELOAD_KEY_OFF`] put in `[keys]`, every other byte kept;
+/// `None` when `[keys]` has a `reload_key` already. Windows reads the file (ViceHook uses
+/// `GetPrivateProfileStringW`) as UTF-16 after its byte-order mark, else in the ANSI code page:
+/// the first is kept UTF-16, the second is edited byte for byte (its names are ASCII).
+fn ini_with_reload_key_off(bytes: &[u8]) -> Option<Vec<u8>> {
+    if let Some(body) = bytes.strip_prefix(&[0xff, 0xfe]) {
+        let units: Vec<u16> = body
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        let text = with_reload_key_off(&String::from_utf16_lossy(&units))?;
+        let mut out = vec![0xff, 0xfe];
+        out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        return Some(out);
+    }
+    // Each byte as the character of the same number, and back: nothing but ASCII changes.
+    let text: String = bytes.iter().map(|&byte| char::from(byte)).collect();
+    let text = with_reload_key_off(&text)?;
+    Some(text.chars().map(|c| c as u8).collect())
+}
+
+/// `text` (an ini) with [`RELOAD_KEY_OFF`] as the first line of its first `[keys]` section, or a
+/// `[keys]` section of its own at the end; `None` when a `[keys]` section has `reload_key`.
+/// Section and key names are matched as Windows does, without case.
+fn with_reload_key_off(text: &str) -> Option<String> {
+    let mut section = String::new();
+    let mut keys_at = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        at += line.len();
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[') {
+            section = name
+                .split(']')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if section == "keys" && keys_at.is_none() {
+                keys_at = Some(at);
+            }
+        } else if section == "keys"
+            && trimmed
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("reload_key"))
+        {
+            return None;
+        }
+    }
+    // The file's own line breaks; Windows' where it has none yet.
+    let newline = if text.contains('\n') && !text.contains("\r\n") {
+        "\n"
+    } else {
+        "\r\n"
+    };
+    let mut out = text.to_owned();
+    match keys_at {
+        Some(at) => {
+            // A `[keys]` line at the very end of the file has no line break of its own yet.
+            let lead = if out[..at].ends_with('\n') {
+                ""
+            } else {
+                newline
+            };
+            out.insert_str(at, &format!("{lead}{RELOAD_KEY_OFF}{newline}"));
+        }
+        None => {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str(newline);
+            }
+            out.push_str(&format!("[keys]{newline}{RELOAD_KEY_OFF}{newline}"));
+        }
+    }
+    Some(out)
+}
+
 /// Modmee's editor key with Kerosene on (see `deploy`).
 const MODMEE_KEY: &str = "F2";
 
@@ -2372,6 +2480,102 @@ mod tests {
         assert!(std::ptr::eq(find("pw-someone-some-mod").unwrap(), def));
         assert_eq!(ours("ACDevkit/Kerosene"), Some("kerosene"));
         assert_eq!(ours("someone/Some.Mod"), None);
+    }
+
+    #[test]
+    fn vicehook_reload_key_is_turned_off_where_the_player_set_none() {
+        // No file: ViceHook would take Insert.
+        assert_eq!(
+            with_reload_key_off("").as_deref(),
+            Some("[keys]\r\nreload_key=none\r\n")
+        );
+        // Other keys and sections stay as they are; the line goes first in [keys].
+        let text = "[debug]\nperf_log=1\n\n[Keys]\nconsole_key=F1\n";
+        assert_eq!(
+            with_reload_key_off(text).as_deref(),
+            Some("[debug]\nperf_log=1\n\n[Keys]\nreload_key=none\nconsole_key=F1\n")
+        );
+        // A [keys] header on the last line, with no line break.
+        assert_eq!(
+            with_reload_key_off("[keys]").as_deref(),
+            Some("[keys]\r\nreload_key=none\r\n")
+        );
+        // A reload_key elsewhere, or commented out, is not ViceHook's.
+        let text = "[debug]\r\nreload_key=F12\r\n[keys]\r\n;reload_key=F12\r\nconsole_key=`";
+        assert_eq!(
+            with_reload_key_off(text).as_deref(),
+            Some(
+                "[debug]\r\nreload_key=F12\r\n[keys]\r\nreload_key=none\r\n;reload_key=F12\r\nconsole_key=`"
+            )
+        );
+        assert_eq!(
+            with_reload_key_off("[other]\nx=1").as_deref(),
+            Some("[other]\nx=1\n[keys]\nreload_key=none\n")
+        );
+    }
+
+    #[test]
+    fn vicehook_reload_key_the_player_chose_is_left() {
+        for text in [
+            "[keys]\r\nreload_key=Insert\r\n",
+            "[keys]\r\nreload_key=F12\r\n",
+            "[keys]\nconsole_key=`\nreload_key=none\n",
+            " [ KEYS ] \n  RELOAD_KEY = Page Down\n",
+            "[keys]\nreload_key=\n",
+            "[debug]\nperf_log=1\n[keys]\nreload_key=0x2D",
+        ] {
+            assert_eq!(with_reload_key_off(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn vicehook_ini_keeps_its_encoding_and_every_other_byte() {
+        // ANSI with a byte that is not UTF-8 (cp1251's «я»).
+        let ansi = b"; \xff\r\n[keys]\r\nconsole_key=F1\r\n";
+        assert_eq!(
+            ini_with_reload_key_off(ansi).unwrap(),
+            b"; \xff\r\n[keys]\r\nreload_key=none\r\nconsole_key=F1\r\n"
+        );
+        // UTF-16 after its byte-order mark, as Notepad's Unicode.
+        let utf16 = |text: &str| {
+            let mut out = vec![0xff, 0xfe];
+            out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            out
+        };
+        assert_eq!(
+            ini_with_reload_key_off(&utf16("[keys]\r\nconsole_key=\u{451}\r\n")).unwrap(),
+            utf16("[keys]\r\nreload_key=none\r\nconsole_key=\u{451}\r\n")
+        );
+        assert_eq!(
+            ini_with_reload_key_off(&utf16("[keys]\r\nreload_key=F12\r\n")),
+            None
+        );
+    }
+
+    #[test]
+    fn vicehook_ini_is_written_at_play_only_beside_vicehook() {
+        let mods = std::env::temp_dir().join(format!("linko-vicehook-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&mods);
+        std::fs::create_dir_all(&mods).unwrap();
+        let ini = mods.join("ViceHook.ini");
+        // No ViceHook in the build: nothing.
+        assert_eq!(reload_key_off(&mods), None);
+        assert!(!ini.exists());
+        std::fs::write(mods.join("ViceHook.dll"), b"MZ").unwrap();
+        assert!(reload_key_off(&mods).is_some());
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "[keys]\r\nreload_key=none\r\n"
+        );
+        // Once is enough; a key the player sets afterwards is theirs.
+        assert_eq!(reload_key_off(&mods), None);
+        std::fs::write(&ini, "[keys]\r\nreload_key=F12\r\n").unwrap();
+        assert_eq!(reload_key_off(&mods), None);
+        assert_eq!(
+            std::fs::read_to_string(&ini).unwrap(),
+            "[keys]\r\nreload_key=F12\r\n"
+        );
+        std::fs::remove_dir_all(&mods).unwrap();
     }
 
     #[test]
