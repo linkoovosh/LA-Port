@@ -1106,6 +1106,12 @@
         "rp.log.other": "Operacja: {0}",
         "rp.log.someone": "inny gracz",
         "rp.log.spent": "Wydane w grze",
-        "rp.log.to_character": "Pieniądze konta dla postaci"
+        "rp.log.to_character": "Pieniądze konta dla postaci",
+        "tdr.cancelled": "Nie przyznano praw administratora: limit zostaje {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Gotowe: {0} s. Zadziała po ponownym uruchomieniu Windows.",
+        "tdr.failed": "Nie udało się zmienić limitu: {0}. Okno awarii launchera też ma do tego przycisk.",
+        "tdr.text": "Ostatnio karta graficzna została zresetowana właśnie przez to: Windows resetuje ją, gdy klatka trwa dłużej niż {0} s. Podnieść do {1} s? Windows poprosi o prawa administratora; zadziała po ponownym uruchomieniu Windows.",
+        "tdr.title": "Limit czasu GPU w Windows: {0} s"
     }
 }

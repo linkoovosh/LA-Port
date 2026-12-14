@@ -1,0 +1,185 @@
+//! LinkoArts: how the last run ended, for the next one to act on (`linkoarts-last-run.txt` in the
+//! cache folder, beside `pipelines`).
+//!
+//! The file is written at the start of each run ("running"), again the first time the game shows
+//! the world, and once more when the host device is found removed: whether the run had reached
+//! the world, whether pipelines were being made then, and whether Windows' GPU timeout
+//! (`TdrDelay`) was short. The next run reads it before writing its own:
+//!
+//! - lost while pipelines were being made, before the world: the pipeline workers are held to
+//!   [`CAUTIOUS_WORKERS`] this run (`pipeline::make`), the driver's compiler under less load,
+//!   until a run reaches the world (players' reports of 14 Dec 2026: an RTX 3060 lost 17 minutes
+//!   into a cold rebuild of 57,000 pipelines on six workers);
+//! - lost with a short GPU timeout: the game offers to raise it (`larp_hle` `tdr_ask`).
+//!
+//! Written whole to a temporary name and renamed, so a run killed mid-write leaves the last
+//! whole file. Nothing here can stop a start: a file that cannot be read or written is as none.
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The pipeline workers of a run after one lost while making them, before the world.
+pub const CAUTIOUS_WORKERS: usize = 2;
+
+const FILE: &str = "linkoarts-last-run.txt";
+
+/// How a run ended, as its file says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// When the run began (unix seconds): which run a refusal of the timeout question was for.
+    pub started: u64,
+    /// The game showed the world at least once.
+    pub in_world: bool,
+    /// The host device was found removed.
+    pub removed: bool,
+    /// Pipelines were being made (queued or under way) when it was.
+    pub building: bool,
+    /// Windows' GPU timeout was shorter than [`crate::tdr::ROOMY_DELAY`] when it was.
+    pub short_tdr: bool,
+}
+
+impl Outcome {
+    /// Lost while pipelines were being made, before the game showed the world.
+    pub fn lost_while_building(&self) -> bool {
+        self.removed && self.building && !self.in_world
+    }
+
+    /// Lost with Windows' GPU timeout short.
+    pub fn lost_with_short_tdr(&self) -> bool {
+        self.removed && self.short_tdr
+    }
+
+    fn text(&self) -> String {
+        let b = |v: bool| if v { 1 } else { 0 };
+        format!(
+            "linkoarts-last-run=1\nstarted={}\nin_world={}\nremoved={}\nbuilding={}\nshort_tdr={}\n",
+            self.started,
+            b(self.in_world),
+            b(self.removed),
+            b(self.building),
+            b(self.short_tdr)
+        )
+    }
+
+    /// The file's text; `None` for one that is not ours or not whole.
+    fn parse(text: &str) -> Option<Outcome> {
+        let mut lines = text.lines();
+        if lines.next()?.trim() != "linkoarts-last-run=1" {
+            return None;
+        }
+        let mut o = Outcome::default();
+        let mut seen = 0;
+        for line in lines {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let on = v.trim() == "1";
+            match k.trim() {
+                "started" => o.started = v.trim().parse().ok()?,
+                "in_world" => o.in_world = on,
+                "removed" => o.removed = on,
+                "building" => o.building = on,
+                "short_tdr" => o.short_tdr = on,
+                _ => continue,
+            }
+            seen += 1;
+        }
+        (seen == 5).then_some(o)
+    }
+}
+
+/// The file's place: the launcher's cache folder (`LARP_CACHE_DIR`), else the one the pipelines
+/// are kept beside.
+fn path() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("LARP_CACHE_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir).join(FILE));
+    }
+    crate::pipeline::kept_dir().and_then(|p| p.parent()).map(|d| d.join(FILE))
+}
+
+/// The run so far, as last written.
+static NOW: std::sync::Mutex<Option<Outcome>> = std::sync::Mutex::new(None);
+
+fn write(o: &Outcome) {
+    let Some(path) = path() else { return };
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, o.text()).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// How the run before this one ended (read once, before this run first writes the file).
+pub fn previous() -> Option<Outcome> {
+    static PREVIOUS: OnceLock<Option<Outcome>> = OnceLock::new();
+    *PREVIOUS.get_or_init(|| {
+        let before = path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Outcome::parse(&t));
+        let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let now = Outcome { started, ..Outcome::default() };
+        write(&now);
+        *NOW.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+        if let Some(b) = before.filter(|b| b.removed) {
+            tracing::info!(
+                in_world = b.in_world,
+                building = b.building,
+                short_tdr = b.short_tdr,
+                "last run: the GPU was lost (linkoarts-last-run.txt)"
+            );
+        }
+        before
+    })
+}
+
+/// This run begins: the run before is read, then this one's file written.
+pub fn start() {
+    let _ = previous();
+}
+
+fn update(change: impl FnOnce(&mut Outcome)) {
+    let _ = previous();
+    let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(o) = now.as_mut() else { return };
+    let was = *o;
+    change(o);
+    if *o != was {
+        write(o);
+    }
+}
+
+/// The game shows the world (said once a run).
+pub(crate) fn in_world() {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if SAID.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    update(|o| o.in_world = true);
+}
+
+/// The host device is found removed: whether pipelines were being made, whether the GPU timeout
+/// was short.
+pub(crate) fn removed(building: bool, short_tdr: bool) {
+    update(|o| {
+        o.removed = true;
+        o.building = building;
+        o.short_tdr = short_tdr;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_says_how_a_run_ended_and_a_broken_one_is_none() {
+        let o = Outcome { started: 1797264845, in_world: false, removed: true, building: true, short_tdr: false };
+        assert_eq!(Outcome::parse(&o.text()), Some(o));
+        assert!(o.lost_while_building() && !o.lost_with_short_tdr());
+        let played = Outcome { in_world: true, short_tdr: true, ..o };
+        assert!(!played.lost_while_building() && played.lost_with_short_tdr());
+        // A clean run (never removed): nothing to act on.
+        let clean = Outcome { removed: false, short_tdr: true, building: true, ..Outcome::default() };
+        assert!(!clean.lost_while_building() && !clean.lost_with_short_tdr());
+        // Cut short, or another file: none.
+        assert_eq!(Outcome::parse("linkoarts-last-run=1\nstarted=5\nin_world=1\n"), None);
+        assert_eq!(Outcome::parse("hello"), None);
+        assert_eq!(Outcome::parse(""), None);
+    }
+}

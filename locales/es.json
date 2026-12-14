@@ -1108,6 +1108,12 @@
         "rp.log.other": "Operación: {0}",
         "rp.log.someone": "otro jugador",
         "rp.log.spent": "Gastado en el juego",
-        "rp.log.to_character": "Dinero de la cuenta al personaje"
+        "rp.log.to_character": "Dinero de la cuenta al personaje",
+        "tdr.cancelled": "No se dieron permisos de administrador: el límite sigue en {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Listo: {0} s. Tendrá efecto tras reiniciar Windows.",
+        "tdr.failed": "No se pudo cambiar el límite: {0}. La ventana de error del lanzador también tiene un botón para ello.",
+        "tdr.text": "La última vez la tarjeta gráfica se reinició por esto: Windows la reinicia si un fotograma tarda más de {0} s. ¿Subirlo a {1} s? Windows pedirá permisos de administrador; tendrá efecto tras reiniciar Windows.",
+        "tdr.title": "Tiempo límite de la GPU en Windows: {0} s"
     }
 }

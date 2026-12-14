@@ -1107,6 +1107,12 @@
         "rp.log.other": "Operazione: {0}",
         "rp.log.someone": "un altro giocatore",
         "rp.log.spent": "Speso nel gioco",
-        "rp.log.to_character": "Denaro dell'account al personaggio"
+        "rp.log.to_character": "Denaro dell'account al personaggio",
+        "tdr.cancelled": "Diritti di amministratore non concessi: il timeout resta {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Fatto: {0} s. Avrà effetto dopo il riavvio di Windows.",
+        "tdr.failed": "Impossibile cambiare il timeout: {0}. Anche la finestra di crash del launcher ha un pulsante per questo.",
+        "tdr.text": "L'ultima volta la scheda video è stata reimpostata per questo: Windows la reimposta se un fotogramma dura più di {0} s. Portarlo a {1} s? Windows chiederà i diritti di amministratore; avrà effetto dopo il riavvio di Windows.",
+        "tdr.title": "Timeout GPU di Windows: {0} s"
     }
 }

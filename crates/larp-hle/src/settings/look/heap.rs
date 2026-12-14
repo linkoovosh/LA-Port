@@ -4,6 +4,9 @@
 //! * «Поднять»: Windows asks for administrator rights and `nv-profile --mb <want>` sets it; the
 //!   window waits, then says how it went (from the next start, or why not).
 //! * «Не сейчас» (or Esc): shut, not asked again in this run; the second time, never again.
+//!
+//! The same window asks to raise Windows' GPU timeout (`super::super::tdr_ask` says when): its
+//! timeout face, `tdr --delay 10` as Administrator, «Не сейчас» until the next such crash.
 
 use std::sync::{Arc, Mutex};
 
@@ -27,10 +30,22 @@ pub(in crate::settings) struct Heap {
     pub(in crate::settings) open: bool,
     /// Whether this run was looked at for the window already (`heap_ask::check`).
     pub(in crate::settings) checked: bool,
+    /// The same for Windows' GPU timeout (`tdr_ask::check`).
+    pub(in crate::settings) tdr_checked: bool,
+    /// What the window asks about: the shader heap, or the GPU timeout.
+    topic: Topic,
     ask: Option<Ask>,
     phase: Phase,
     /// The button the keyboard is on.
     focus: usize,
+}
+
+/// What the window asks about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Topic {
+    #[default]
+    Heap,
+    Tdr,
 }
 
 /// A button of the window.
@@ -52,9 +67,19 @@ fn buttons(phase: &Phase) -> Vec<Button> {
 
 /// Opens the window asking `ask` (the menu's own state is the caller's).
 pub(in crate::settings) fn open(s: &mut State, ask: Ask) {
+    open_on(s, ask, Topic::Heap);
+}
+
+/// Opens the window asking to raise Windows' GPU timeout (`ask`: seconds now and wanted).
+pub(in crate::settings) fn open_tdr(s: &mut State, ask: Ask) {
+    open_on(s, ask, Topic::Tdr);
+}
+
+fn open_on(s: &mut State, ask: Ask, topic: Topic) {
     s.menu.note = None;
     let h = &mut s.menu.look.heap;
     h.open = true;
+    h.topic = topic;
     h.ask = Some(ask);
     h.phase = Phase::Ask;
     h.focus = 1;
@@ -65,7 +90,11 @@ pub(in crate::settings) fn poll(s: &mut State) -> bool {
     if s.menu.look.heap.phase != Phase::Busy {
         return false;
     }
-    match heap_ask::take_result() {
+    let taken = match s.menu.look.heap.topic {
+        Topic::Heap => heap_ask::take_result(),
+        Topic::Tdr => super::super::tdr_ask::take_result(),
+    };
+    match taken {
         Some(raised) => {
             s.menu.look.heap.phase = Phase::Done(raised);
             s.menu.look.heap.focus = 0;
@@ -99,15 +128,28 @@ pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
 fn press(s: &mut State, b: Button, back: bool) {
     match b {
         Button::Later => {
-            heap_ask::note_answer(if back { heap_ask::Answer::Esc } else { heap_ask::Answer::NotNow });
-            heap_ask::note_refused(s);
+            match s.menu.look.heap.topic {
+                Topic::Heap => {
+                    heap_ask::note_answer(if back { heap_ask::Answer::Esc } else { heap_ask::Answer::NotNow });
+                    heap_ask::note_refused(s);
+                }
+                Topic::Tdr => super::super::tdr_ask::note_refused(s),
+            }
             shut(s);
         }
         Button::Raise => {
             let Some(ask) = s.menu.look.heap.ask else { return };
-            heap_ask::note_answer(heap_ask::Answer::Raise);
             s.menu.look.heap.phase = Phase::Busy;
-            heap_ask::start_raise(ask.want);
+            match s.menu.look.heap.topic {
+                Topic::Heap => {
+                    heap_ask::note_answer(heap_ask::Answer::Raise);
+                    heap_ask::start_raise(ask.want);
+                }
+                Topic::Tdr => {
+                    println!("settings       GPU timeout: raise");
+                    super::super::tdr_ask::start_raise(ask.want);
+                }
+            }
         }
         Button::Close => shut(s),
     }
@@ -151,6 +193,7 @@ pub(in crate::settings) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
 /// What the picture shows.
 #[derive(Clone)]
 struct HView {
+    caption: String,
     title: String,
     lines: Vec<(String, Rgb)>,
     buttons: Vec<(Button, String)>,
@@ -159,15 +202,24 @@ struct HView {
 }
 
 /// The window's words for its face.
+#[cfg(test)]
 fn words(phase: &Phase, ask: Ask) -> (String, Vec<(String, Rgb)>) {
+    words_on(Topic::Heap, phase, ask)
+}
+
+/// The words of `topic`'s face: the heap's keys `heap.*`, the timeout's `tdr.*`.
+fn words_on(topic: Topic, phase: &Phase, ask: Ask) -> (String, Vec<(String, Rgb)>) {
     let f = larp_core::i18n::format;
-    let title = f("heap.title", &[&ask.now]);
+    let k = |key: &str| format!("{}.{key}", if topic == Topic::Tdr { "tdr" } else { "heap" });
+    let title = f(&k("title"), &[&ask.now]);
     let lines = match phase {
+        // The heap's text names the size wanted; the timeout's the seconds now, then wanted.
+        Phase::Ask if topic == Topic::Tdr => vec![(f("tdr.text", &[&ask.now, &ask.want]), (0xC3, 0xC2, 0xC6))],
         Phase::Ask => vec![(f("heap.text", &[&ask.want]), (0xC3, 0xC2, 0xC6))],
         Phase::Busy => vec![(t("heap.busy").to_owned(), DIM)],
-        Phase::Done(Raised::Done) => vec![(f("heap.done", &[&ask.want]), OK)],
-        Phase::Done(Raised::Cancelled) => vec![(f("heap.cancelled", &[&ask.now]), WARN)],
-        Phase::Done(Raised::Failed(why)) => vec![(f("heap.failed", &[why]), WARN)],
+        Phase::Done(Raised::Done) => vec![(f(&k("done"), &[&ask.want]), OK)],
+        Phase::Done(Raised::Cancelled) => vec![(f(&k("cancelled"), &[&ask.now]), WARN)],
+        Phase::Done(Raised::Failed(why)) => vec![(f(&k("failed"), &[why]), WARN)],
     };
     (title, lines)
 }
@@ -175,9 +227,10 @@ fn words(phase: &Phase, ask: Ask) -> (String, Vec<(String, Rgb)>) {
 fn view(s: &State) -> Option<HView> {
     let h = &s.menu.look.heap;
     let ask = h.ask?;
-    let (title, lines) = words(&h.phase, ask);
+    let (title, lines) = words_on(h.topic, &h.phase, ask);
     let list = buttons(&h.phase);
     Some(HView {
+        caption: t(if h.topic == Topic::Tdr { "tdr.caption" } else { "heap.caption" }).to_owned(),
         title,
         lines,
         focus: h.focus.min(list.len().saturating_sub(1)),
@@ -233,7 +286,7 @@ fn paint_with_hits(v: &HView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     c.round_outline(x0, y0, x1, y1, geo.s(24.0), geo.s(1.5).max(1.0), (0x3A, 0x38, 0x42), 1.0);
     let pad = geo.s(56.0);
     let (left, right) = (x0 + pad, x1 - pad);
-    c.text(left, y0 + geo.s(56.0), t("heap.caption"), (BODY_FACE, geo.px(20.0), 400), DIM);
+    c.text(left, y0 + geo.s(56.0), &v.caption, (BODY_FACE, geo.px(20.0), 400), DIM);
     let title_font = (TITLE_FACE, geo.px(34.0), 600);
     let title = c.fitted(&v.title, title_font, right - left);
     c.text(left, y0 + geo.s(110.0), &title, title_font, FG);
@@ -290,5 +343,16 @@ mod tests {
         assert_eq!(words(&Phase::Done(Raised::Cancelled), ASK).1[0].1, WARN);
         let failed = words(&Phase::Done(Raised::Failed("nv-profile ended with 1".into())), ASK);
         assert!(failed.1[0].0.contains("nv-profile ended with 1"));
+    }
+
+    #[test]
+    fn the_timeout_face_has_its_own_words() {
+        let ask = Ask { now: 2, want: 10 };
+        let (title, lines) = words_on(Topic::Tdr, &Phase::Ask, ask);
+        assert_eq!(title, larp_core::i18n::format("tdr.title", &[&2]));
+        assert_eq!(lines[0].0, larp_core::i18n::format("tdr.text", &[&2, &10]));
+        assert_eq!(words_on(Topic::Tdr, &Phase::Done(Raised::Done), ask).1[0].0, larp_core::i18n::format("tdr.done", &[&10]));
+        let v = HView { caption: t("tdr.caption").to_owned(), title, lines, buttons: vec![(Button::Later, "x".into()), (Button::Raise, "y".into())], focus: 1, text: 1.0 };
+        assert!(paint_with_hits(&v, 1920, 1080).is_some());
     }
 }

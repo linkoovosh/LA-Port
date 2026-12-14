@@ -1110,6 +1110,12 @@
         "rp.log.other": "Opération : {0}",
         "rp.log.someone": "un autre joueur",
         "rp.log.spent": "Dépensé en jeu",
-        "rp.log.to_character": "Argent du compte au personnage"
+        "rp.log.to_character": "Argent du compte au personnage",
+        "tdr.cancelled": "Droits d'administrateur refusés : le délai reste à {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "C'est fait : {0} s. Effet après un redémarrage de Windows.",
+        "tdr.failed": "Impossible de changer le délai : {0}. La fenêtre de plantage du lanceur a aussi un bouton pour cela.",
+        "tdr.text": "La dernière fois, la carte graphique a été réinitialisée à cause de lui : Windows la réinitialise si une image prend plus de {0} s. Le monter à {1} s ? Windows demandera les droits d'administrateur ; effet après un redémarrage de Windows.",
+        "tdr.title": "Délai GPU de Windows : {0} s"
     }
 }

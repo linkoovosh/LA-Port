@@ -569,6 +569,18 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         open_ours(s, held);
         return true;
     }
+    // LinkoArts: the run before lost the GPU with Windows' GPU timeout short: asked to raise it, in
+    // the same window, once a run (`super::tdr_ask`).
+    if !s.menu.open
+        && !s.menu.prompt_due
+        && s.menu.review.is_none()
+        && !s.menu.look.heap.tdr_checked
+        && let Some(ask) = super::tdr_ask::check(s)
+    {
+        super::look::heap::open_tdr(s, ask);
+        open_ours(s, held);
+        return true;
+    }
     // How the raise went, once Windows' prompt is answered and `nv-profile` ended.
     if s.menu.look.heap.open && super::look::heap::poll(s) {
         show(s);

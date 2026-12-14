@@ -463,6 +463,10 @@ fn figures() -> Vec<Figure> {
 /// Once a second, from the frame line: the second's frame rate, wait for
 /// the card of a frame and draws a frame.
 pub(crate) fn second(secs: f64, fps: f64, gpu_ms: f64, draws: f64) {
+    // LinkoArts: the run reached the world (`crate::lastrun`), watched or not.
+    if draws >= WORLD_DRAWS {
+        crate::lastrun::in_world();
+    }
     if !enabled() {
         return;
     }

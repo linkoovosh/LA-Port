@@ -1109,6 +1109,12 @@
         "rp.log.other": "操作：{0}",
         "rp.log.someone": "其他玩家",
         "rp.log.spent": "遊戲內花費",
-        "rp.log.to_character": "帳戶資金轉給角色"
+        "rp.log.to_character": "帳戶資金轉給角色",
+        "tdr.cancelled": "未授予系統管理員權限：逾時仍為 {0} 秒。",
+        "tdr.caption": "Windows",
+        "tdr.done": "完成：{0} 秒。重新啟動 Windows 後生效。",
+        "tdr.failed": "無法變更逾時：{0}。啟動器的當機視窗裡也有對應按鈕。",
+        "tdr.text": "上次顯示卡因此被重置：一幀超過 {0} 秒時 Windows 會重置顯示卡。要提高到 {1} 秒嗎？需要系統管理員權限；重新啟動 Windows 後生效。",
+        "tdr.title": "Windows 顯示卡逾時：{0} 秒"
     }
 }

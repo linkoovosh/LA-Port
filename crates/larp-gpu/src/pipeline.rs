@@ -1047,6 +1047,17 @@ mod created;
 pub(crate) mod host;
 mod known;
 mod make;
+
+/// LinkoArts: the folder the compiled pipelines are kept in (`crate::lastrun` keeps its file
+/// beside it).
+pub(crate) fn kept_dir() -> Option<&'static std::path::PathBuf> {
+    blobs::dir()
+}
+
+/// LinkoArts: whether pipelines are being made now (queued or under way), for `crate::lastrun`.
+pub(crate) fn being_made() -> bool {
+    make::waiting() > 0
+}
 mod manifest;
 pub(crate) mod samplers;
 

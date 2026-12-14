@@ -1106,6 +1106,12 @@
         "rp.log.other": "Operação: {0}",
         "rp.log.someone": "outro jogador",
         "rp.log.spent": "Gasto no jogo",
-        "rp.log.to_character": "Dinheiro da conta para o personagem"
+        "rp.log.to_character": "Dinheiro da conta para o personagem",
+        "tdr.cancelled": "Permissão de administrador negada: o limite continua {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Pronto: {0} s. Vale após reiniciar o Windows.",
+        "tdr.failed": "Não foi possível mudar o limite: {0}. A janela de falha do launcher também tem um botão para isso.",
+        "tdr.text": "Da última vez a placa de vídeo foi reiniciada por causa disso: o Windows a reinicia se um quadro demora mais de {0} s. Aumentar para {1} s? O Windows pedirá permissão de administrador; vale após reiniciar o Windows.",
+        "tdr.title": "Tempo limite da GPU no Windows: {0} s"
     }
 }

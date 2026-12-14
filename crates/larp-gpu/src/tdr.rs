@@ -96,6 +96,11 @@ pub const DEFAULT_DDI_DELAY: u32 = 5;
 /// Called once when the host device is found removed: with a short
 /// `TdrDelay` (Windows' default is 2 s), says in the log how to give slow
 /// frames room. Reads only; never changes anything.
+/// LinkoArts: whether Windows' GPU timeout is shorter than [`ROOMY_DELAY`] (unset: its 2 s).
+pub fn short() -> bool {
+    Tdr::read().delay.unwrap_or(2) < ROOMY_DELAY
+}
+
 pub(crate) fn note_removal() {
     let tdr = Tdr::read();
     if tdr.delay.unwrap_or(2) >= ROOMY_DELAY {

@@ -2287,6 +2287,8 @@ pub fn log_removal_context() {
     }
     tracing::error!("device removal: {}", removal_context());
     crate::tdr::note_removal();
+    // LinkoArts: for the next run (fewer pipeline workers, the GPU timeout question).
+    crate::lastrun::removed(crate::pipeline::being_made(), crate::tdr::short());
     let line = match LINE.try_lock() {
         Ok(line) => line,
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
@@ -3930,6 +3932,8 @@ fn create() -> windows::core::Result<Host> {
         if native {
             set_windows_identity(adapter.as_ref().and_then(|adapter| windows_pipeline_identity(adapter, pix)));
         }
+        // LinkoArts: how the run before ended is read, then this run's file begun.
+        crate::lastrun::start();
         let (uma, cache_coherent_uma, uma_source) = {
             let mut arch1 = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
             let (mut is_uma, coherent, mut source) = if device

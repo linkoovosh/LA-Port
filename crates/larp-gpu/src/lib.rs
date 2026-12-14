@@ -153,6 +153,8 @@ mod pickwatch;
 #[cfg(feature = "diagnostics")]
 mod texlevels;
 pub mod tdr;
+/// LinkoArts: how the last run ended, for this one to act on.
+pub mod lastrun;
 mod texture;
 mod titleviews;
 pub mod planes;

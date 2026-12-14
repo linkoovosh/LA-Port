@@ -20,6 +20,7 @@
 
 mod extra;
 mod heap_ask;
+mod tdr_ask;
 mod file;
 mod look;
 mod menu;

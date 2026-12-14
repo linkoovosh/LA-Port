@@ -1107,6 +1107,12 @@
         "rp.log.other": "İşlem: {0}",
         "rp.log.someone": "başka bir oyuncu",
         "rp.log.spent": "Oyunda harcandı",
-        "rp.log.to_character": "Hesap parası karaktere"
+        "rp.log.to_character": "Hesap parası karaktere",
+        "tdr.cancelled": "Yönetici izni verilmedi: zaman aşımı {0} sn kaldı.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Tamam: {0} sn. Windows yeniden başlatılınca etkin olur.",
+        "tdr.failed": "Zaman aşımı değiştirilemedi: {0}. Başlatıcının çökme penceresinde de bunun için bir düğme var.",
+        "tdr.text": "Geçen sefer ekran kartı bu yüzden sıfırlandı: bir kare {0} sn'den uzun sürünce Windows onu sıfırlar. {1} sn'ye çıkarılsın mı? Windows yönetici izni ister; Windows yeniden başlatılınca etkin olur.",
+        "tdr.title": "Windows GPU zaman aşımı: {0} sn"
     }
 }

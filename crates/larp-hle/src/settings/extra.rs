@@ -780,9 +780,35 @@ unsafe extern "system" {
 /// Blocks until Windows' prompt is answered and `nv-profile` ends (a second or two after); run it
 /// off the game's threads.
 pub(super) fn raise_heap(mb: u32) -> Raised {
+    let raised = run_elevated(&heap_params(mb), "nv-profile");
+    if raised == Raised::Done {
+        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mb);
+    }
+    println!("settings       {}", raised_line(mb, &raised));
+    raised
+}
+
+/// LinkoArts: Windows' GPU timeout raised to `seconds` (`tdr --delay <seconds>` as Administrator,
+/// from the next start of Windows), waited for as [`raise_heap`] is.
+pub(super) fn raise_tdr(seconds: u32) -> Raised {
+    let raised = run_elevated(&format!("tdr --delay {seconds}"), "tdr");
+    println!(
+        "settings       tdr: {}",
+        match &raised {
+            Raised::Done => format!("ok {seconds} s (after a restart of Windows)"),
+            Raised::Cancelled => "cancelled (UAC)".to_owned(),
+            Raised::Failed(why) => format!("failed ({why})"),
+        }
+    );
+    raised
+}
+
+/// This program run with `params` as Administrator (Windows asks the player), waited for; `what`
+/// names it in a failure.
+fn run_elevated(params: &str, what: &str) -> Raised {
     let Some(exe) = own_exe() else { return Raised::Failed("no path of this program".into()) };
     let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(&heap_params(mb)));
+    let (verb, file, params) = (wide("runas"), wide(&exe.to_string_lossy()), wide(params));
     let mut info = ShellExecuteInfo {
         size: std::mem::size_of::<ShellExecuteInfo>() as u32,
         mask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI,
@@ -803,7 +829,7 @@ pub(super) fn raise_heap(mb: u32) -> Raised {
     // SAFETY: `info` is a whole SHELLEXECUTEINFOW with its size; its strings are zero-ended and
     // live through the call.
     let ok = unsafe { ShellExecuteExW(&mut info) } != 0;
-    let raised = if !ok {
+    if !ok {
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() == Some(ERROR_CANCELLED) { Raised::Cancelled } else { Raised::Failed(error.to_string()) }
     } else if info.process.is_null() {
@@ -820,13 +846,8 @@ pub(super) fn raise_heap(mb: u32) -> Raised {
             CloseHandle(info.process);
             read
         };
-        raised_by_exit(read.then_some(code))
-    };
-    if raised == Raised::Done {
-        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(mb);
+        raised_by_exit(read.then_some(code), what)
     }
-    println!("settings       {}", raised_line(mb, &raised));
-    raised
 }
 
 /// The log's line for how `nv-profile` went: "nv-profile: ok 2048", "nv-profile: cancelled (UAC)",
@@ -840,11 +861,11 @@ pub(super) fn raised_line(mb: u32, raised: &Raised) -> String {
 }
 
 /// What `nv-profile`'s exit code says (`None`: not read).
-fn raised_by_exit(code: Option<u32>) -> Raised {
+fn raised_by_exit(code: Option<u32>, what: &str) -> Raised {
     match code {
         Some(0) => Raised::Done,
-        Some(code) => Raised::Failed(format!("nv-profile ended with {code}")),
-        None => Raised::Failed("nv-profile's end not read".into()),
+        Some(code) => Raised::Failed(format!("{what} ended with {code}")),
+        None => Raised::Failed(format!("{what}'s end not read")),
     }
 }
 
@@ -856,7 +877,7 @@ mod tests {
     fn how_nv_profile_went_is_said_in_the_log() {
         assert_eq!(raised_line(2048, &Raised::Done), "nv-profile: ok 2048");
         assert_eq!(raised_line(1024, &Raised::Cancelled), "nv-profile: cancelled (UAC)");
-        assert_eq!(raised_line(2048, &raised_by_exit(Some(5))), "nv-profile: failed (nv-profile ended with 5)");
+        assert_eq!(raised_line(2048, &raised_by_exit(Some(5), "nv-profile")), "nv-profile: failed (nv-profile ended with 5)");
     }
 
     /// An empty or blank variable chooses nothing, as its readers take it:

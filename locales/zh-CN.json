@@ -1110,6 +1110,12 @@
         "rp.log.other": "操作：{0}",
         "rp.log.someone": "其他玩家",
         "rp.log.spent": "游戏内花费",
-        "rp.log.to_character": "账户资金转给角色"
+        "rp.log.to_character": "账户资金转给角色",
+        "tdr.cancelled": "未授予管理员权限：超时仍为 {0} 秒。",
+        "tdr.caption": "Windows",
+        "tdr.done": "完成：{0} 秒。重启 Windows 后生效。",
+        "tdr.failed": "无法更改超时：{0}。启动器的崩溃窗口里也有对应按钮。",
+        "tdr.text": "上次显卡因此被重置：一帧超过 {0} 秒时 Windows 会重置显卡。要提高到 {1} 秒吗？需要管理员权限；重启 Windows 后生效。",
+        "tdr.title": "Windows 显卡超时：{0} 秒"
     }
 }

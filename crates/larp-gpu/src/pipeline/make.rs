@@ -2848,6 +2848,21 @@ fn worker_count() -> (usize, usize) {
             );
         }
     }
+    // LinkoArts: the run before lost the GPU while pipelines were being made, before the world:
+    // fewer workers this run, the driver's compiler under less load (a count asked for wins).
+    if asked.is_none() && crate::lastrun::previous().is_some_and(|p| p.lost_while_building()) {
+        let cautious = (workers.min(crate::lastrun::CAUTIOUS_WORKERS), while_held.min(crate::lastrun::CAUTIOUS_WORKERS));
+        if cautious != (workers, while_held) {
+            (workers, while_held) = cautious;
+            tracing::info!(
+                workers,
+                while_held,
+                "host pipeline workers: {} this run, the last one lost the GPU while pipelines were being made, \
+                 before the world (linkoarts-last-run.txt; back to the usual once a run reaches the world)",
+                crate::lastrun::CAUTIOUS_WORKERS
+            );
+        }
+    }
     tracing::info!(workers, while_held, logical, ram_gib = ?ram_gib, "host pipeline workers: started");
     (workers, while_held)
 }

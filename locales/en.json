@@ -1107,6 +1107,12 @@
         "rp.log.other": "Operation: {0}",
         "rp.log.someone": "another player",
         "rp.log.spent": "Spent in the game",
-        "rp.log.to_character": "The account's money to the character"
+        "rp.log.to_character": "The account's money to the character",
+        "tdr.cancelled": "No administrator rights given: the timeout stays {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Done: {0} s. It takes effect after a restart of Windows.",
+        "tdr.failed": "The timeout could not be changed: {0}. The launcher's crash window has a button for it too.",
+        "tdr.text": "Last time the graphics card was reset because of it: Windows resets it when a frame takes longer than {0} s. Raise it to {1} s? Windows asks for administrator rights; it takes effect after a restart of Windows.",
+        "tdr.title": "Windows' GPU timeout: {0} s"
     }
 }

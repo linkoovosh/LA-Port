@@ -1110,6 +1110,12 @@
         "rp.log.other": "Vorgang: {0}",
         "rp.log.someone": "ein anderer Spieler",
         "rp.log.spent": "Im Spiel ausgegeben",
-        "rp.log.to_character": "Kontogeld an die Figur"
+        "rp.log.to_character": "Kontogeld an die Figur",
+        "tdr.cancelled": "Keine Administratorrechte: das Zeitlimit bleibt bei {0} s.",
+        "tdr.caption": "Windows",
+        "tdr.done": "Fertig: {0} s. Wirksam nach einem Neustart von Windows.",
+        "tdr.failed": "Das Zeitlimit ließ sich nicht ändern: {0}. Das Absturzfenster des Launchers hat dafür auch eine Schaltfläche.",
+        "tdr.text": "Beim letzten Mal wurde die Grafikkarte deshalb zurückgesetzt: Windows setzt sie zurück, wenn ein Bild länger als {0} s dauert. Auf {1} s erhöhen? Windows fragt nach Administratorrechten; wirksam nach einem Neustart von Windows.",
+        "tdr.title": "GPU-Zeitlimit von Windows: {0} s"
     }
 }
