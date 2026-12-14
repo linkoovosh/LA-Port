@@ -1,5 +1,20 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.19: fewer GPU losses and glitches from larp's fixes, the graphics card's hang said, vertical sync.**
+> - From larp (each on by default, each can be switched off): frame generation's lists (MVFG, DLSS FG) no longer let
+>   the textures they read be freed before they run (#6189, `LARP_FG_FLIGHT=0`); unset root views and view heap
+>   tables read zeros, vertex and index views are cut to their copy (#6324, #6367, `LARP_BIND_GUARDS=0`); invalid
+>   self-copies, empty depth clears, out-of-range indirect calls and query resolves are skipped (#6533,
+>   `LARP_LIST_GUARDS=0`); on an RTX 50, render targets are placed in a heap of their own, against the memory growth
+>   and early losses there (#4573/#3285; `LARP_COMMITTED_RT_PLACED_TEST=0` off, `=1` on other cards).
+> - After a crash where the card hung (`0x887A0006`), the next start records device-removed data, so another such crash
+>   says where. On an RTX 50 with an NVIDIA driver older than 621 the game then says to update the driver (a clean
+>   installation) instead of offering to raise Windows' GPU timeout: six of seven such hangs in players' reports were on
+>   drivers 616 and 617. The timeout is never asked about once it is 10 s.
+> - F10 → Output → «Vertical sync» (off by default): no tearing on a screen without G-SYNC or FreeSync.
+> - The new switches, vertical sync and device-removed data no longer make the next start rebuild the kept shaders.
+> - A `last run` line near the log's start says how the last run ended, so a crash report has it.
+
 > **0.48.18: a safer start after a crash.**
 > - If the game went down while it was building shaders, the next start builds them on 2 threads, not all of them.
 > - After a crash from the graphics card's short timeout (Windows' `TdrDelay`, 2 s by default), the game offers to raise
@@ -420,6 +435,23 @@
 ---
 
 ## Русский
+
+> **0.48.19: меньше вылетов видеокарты и глитчей (исправления larp), совет при зависании, вертикальная синхронизация.**
+> - Из larp (всё включено по умолчанию, каждое можно выключить): списки генерации кадров (MVFG, DLSS FG) больше не дают
+>   освободить текстуры, которые они ещё читают (#6189, `LARP_FG_FLIGHT=0`); незаданные привязки читают нули, буферы
+>   вершин и индексов обрезаются по копии (#6324, #6367, `LARP_BIND_GUARDS=0`); недопустимые копирования в себя, пустые
+>   очистки глубины, косвенные вызовы и чтения запросов за границей буфера пропускаются (#6533, `LARP_LIST_GUARDS=0`); на
+>   RTX 50 рендер-таргеты размещаются в своей куче — против роста памяти и вылетов в первые минуты (#4573/#3285;
+>   `LARP_COMMITTED_RT_PLACED_TEST=0` выключает, `=1` включает на других картах).
+> - После вылета, где видеокарта зависла (`0x887A0006`), следующий запуск записывает данные о потере видеокарты, и
+>   следующий такой вылет покажет, где это случилось. На RTX 50 с драйвером NVIDIA старше 621 игра после этого советует
+>   обновить драйвер (чистая установка), а не поднять таймаут Windows: в отчётах шесть из семи таких зависаний были на
+>   драйверах 616 и 617. Если таймаут уже 10 с, игра о нём не спрашивает.
+> - F10 → «Вывод» → «Вертикальная синхронизация» (по умолчанию выкл.): без разрывов картинки на мониторе без G-SYNC и
+>   FreeSync.
+> - Новые переключатели, вертикальная синхронизация и запись данных о потере видеокарты больше не заставляют следующий
+>   запуск заново собирать удержанные шейдеры.
+> - Строка `last run` в начале журнала: как закончился прошлый запуск; её видно в отчёте о вылете.
 
 > **0.48.18: безопаснее запуск после вылета.**
 > - Если игра упала во время сборки шейдеров, следующий запуск собирает их в 2 потока.
