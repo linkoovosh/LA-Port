@@ -1104,6 +1104,12 @@
         "rp.withdraw.done": "${0} retirés.",
         "rp.withdraw.sub": "Banque → liquide",
         "rp.withdraw.text": "De la banque à la poche. Le jeu garde au plus $20 000 en liquide, le reste attend sur le serveur.",
-        "rp.revive.nobody": "Personne d'inconscient à proximité."
+        "rp.revive.nobody": "Personne d'inconscient à proximité.",
+        "rp.log.from_account": "Argent du compte au personnage",
+        "rp.log.money": "Argent modifié",
+        "rp.log.other": "Opération : {0}",
+        "rp.log.someone": "un autre joueur",
+        "rp.log.spent": "Dépensé en jeu",
+        "rp.log.to_character": "Argent du compte au personnage"
     }
 }

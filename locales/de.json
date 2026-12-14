@@ -1104,6 +1104,12 @@
         "rp.withdraw.done": "${0} abgehoben.",
         "rp.withdraw.sub": "Bank → Bargeld",
         "rp.withdraw.text": "Vom Konto in die Tasche. Im Spiel höchstens $20 000 Bargeld, der Rest wartet auf dem Server.",
-        "rp.revive.nobody": "In der Nähe liegt niemand bewusstlos."
+        "rp.revive.nobody": "In der Nähe liegt niemand bewusstlos.",
+        "rp.log.from_account": "Geld vom Konto an die Figur",
+        "rp.log.money": "Geld geändert",
+        "rp.log.other": "Vorgang: {0}",
+        "rp.log.someone": "ein anderer Spieler",
+        "rp.log.spent": "Im Spiel ausgegeben",
+        "rp.log.to_character": "Kontogeld an die Figur"
     }
 }

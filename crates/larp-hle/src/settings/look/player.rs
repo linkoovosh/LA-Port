@@ -150,6 +150,9 @@ struct MoneyAsk {
     /// Which is typed into: 0 the account's number, 1 the amount.
     field: usize,
     state: MoneyState,
+    /// What there was to send from when it was sent: the confirmation keeps saying «1 000 → 500»
+    /// while the answer comes and after (the status already holds what is left).
+    before: Option<i64>,
 }
 
 /// What is done with money on an RP server.
@@ -597,6 +600,12 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             if !a.motd.is_empty() {
                 out.push(row(a.motd.clone(), "", Kind::Info));
             }
+            // An RP server's rules come with its pack: each title, then what it means.
+            let pack = if a.rules.is_empty() && lobby.rp.is_some() { linkomods::rp_rules() } else { Vec::new() };
+            for (i, (title, text)) in pack.iter().enumerate() {
+                let line = if text.is_empty() { format!("{}. {title}", i + 1) } else { format!("{}. {title} — {text}", i + 1) };
+                out.push(row(line, "", Kind::Info));
+            }
             for (i, r) in a.rules.iter().enumerate() {
                 out.push(row(format!("{}. {r}", i + 1), "", Kind::Info));
             }
@@ -632,21 +641,28 @@ fn log_words(l: &linkomods::RpLog) -> (String, String) {
     let out = l.delta < 0;
     // The other side: its name when the server gives one, else the account's number as written.
     let number = l.other.chars().count() == 6 && l.other.chars().all(|c| c.is_ascii_digit());
+    // The server's own ids (`char:17`, `account:1`) are no words for the player.
+    let raw = if l.other.starts_with("char:") || l.other.starts_with("account:") { "" } else { l.other.as_str() };
     let other = match (l.other_name.is_empty(), number) {
         (false, true) => format!("{} ({})", l.other_name, super::rp::passport_text(&l.other)),
         (false, false) => l.other_name.clone(),
         (true, true) => super::rp::passport_text(&l.other),
-        (true, false) => l.other.clone(),
+        (true, false) => raw.to_owned(),
     };
+    let other = if other.is_empty() { t("rp.log.someone").to_owned() } else { other };
     let what = match (l.reason.as_str(), out) {
         ("transfer", true) => tf("rp.log.transfer_out", &[&other]),
         ("transfer", false) => tf("rp.log.transfer_in", &[&other]),
-        ("give_cash", true) => tf("rp.log.give_out", &[&other]),
-        ("give_cash", false) => tf("rp.log.give_in", &[&other]),
+        ("give_cash" | "give", true) => tf("rp.log.give_out", &[&other]),
+        ("give_cash" | "give", false) => tf("rp.log.give_in", &[&other]),
         ("deposit", _) => t("rp.log.deposit").to_owned(),
         ("withdraw", _) => t("rp.log.withdraw").to_owned(),
-        ("medic" | "hospital" | "shop" | "reward" | "admin" | "start" | "tokens" | "salary" | "fine", _) => t(&format!("rp.log.{}", l.reason)).to_owned(),
-        (other, _) => other.to_owned(),
+        // The server's codes (LinkoArts-Server money.rs): a medic's raising is `revive`.
+        ("revive", _) => t("rp.log.medic").to_owned(),
+        ("medic" | "hospital" | "shop" | "reward" | "admin" | "start" | "tokens" | "salary" | "fine" | "from_account" | "to_character" | "spent" | "money", _) => {
+            t(&format!("rp.log.{}", l.reason)).to_owned()
+        }
+        (code, _) => tf("rp.log.other", &[&code]),
     };
     let acct = t(if l.acct == "bank" { "rp.money.bank" } else { "rp.money.cash" });
     let mut under = vec![acct.to_owned()];
@@ -948,7 +964,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             }
         }
         Kind::GiveTo(uid, name) => {
-            m.dialog = Some(Dialog::Money(MoneyAsk { kind: Move::Give(uid, name), to: String::new(), amount: String::new(), field: 1, state: MoneyState::Typing { fault: None } }));
+            m.dialog = Some(Dialog::Money(MoneyAsk { kind: Move::Give(uid, name), to: String::new(), amount: String::new(), field: 1, state: MoneyState::Typing { fault: None }, before: None }));
             m.focus = 1;
         }
         Kind::Transfer | Kind::Deposit | Kind::Withdraw => {
@@ -957,7 +973,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Kind::Deposit => (Move::Deposit, 1),
                 _ => (Move::Withdraw, 1),
             };
-            m.dialog = Some(Dialog::Money(MoneyAsk { kind, to: String::new(), amount: String::new(), field, state: MoneyState::Typing { fault: None } }));
+            m.dialog = Some(Dialog::Money(MoneyAsk { kind, to: String::new(), amount: String::new(), field, state: MoneyState::Typing { fault: None }, before: None }));
             m.focus = 1;
         }
         Kind::Revive(uid, name) => {
@@ -1184,7 +1200,9 @@ fn money_check(d: &MoneyAsk, rp: &Rp) -> Result<i64, String> {
 
 /// The money of the dialog sent (`rp_give_cash`, `rp_transfer`, `rp_deposit`, `rp_withdraw`).
 fn money_send(s: &mut State) {
+    let rp = linkomods::lobby().and_then(|l| l.rp).unwrap_or_default();
     let Some(Dialog::Money(d)) = s.menu.look.player.dialog.as_mut() else { return };
+    d.before = money_room(d, &rp).0;
     let sent = match &d.kind {
         Move::Give(uid, _) => linkomods::multi_command(d.kind.cmd(), &[("to", uid), ("amount", &d.amount)]),
         Move::Transfer => linkomods::multi_command(d.kind.cmd(), &[("to_passport", &d.to), ("amount", &d.amount)]),
@@ -1767,7 +1785,11 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         let cmd = d.kind.cmd();
         let wait = if matches!(d.kind, Move::Give(..)) { GIVE_WAIT } else { ANSWER_WAIT };
         match lobby.and_then(|l| super::rp::answer_of(l, id, cmd)) {
-            Some(Ok(())) => d.state = MoneyState::Done { at: now },
+            Some(Ok(())) => {
+                d.state = MoneyState::Done { at: now };
+                // The log with this move in it (the server sends it when asked).
+                let _ = linkomods::multi_command("rp_refresh", &[]);
+            }
             Some(Err(why)) => d.state = MoneyState::Refused { why },
             None if now.saturating_duration_since(since) >= wait => d.state = MoneyState::Refused { why: super::rp::refusal("timeout") },
             None => {}
@@ -2726,7 +2748,9 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         c.text_right(inner.1, y, &format!("$ {}", grouped(amount)), (HEAD_FACE, geo.px(26.0), 600), FG);
         y += geo.s(40.0);
         c.text(inner.0, y, t(if m.kind.out_of_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
-        let after = have.map_or_else(|| "—".to_owned(), |h| format!("{} → {}", grouped(h), grouped(h - amount)));
+        // Once sent, what there was then (the status already says what is left).
+        let had = if matches!(m.state, MoneyState::Ask) { have } else { m.before.or(have) };
+        let after = had.map_or_else(|| "—".to_owned(), |h| format!("{} → {}", grouped(h), grouped(h - amount)));
         c.text_right(inner.1, y, &after, lead, FG);
         y += geo.s(30.0);
         c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
@@ -3286,6 +3310,29 @@ mod tests {
     }
 
     #[test]
+    fn the_logs_codes_are_said_in_words_and_the_sent_dialog_keeps_what_there_was() {
+        let _g = crate::settings::test_globals();
+        let l = |reason: &str, delta: i64, other: &str, name: &str| linkomods::RpLog { at: 0, acct: "cash".into(), delta, after: Some(1000), reason: reason.into(), other: other.into(), other_name: name.into() };
+        assert_eq!(log_words(&l("from_account", 1000, "account:1", "")).0, t("rp.log.from_account"));
+        assert_eq!(log_words(&l("deposit", -500, "", "")).0, t("rp.log.deposit"));
+        assert_eq!(log_words(&l("revive", -300, "", "")).0, t("rp.log.medic"));
+        assert_eq!(log_words(&l("give", 200, "char:7", "Анна Смирнова")).0, tf("rp.log.give_in", &[&"Анна Смирнова"]));
+        assert_eq!(log_words(&l("give", -200, "char:7", "")).0, tf("rp.log.give_out", &[&t("rp.log.someone")]), "no server id shown");
+        assert_eq!(log_words(&l("new_code", 1, "", "")).0, tf("rp.log.other", &[&"new_code"]));
+        // Sent: the dialog keeps what there was then, not what the status says after.
+        let mut s = opened();
+        let rp_before = Rp { cash: Some(1000), bank: Some(0), passport: "549537".into(), ..Rp::default() };
+        let d = MoneyAsk { kind: Move::Deposit, to: String::new(), amount: "500".into(), field: 1, state: MoneyState::Ask, before: None };
+        assert_eq!(money_room(&d, &rp_before).0, Some(1000), "what money_send keeps as `before`");
+        // Done, the status already at 500: the dialog still paints from the 1 000 it kept.
+        let done = MoneyAsk { state: MoneyState::Done { at: Instant::now() }, before: Some(1000), ..d };
+        s.menu.look.player.dialog = Some(Dialog::Money(done));
+        let l = lobby("required");
+        let a = l.account.clone().unwrap();
+        assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some());
+    }
+
+    #[test]
     fn money_is_typed_checked_here_confirmed_and_the_servers_answer_closes_it() {
         let _g = crate::settings::test_globals();
         let l = rp_lobby();
@@ -3385,9 +3432,9 @@ mod tests {
         // An RP server's pages.
         let l = rp_lobby();
         let a = l.account.clone().unwrap();
-        let typing = MoneyAsk { kind: Move::Transfer, to: "654321".into(), amount: "500".into(), field: 1, state: MoneyState::Typing { fault: None } };
+        let typing = MoneyAsk { kind: Move::Transfer, to: "654321".into(), amount: "500".into(), field: 1, state: MoneyState::Typing { fault: None }, before: None };
         let ask = MoneyAsk { state: MoneyState::Ask, ..typing.clone() };
-        let give = MoneyAsk { kind: Move::Give("5".into(), "Анна Смирнова".into()), to: String::new(), amount: "2000".into(), field: 1, state: MoneyState::Typing { fault: Some(tf("rp.fault.cash", &[&grouped(1200)])) } };
+        let give = MoneyAsk { kind: Move::Give("5".into(), "Анна Смирнова".into()), to: String::new(), amount: "2000".into(), field: 1, state: MoneyState::Typing { fault: Some(tf("rp.fault.cash", &[&grouped(1200)])) }, before: None };
         for (name, page, dialog) in [
             ("home-rp-main", Page::Main, None),
             ("home-rp-money", Page::Money, None),

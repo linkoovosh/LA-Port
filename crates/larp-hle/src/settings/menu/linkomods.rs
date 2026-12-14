@@ -597,6 +597,61 @@ pub(in crate::settings) struct ShopItem {
     pub(in crate::settings) price: i64,
 }
 
+/// LinkoArts: the RP pack's rules (`mods\Multi\rp\rp.toml`, its `[[rule]]` tables: `title`
+/// and `text`): the RP server sends none in its greeting, the pack holds them. Empty without a pack.
+pub(in crate::settings) fn rp_rules() -> Vec<(String, String)> {
+    manifest_path()
+        .map(|p| p.with_file_name("Multi").join("rp").join("rp.toml"))
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map(|t| parse_rp_rules(&t))
+        .unwrap_or_default()
+}
+
+/// The `[[rule]]` tables of a TOML text: each one's `title` and `text` (basic strings), in order.
+pub(in crate::settings) fn parse_rp_rules(text: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut in_rule = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_rule = line == "[[rule]]";
+            if in_rule {
+                out.push((String::new(), String::new()));
+            }
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=').filter(|_| in_rule) else { continue };
+        let Some(value) = toml_string(v.trim()) else { continue };
+        let Some(rule) = out.last_mut() else { continue };
+        match k.trim() {
+            "title" => rule.0 = value,
+            "text" => rule.1 = value,
+            _ => {}
+        }
+    }
+    out.retain(|r| !r.0.is_empty());
+    out
+}
+
+/// A TOML basic string's value (`"…"`, with `\"`, `\\`, `\n`, `\t`); `None` for anything else.
+fn toml_string(v: &str) -> Option<String> {
+    let inner = v.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            },
+            c => out.push(c),
+        }
+    }
+    None
+}
+
 /// LinkoArts: the server locks the menus (`locks` has `menu`: the owner's decision of 14.12, no
 /// cheat menus on LinkoArts' servers). F10 keeps the picture, the controls, the FPS and the camera;
 /// the mods are not switched or set from the game (Linkomods says so instead).
@@ -1822,6 +1877,16 @@ mod tests {
         assert_eq!(lobby.me, "Linko");
         assert_eq!(lobby.members.len(), 2);
         assert_eq!(lobby.members[1].state, "lost");
+    }
+
+    #[test]
+    fn the_rp_packs_rules_are_read_from_its_toml() {
+        let text = "[spawn]\ntitle = \"не правило\"\n\n[[rule]]\ncode = \"rp\"\ntitle = \"Играйте роль\"\ntext = \"Говорите \\\"как он\\\".\"\n\n[[rule]]\ntitle = \"DM\"\ntext = \"Без причины нельзя\"\n[jail]\ntitle = \"x\"\n";
+        assert_eq!(
+            parse_rp_rules(text),
+            vec![("Играйте роль".to_owned(), "Говорите \"как он\".".to_owned()), ("DM".to_owned(), "Без причины нельзя".to_owned())]
+        );
+        assert!(parse_rp_rules("").is_empty());
     }
 
     #[test]

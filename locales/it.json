@@ -1101,6 +1101,12 @@
         "rp.withdraw.done": "${0} prelevati.",
         "rp.withdraw.sub": "Banca → contanti",
         "rp.withdraw.text": "Dalla banca in tasca. Nel gioco al massimo $20 000 in contanti, il resto aspetta sul server.",
-        "rp.revive.nobody": "Nessuno privo di sensi qui vicino."
+        "rp.revive.nobody": "Nessuno privo di sensi qui vicino.",
+        "rp.log.from_account": "Denaro dall'account al personaggio",
+        "rp.log.money": "Denaro modificato",
+        "rp.log.other": "Operazione: {0}",
+        "rp.log.someone": "un altro giocatore",
+        "rp.log.spent": "Speso nel gioco",
+        "rp.log.to_character": "Denaro dell'account al personaggio"
     }
 }

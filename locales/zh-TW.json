@@ -1103,6 +1103,12 @@
         "rp.withdraw.done": "已提出 ${0}。",
         "rp.withdraw.sub": "銀行 → 現金",
         "rp.withdraw.text": "從銀行取到口袋。遊戲內現金最多 $20 000，其餘保存在伺服器。",
-        "rp.revive.nobody": "附近沒有昏迷倒地的人。"
+        "rp.revive.nobody": "附近沒有昏迷倒地的人。",
+        "rp.log.from_account": "帳戶資金轉給角色",
+        "rp.log.money": "資金變動",
+        "rp.log.other": "操作：{0}",
+        "rp.log.someone": "其他玩家",
+        "rp.log.spent": "遊戲內花費",
+        "rp.log.to_character": "帳戶資金轉給角色"
     }
 }

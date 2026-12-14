@@ -236,12 +236,14 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             h.change = Some((is - was, now));
         }
         h.balance = a.mur_tokens;
-        if let (Some(was), Some(is)) = (h.money, a.money)
+        // On an RP server the «$» is the cash in hand (a deposit is −, a withdrawal +).
+        let money = lobby.rp.as_ref().filter(|r| r.has_char()).and_then(|r| r.cash).or(a.money);
+        if let (Some(was), Some(is)) = (h.money, money)
             && was != is
         {
             h.money_change = Some((is - was, now));
         }
-        h.money = a.money;
+        h.money = money;
         let admin = a.admin_mode;
         let was = h.admin.replace(admin);
         if was.is_some_and(|was| was != admin) {
@@ -962,6 +964,23 @@ mod tests {
         poll(&mut s, Some(&rich), now);
         let v = right_view(&s, now);
         assert_eq!((v.money, v.money_change), (Some(72_500), Some(60_000)));
+    }
+
+    #[test]
+    fn on_an_rp_server_the_money_chip_is_the_cash_a_deposit_is_minus() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        let mut l = lobby(&[], 40, false);
+        l.account.as_mut().unwrap().money = Some(1000);
+        l.rp = Some(linkomods::Rp { passport: "549537".into(), cash: Some(1000), bank: Some(0), ..linkomods::Rp::default() });
+        poll(&mut s, Some(&l), now);
+        // Paid into the bank: the cash 1 000 → 500, the account's money as it was.
+        l.account.as_mut().unwrap().money = Some(1500);
+        l.rp.as_mut().unwrap().cash = Some(500);
+        poll(&mut s, Some(&l), now);
+        let v = right_view(&s, now);
+        assert_eq!((v.money, v.money_change), (Some(500), Some(-500)));
     }
 
     fn t_(key: &str) -> String {

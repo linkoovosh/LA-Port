@@ -235,8 +235,13 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
         step: g.step,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
         motd: a.motd.clone(),
-        rules: a.rules.iter().take(3).cloned().collect(),
-        name: a.signed_in.clone(),
+        // An RP server sends its rules in its pack, not in the greeting; its player is the character.
+        rules: if a.rules.is_empty() && lobby.rp.is_some() {
+            linkomods::rp_rules().into_iter().map(|(title, _)| title).take(3).collect()
+        } else {
+            a.rules.iter().take(3).cloned().collect()
+        },
+        name: lobby.rp.as_ref().filter(|r| r.has_char()).map_or_else(|| a.signed_in.clone(), |r| r.name()),
         tokens: a.mur_tokens,
         players: lobby.players.max(1),
         f5_locked: !a.locks.is_empty(),

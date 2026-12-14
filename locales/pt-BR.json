@@ -1100,6 +1100,12 @@
         "rp.withdraw.done": "${0} sacados.",
         "rp.withdraw.sub": "Banco → dinheiro",
         "rp.withdraw.text": "Do banco para o bolso. O jogo guarda até $20 000 em dinheiro; o resto fica no servidor.",
-        "rp.revive.nobody": "Ninguém inconsciente por perto."
+        "rp.revive.nobody": "Ninguém inconsciente por perto.",
+        "rp.log.from_account": "Dinheiro da conta para o personagem",
+        "rp.log.money": "Dinheiro alterado",
+        "rp.log.other": "Operação: {0}",
+        "rp.log.someone": "outro jogador",
+        "rp.log.spent": "Gasto no jogo",
+        "rp.log.to_character": "Dinheiro da conta para o personagem"
     }
 }

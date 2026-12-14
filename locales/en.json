@@ -1101,6 +1101,12 @@
         "rp.withdraw.done": "${0} taken out.",
         "rp.withdraw.sub": "Bank → cash",
         "rp.withdraw.text": "From the bank into the pocket. The game holds up to $20 000 in cash; the rest waits on the server.",
-        "rp.revive.nobody": "Nobody near is lying unconscious."
+        "rp.revive.nobody": "Nobody near is lying unconscious.",
+        "rp.log.from_account": "Money from the account to the character",
+        "rp.log.money": "Money changed",
+        "rp.log.other": "Operation: {0}",
+        "rp.log.someone": "another player",
+        "rp.log.spent": "Spent in the game",
+        "rp.log.to_character": "The account's money to the character"
     }
 }

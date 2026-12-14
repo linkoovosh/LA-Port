@@ -1100,6 +1100,12 @@
         "rp.withdraw.done": "Wypłacono ${0}.",
         "rp.withdraw.sub": "Bank → gotówka",
         "rp.withdraw.text": "Z banku do kieszeni. W grze najwyżej $20 000 gotówki, reszta czeka na serwerze.",
-        "rp.revive.nobody": "Nikt w pobliżu nie leży nieprzytomny."
+        "rp.revive.nobody": "Nikt w pobliżu nie leży nieprzytomny.",
+        "rp.log.from_account": "Pieniądze z konta dla postaci",
+        "rp.log.money": "Zmiana pieniędzy",
+        "rp.log.other": "Operacja: {0}",
+        "rp.log.someone": "inny gracz",
+        "rp.log.spent": "Wydane w grze",
+        "rp.log.to_character": "Pieniądze konta dla postaci"
     }
 }

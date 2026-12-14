@@ -1101,6 +1101,12 @@
         "rp.withdraw.done": "${0} çekildi.",
         "rp.withdraw.sub": "Banka → nakit",
         "rp.withdraw.text": "Bankadan cebe. Oyunda en fazla $20 000 nakit olur, kalanı sunucuda bekler.",
-        "rp.revive.nobody": "Yakında baygın yatan kimse yok."
+        "rp.revive.nobody": "Yakında baygın yatan kimse yok.",
+        "rp.log.from_account": "Hesaptan karaktere para",
+        "rp.log.money": "Para değişti",
+        "rp.log.other": "İşlem: {0}",
+        "rp.log.someone": "başka bir oyuncu",
+        "rp.log.spent": "Oyunda harcandı",
+        "rp.log.to_character": "Hesap parası karaktere"
     }
 }
