@@ -5005,10 +5005,25 @@ fn play(
         }
         let mut command = Command::new(&exe);
         command.args(linko::play_args(&l.game_dir)?);
-        // The player's own: more `run` flags, and after `--` the game's.
-        command.args(&l.args);
+        // The player's own: more `run` flags, and after `--` the game's. A `NAME=value` among them
+        // is a variable written where arguments go: it goes into this start's variables instead.
+        let (args, moved) = linko::switches_in_args(&l.args);
+        command.args(&args);
         let notes = linko::environment(&mut command, true, &l.linko, &l.extra, linko_card(l))?;
         job.lock().unwrap().log.extend(notes);
+        if !moved.is_empty() {
+            for (name, value) in &moved {
+                command.env(name, value);
+            }
+            job.lock().unwrap().log.push(format!(
+                "Launch arguments that are variables, put in this start's variables instead (write them in your own settings next time): {}.",
+                moved
+                    .iter()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
         // On a server with accounts the game saves go to a profile of their own, so the online
         // character and the single-player game never write over each other (accounts.rs).
         let (profile, note) = accounts::saves_profile(true);

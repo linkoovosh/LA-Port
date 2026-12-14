@@ -1281,6 +1281,32 @@ fn player_switch(line: &str) -> Option<(String, String)> {
     script_preset::is_switch_name(&name).then(|| (name, value.trim().to_owned()))
 }
 
+/// The player's launch arguments with any `NAME=value` among them taken out: a variable written
+/// where arguments go. A player of 14 Dec 2026 wrote `LARP_D3D12_DRED=1` there, and the build
+/// refused to start at all ("unexpected argument"). A word is one when its name is upper case
+/// (letters, digits, `_`, a letter first); `LARP_` and `DARNER_` become the `VICTORY_` name the
+/// build reads as its own, as a line of «Ваши параметры» does. Returns the arguments left and the
+/// variables, as (name, value).
+pub(crate) fn switches_in_args(args: &[String]) -> (Vec<String>, Vec<(String, String)>) {
+    let mut left = Vec::new();
+    let mut moved = Vec::new();
+    for arg in args {
+        let word = arg.trim().trim_matches('`');
+        let named = word.split_once('=').filter(|(name, _)| {
+            let mut chars = name.chars();
+            chars.next().is_some_and(|c| c.is_ascii_uppercase())
+                && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        });
+        match named {
+            Some((name, value)) => moved.push(
+                player_switch(word).unwrap_or_else(|| (name.to_owned(), value.trim().to_owned())),
+            ),
+            None => left.push(arg.clone()),
+        }
+    }
+    (left, moved)
+}
+
 /// The runner's arguments for a start of the title in `game_dir`.
 pub(crate) fn play_args(game_dir: &Path) -> Result<Vec<std::ffi::OsString>, String> {
     let game = game_dir.join(EXE_NAME);
@@ -1391,8 +1417,23 @@ pub(crate) fn preview(
     let runner = runner_exe();
     let mut command = Command::new(&runner);
     command.args(play_args(game_dir)?);
-    command.args(args);
+    // As a start does: a `NAME=value` among the arguments is a variable of the start.
+    let (args, moved) = switches_in_args(args);
+    command.args(&args);
     let mut notes = environment(&mut command, true, mode, extra, card)?;
+    for (name, value) in &moved {
+        command.env(name, value);
+    }
+    if !moved.is_empty() {
+        notes.push(format!(
+            "Launch arguments that are variables, put in the start's variables instead: {}.",
+            moved
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     // The game saves' profile, as Play sets it (launcher.rs; nothing is asked of a server here).
     let (profile, note) = super::accounts::saves_profile(false);
     if let Some(profile) = profile {
@@ -2451,6 +2492,42 @@ mod tests {
         assert!(with("\"VICTORY_THIN\"", "\"PATH\"").is_err());
         assert!(with("cache-victory-nvidia-b2", "..").is_err());
         assert!(with("02384a60fda6f2d0", "02384a60fda6f2d0,x").is_err());
+    }
+
+    #[test]
+    fn a_variable_among_the_launch_arguments_becomes_a_variable_of_the_start() {
+        // 14 Dec 2026, 21:19: LARP_D3D12_DRED=1 in the arguments, and the build did not start.
+        let args: Vec<String> = [
+            "--fps",
+            "60",
+            "LARP_D3D12_DRED=1",
+            "`DARNER_THIN=1`",
+            "VICTORY_X=a=b",
+            "MY_VAR=2",
+            "--",
+            "-windowed",
+            "lower=1",
+            "Mixed_Case=1",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let (left, moved) = switches_in_args(&args);
+        assert_eq!(
+            left,
+            ["--fps", "60", "--", "-windowed", "lower=1", "Mixed_Case=1"]
+        );
+        assert_eq!(
+            moved,
+            [
+                ("VICTORY_D3D12_DRED".to_owned(), "1".to_owned()),
+                ("VICTORY_THIN".to_owned(), "1".to_owned()),
+                ("VICTORY_X".to_owned(), "a=b".to_owned()),
+                ("MY_VAR".to_owned(), "2".to_owned()),
+            ]
+        );
+        assert_eq!(switches_in_args(&[]), (Vec::new(), Vec::new()));
+        assert_eq!(switches_in_args(&["=1".to_owned()]).1, []);
     }
 
     #[test]
