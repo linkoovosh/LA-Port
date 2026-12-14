@@ -481,6 +481,9 @@ pub(in crate::settings) struct ChatLine {
     pub(in crate::settings) ch: String,
     /// `/try`: whether it came off (the server decides); `None` for any other line.
     pub(in crate::settings) ok: Option<bool>,
+    /// An RP line as the server words it (`line=`, world-sync 22740a8): shown as it is, so it reads
+    /// the same for everyone; empty from a mod that does not give it.
+    pub(in crate::settings) line: String,
     pub(in crate::settings) name: String,
     pub(in crate::settings) admin: bool,
     pub(in crate::settings) mine: bool,
@@ -765,6 +768,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "name" => l.name = v,
                     "admin" => l.admin = v == "1",
                     "mine" => l.mine = v == "1",
+                    "line" => l.line = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
                     "ok" => l.ok = match v.as_str() {
                         "1" => Some(true),
                         "0" => Some(false),

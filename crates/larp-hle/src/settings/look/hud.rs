@@ -449,8 +449,24 @@ impl ChatShown {
     }
 }
 
-/// An RP chat line as shown, by its channel; `None` for a line of the ordinary chat.
+/// An RP chat line as shown, by its channel; `None` for a line of the ordinary chat. The server's
+/// own wording (`line`) is the text when it gives one, in the channel's look.
 fn rp_shown(l: &linkomods::ChatLine) -> Option<ChatShown> {
+    let shown = rp_built(l)?;
+    if l.line.is_empty() {
+        return Some(shown);
+    }
+    // `/try`: the server's line holds the outcome; its colour says it.
+    let tone = match (l.ch.as_str(), l.ok) {
+        ("try", Some(true)) => OK,
+        ("try", Some(false)) => BAD,
+        _ => shown.tone,
+    };
+    Some(ChatShown { name: String::new(), text: l.line.clone(), tone, tail: None, ..shown })
+}
+
+/// An RP chat line put together here, by its channel.
+fn rp_built(l: &linkomods::ChatLine) -> Option<ChatShown> {
     let me_tone = ACCENT_FG;
     let name_tone = if l.mine { WHITE } else { ACCENT_FG };
     let f = |key: &str| larp_core::i18n::format(key, &[&l.name]);
@@ -1016,6 +1032,12 @@ mod tests {
         assert_eq!(rp_shown(&line("ooc", None)).unwrap().tone, GREY);
         assert_eq!(rp_shown(&line("shout", None)).unwrap().name, larp_core::i18n::format("chat.rp.shouts", &[&"Иван Петров"]));
         assert!(rp_shown(&line("all", None)).is_none(), "the ordinary chat's lines as before");
+        // The server's wording, when it gives one: shown as it is, in the channel's look.
+        let worded = ChatLine { line: "* Иван Петров пытается открыть дверь (удачно)".into(), ..line("try", Some(true)) };
+        let shown = rp_shown(&worded).unwrap();
+        assert_eq!((shown.text.as_str(), shown.tone, shown.italic, shown.tail.is_none()), ("* Иван Петров пытается открыть дверь (удачно)", OK, true, true));
+        let ooc = rp_shown(&ChatLine { line: "(( Иван Петров: лаг ))".into(), ..line("ooc", None) }).unwrap();
+        assert_eq!((ooc.text.as_str(), ooc.tone), ("(( Иван Петров: лаг ))", GREY));
         // Typed and sent on an RP server: the channel from the command; Tab completes it.
         let mut s = state();
         let mut l = lobby(&[], 40, false);
@@ -1105,7 +1127,7 @@ mod tests {
         l.chat.as_mut().unwrap().lines = vec![
             ChatLine { n: 1, at, ch: "all".into(), name: "Миша".into(), text: "кто на пирс?".into(), ..ChatLine::default() },
             ChatLine { n: 2, at, ch: "near".into(), name: "Оля".into(), text: "я тут, жду у входа".into(), ..ChatLine::default() },
-            ChatLine { n: 3, at, ch: "all".into(), name: "Linko".into(), admin: true, mine: true, text: "через 10 минут гонка от аэропорта, кто едет — пишите".into(), ok: None },
+            ChatLine { n: 3, at, ch: "all".into(), name: "Linko".into(), admin: true, mine: true, text: "через 10 минут гонка от аэропорта, кто едет — пишите".into(), ok: None, line: String::new() },
         ];
         poll(&mut s, Some(&l), now);
         let mut l2 = l.clone();
