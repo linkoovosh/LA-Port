@@ -119,6 +119,12 @@ fn press(s: &mut State, b: Button, a: &Account) {
             Ok(_) => {
                 s.menu.note = None;
                 s.menu.look.welcome.answered = Some(std::time::Instant::now());
+                // An RP server with no character yet: «Новый персонаж» next (its own window,
+                // the look after it), not «Изменить внешность?».
+                if linkomods::lobby().and_then(|l| l.rp).is_some_and(|r| r.need_char) {
+                    super::super::menu::close(s);
+                    return;
+                }
                 s.menu.look.greet.step = Step::Look;
                 s.menu.look.greet.focus = 1;
             }

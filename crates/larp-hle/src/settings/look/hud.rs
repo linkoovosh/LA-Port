@@ -10,6 +10,11 @@
 //!   ten seconds after it came (first to 55 %, then wholly); open with T: the last lines on a
 //!   ground, a field with «Всем | Рядом» (Tab), the text and «15/200», Enter sends, ↑ the last
 //!   message again, Esc shuts. The server's refusals (too often, muted) are a red line.
+//! * On an RP server (the mod's `[rp]`) the chat is the RP one: plain text is speech near by,
+//!   `/me` an action (italic, «* Иван Петров …»), `/do` a description (in brackets), `/s` a shout,
+//!   `/w` a whisper, `/b` out of role (grey, «(( … ))»), `/try` an attempt the server decides
+//!   («— Удачно», «— Неудачно»). A `/` opens the list of commands above the field; Tab completes
+//!   the first. The field says where the message goes instead of «Всем | Рядом».
 //!
 //! The mod writes the status file once a second; what changed is painted again then, and as the
 //! notices and lines age (`tick`).
@@ -35,6 +40,60 @@ const LINE_DIM: u64 = 2;
 const CHAT_MOST: usize = 200;
 /// Lines shown at rest, and in the open window.
 const AT_REST: usize = 8;
+
+/// The RP chat's commands: what is typed, the channel the mod is told, the words that say it.
+const RP_COMMANDS: [(&str, &str, &str); 6] = [
+    ("/me", "me", "chat.rp.cmd.me"),
+    ("/do", "do", "chat.rp.cmd.do"),
+    ("/s", "shout", "chat.rp.cmd.s"),
+    ("/w", "whisper", "chat.rp.cmd.w"),
+    ("/b", "ooc", "chat.rp.cmd.b"),
+    ("/try", "try", "chat.rp.cmd.try"),
+];
+
+/// Out-of-role lines (`/b`): grey.
+const GREY: Rgb = (0xA4, 0xA2, 0xAA);
+
+/// What is typed in the RP chat as the mod is told it: the channel and the text without the
+/// command (plain text is speech, `say`), or why it cannot be sent.
+pub(in crate::settings) fn rp_channel(input: &str) -> Result<(&'static str, String), String> {
+    let input = input.trim();
+    let Some(rest) = input.strip_prefix('/') else { return Ok(("say", input.to_owned())) };
+    let (word, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let word = format!("/{}", word.to_lowercase());
+    let Some((_, ch, _)) = RP_COMMANDS.iter().find(|(c, _, _)| *c == word) else {
+        return Err(larp_core::i18n::format("chat.rp.unknown", &[&word]));
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(larp_core::i18n::format("chat.rp.empty", &[&word]));
+    }
+    Ok((ch, text.to_owned()))
+}
+
+/// The commands that fit what is typed («/» lists them all), while the command is being typed:
+/// the command and what it does.
+fn rp_hints(input: &str) -> Vec<(String, String)> {
+    let Some(rest) = input.strip_prefix('/') else { return Vec::new() };
+    if rest.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    let want = format!("/{}", rest.to_lowercase());
+    RP_COMMANDS.iter().filter(|(c, _, _)| c.starts_with(&want)).map(|(c, _, key)| ((*c).to_owned(), t(key).to_owned())).collect()
+}
+
+/// Where a message typed so far goes, in the player's words («Речь рядом», «Действие /me»).
+fn rp_where(input: &str) -> String {
+    let ch = match rp_channel(input) {
+        Ok((ch, _)) => ch,
+        Err(_) => {
+            // A command half typed: the one it will be, else speech.
+            let word = input.split_whitespace().next().unwrap_or("").to_lowercase();
+            RP_COMMANDS.iter().find(|(c, _, _)| *c == word).map_or("say", |(_, ch, _)| *ch)
+        }
+    };
+    t(&format!("chat.rp.ch.{ch}")).to_owned()
+}
 
 /// A notice's kind: its colour and its sign.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +168,8 @@ pub(in crate::settings) struct Hud {
     own_error: Option<(String, u64)>,
     /// Whether the HUD is for this game now (a LinkoArts server with accounts).
     on: bool,
+    /// The server is an RP one (the mod's `[rp]`): the chat is the RP chat.
+    pub(in crate::settings) rp: bool,
     /// Home is open: the balance shows.
     pub(in crate::settings) home: bool,
     /// What was painted last at the top right and on the left, by what they show.
@@ -200,6 +261,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         }
     }
     h.chat = lobby.chat.clone();
+    h.rp = lobby.rp.is_some();
     if h.chat.is_none() {
         h.chat_open = false;
     }
@@ -225,6 +287,7 @@ fn chat_refusal(code: &str, retry_ms: Option<u64>) -> String {
         "chat_too_long" => t("chat.refused.chat_too_long").to_owned(),
         "muted" => t("chat.refused.muted").to_owned(),
         "not_connected" => t("chat.refused.not_connected").to_owned(),
+        "too_far" | "not_rp" | "bad_channel" => t("chat.refused.bad_channel").to_owned(),
         other => larp_core::i18n::format("chat.refused.other", &[&other]),
     }
 }
@@ -248,9 +311,7 @@ pub(in crate::settings) fn close_chat(s: &mut State) {
 
 /// The field's keys, newly down (`shift`: a Shift key is held). Whether the chat is still open.
 pub(in crate::settings) fn chat_keys(s: &mut State, fresh: &[u8], shift: bool) -> bool {
-    chat_keys_with(s, fresh, shift, typed_char, |text, near| {
-        linkomods::multi_command("chat", &[("ch", if near { "near" } else { "all" }), ("text", text)])
-    })
+    chat_keys_with(s, fresh, shift, typed_char, |ch, text| linkomods::multi_command("chat", &[("ch", ch), ("text", text)]))
 }
 
 fn chat_keys_with(
@@ -258,7 +319,7 @@ fn chat_keys_with(
     fresh: &[u8],
     shift: bool,
     typed: fn(u8, bool) -> Option<char>,
-    send: impl Fn(&str, bool) -> Result<u64, String>,
+    send: impl Fn(&str, &str) -> Result<u64, String>,
 ) -> bool {
     let h = &mut s.menu.look.hud;
     for &vk in fresh {
@@ -270,7 +331,9 @@ fn chat_keys_with(
             0x0D => {
                 let text = h.input.trim().to_owned();
                 if !text.is_empty() {
-                    match send(&text, h.near) {
+                    // The RP chat: the command picks the channel; a wrong one is said, not sent.
+                    let order = if h.rp { rp_channel(&text) } else { Ok((if h.near { "near" } else { "all" }, text.clone())) };
+                    match order.and_then(|(ch, said)| send(ch, &said)) {
                         Ok(id) => {
                             h.asked = Some(id);
                             h.own_error = None;
@@ -286,6 +349,12 @@ fn chat_keys_with(
                 h.input.clear();
                 h.chat_open = false;
                 break;
+            }
+            // The RP chat: Tab completes the command being typed.
+            0x09 if h.rp => {
+                if let Some((cmd, _)) = rp_hints(&h.input).into_iter().next() {
+                    h.input = format!("{cmd} ");
+                }
             }
             0x09 => h.near = !h.near,
             0x08 => {
@@ -315,7 +384,7 @@ fn chat_keys_with(
 
 /// The character a key writes on the game window's keyboard layout, Shift as held.
 #[cfg(windows)]
-fn typed_char(vk: u8, shift: bool) -> Option<char> {
+pub(in crate::settings) fn typed_char(vk: u8, shift: bool) -> Option<char> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     if !matches!(vk, 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2) {
@@ -338,7 +407,7 @@ fn typed_char(vk: u8, shift: bool) -> Option<char> {
 }
 
 #[cfg(not(windows))]
-fn typed_char(vk: u8, shift: bool) -> Option<char> {
+pub(in crate::settings) fn typed_char(vk: u8, shift: bool) -> Option<char> {
     match vk {
         0x20 => Some(' '),
         0x30..=0x39 => Some(vk as char),
@@ -360,7 +429,8 @@ struct RightView {
     text: f32,
 }
 
-/// One chat line as shown: its tag, the name and its tone, the text, how solid.
+/// One chat line as shown: its tag, the name and its tone, the text (italic for an RP action),
+/// what follows it in a tone of its own (`/try`'s outcome, `/do`'s author), how solid.
 #[derive(Clone, PartialEq)]
 struct ChatShown {
     tag: Option<(String, Rgb)>,
@@ -368,7 +438,55 @@ struct ChatShown {
     name_tone: Rgb,
     text: String,
     tone: Rgb,
+    italic: bool,
+    tail: Option<(String, Rgb)>,
     alpha: f32,
+}
+
+impl ChatShown {
+    fn plain(name: String, name_tone: Rgb, text: String, tone: Rgb) -> ChatShown {
+        ChatShown { tag: None, name, name_tone, text, tone, italic: false, tail: None, alpha: 1.0 }
+    }
+}
+
+/// An RP chat line as shown, by its channel; `None` for a line of the ordinary chat. The server's
+/// own wording (`line`) is the text when it gives one, in the channel's look.
+fn rp_shown(l: &linkomods::ChatLine) -> Option<ChatShown> {
+    let shown = rp_built(l)?;
+    if l.line.is_empty() {
+        return Some(shown);
+    }
+    // `/try`: the server's line holds the outcome; its colour says it.
+    let tone = match (l.ch.as_str(), l.ok) {
+        ("try", Some(true)) => OK,
+        ("try", Some(false)) => BAD,
+        _ => shown.tone,
+    };
+    Some(ChatShown { name: String::new(), text: l.line.clone(), tone, tail: None, ..shown })
+}
+
+/// An RP chat line put together here, by its channel.
+fn rp_built(l: &linkomods::ChatLine) -> Option<ChatShown> {
+    let me_tone = ACCENT_FG;
+    let name_tone = if l.mine { WHITE } else { ACCENT_FG };
+    let f = |key: &str| larp_core::i18n::format(key, &[&l.name]);
+    Some(match l.ch.as_str() {
+        "say" => ChatShown::plain(l.name.clone(), name_tone, l.text.clone(), FG),
+        "shout" => ChatShown { tag: Some((t("chat.rp.tag.shout").to_owned(), WARN)), ..ChatShown::plain(f("chat.rp.shouts"), name_tone, l.text.clone(), WHITE) },
+        "whisper" => ChatShown::plain(f("chat.rp.whispers"), name_tone, l.text.clone(), DIM),
+        "me" => ChatShown { italic: true, ..ChatShown::plain(String::new(), me_tone, format!("* {} {}", l.name, l.text), me_tone) },
+        "do" => ChatShown {
+            italic: true,
+            tail: Some((format!(" — {}", l.name), DIM)),
+            ..ChatShown::plain(String::new(), me_tone, format!("({})", l.text), (0xD8, 0xD0, 0xFF))
+        },
+        "try" => {
+            let tail = l.ok.map(|ok| if ok { (format!(" — {}", t("chat.rp.try.ok")), OK) } else { (format!(" — {}", t("chat.rp.try.no")), BAD) });
+            ChatShown { italic: true, tail, ..ChatShown::plain(String::new(), me_tone, format!("* {} {}", l.name, l.text), me_tone) }
+        }
+        "ooc" => ChatShown { tag: Some((t("chat.rp.tag.ooc").to_owned(), GREY)), ..ChatShown::plain(String::new(), GREY, format!("(( {}: {} ))", l.name, l.text), GREY) },
+        _ => return None,
+    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -378,6 +496,9 @@ struct LeftView {
     input: String,
     near: bool,
     muted: Option<String>,
+    /// The RP chat: where the message goes («Речь рядом»), and the commands that fit what is typed.
+    rp: Option<String>,
+    hints: Vec<(String, String)>,
     text: f32,
 }
 
@@ -415,6 +536,12 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
         .lines
         .iter()
         .map(|l| {
+            if let Some(mut shown) = rp_shown(l) {
+                if l.admin {
+                    shown.tag = Some((t("chat.tag.admin").to_owned(), WARN));
+                }
+                return (l.at, shown);
+            }
             let (tag, name_tone) = if l.admin {
                 (Some((t("chat.tag.admin").to_owned(), WARN)), WARN)
             } else if l.ch == "near" {
@@ -422,17 +549,17 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
             } else {
                 (None, if l.mine { WHITE } else { ACCENT_FG })
             };
-            (l.at, ChatShown { tag, name: l.name.clone(), name_tone, text: l.text.clone(), tone: FG, alpha: 1.0 })
+            (l.at, ChatShown { tag, ..ChatShown::plain(l.name.clone(), name_tone, l.text.clone(), FG) })
         })
         .collect();
     // The server's refusal (once, for the line it came with), or the mod's own.
     if !chat.error_code.is_empty() {
         let text = if chat.error_text.is_empty() { chat_refusal(&chat.error_code, chat.retry_ms) } else { chat.error_text.clone() };
         let at = chat.lines.last().map_or(now_unix, |l| l.at.max(now_unix.saturating_sub(LINE_FOR)));
-        lines.push((at, ChatShown { tag: None, name: String::new(), name_tone: BAD, text, tone: BAD, alpha: 1.0 }));
+        lines.push((at, ChatShown::plain(String::new(), BAD, text, BAD)));
     }
     if let Some((why, at)) = &h.own_error {
-        lines.push((*at, ChatShown { tag: None, name: String::new(), name_tone: BAD, text: why.clone(), tone: BAD, alpha: 1.0 }));
+        lines.push((*at, ChatShown::plain(String::new(), BAD, why.clone(), BAD)));
     }
     let open = h.chat_open;
     let shown: Vec<ChatShown> = lines
@@ -462,7 +589,9 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
             (left > 0).then(|| larp_core::i18n::format("chat.muted", &[&left.div_ceil(60)]))
         }
     };
-    Some(LeftView { open, lines: shown, input: h.input.clone(), near: h.near, muted, text: text_size(s).2 })
+    let rp = h.rp.then(|| rp_where(&h.input));
+    let hints = if h.rp && open { rp_hints(&h.input) } else { Vec::new() };
+    Some(LeftView { open, lines: shown, input: h.input.clone(), near: h.near, muted, rp, hints, text: text_size(s).2 })
 }
 
 /// Paints again what changed.
@@ -482,12 +611,14 @@ fn repaint(s: &mut State, now: Instant) {
     let left = if on { left_view(s, unix_now()) } else { None }.filter(|v| v.open || !v.lines.is_empty());
     let key = left.as_ref().map_or(String::new(), |v| {
         format!(
-            "{}|{}|{}|{:?}|{:?}",
+            "{}|{}|{}|{:?}|{:?}|{:?}|{:?}",
             v.open,
             v.input,
             v.near,
             v.muted,
-            v.lines.iter().map(|l| (&l.name, &l.text, (l.alpha * 100.0) as u32)).collect::<Vec<_>>()
+            v.rp,
+            v.hints,
+            v.lines.iter().map(|l| (&l.name, &l.text, &l.tail, (l.alpha * 100.0) as u32)).collect::<Vec<_>>()
         )
     });
     if key != s.menu.look.hud.left {
@@ -617,17 +748,24 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let (fy0, fy1) = (y1 - geo.s(70.0), y1 - geo.s(14.0));
         c.round_rect(pad, fy0, w - pad, fy1, geo.s(12.0), (0x1A, 0x18, 0x22), 1.0);
         c.round_outline(pad, fy0, w - pad, fy1, geo.s(12.0), geo.s(2.0), FOCUS, 0.75);
-        // «Всем | Рядом».
+        // «Всем | Рядом»; in the RP chat where the message goes.
         let mut x = pad + geo.s(10.0);
         let seg_font = (HEAD_FACE, geo.px(17.0), 600);
-        for (near, key) in [(false, "chat.all"), (true, "chat.near")] {
-            let label = t(key);
-            let lw = c.width(label, seg_font) + geo.s(24.0);
-            if v.near == near {
-                c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), ACCENT, 1.0);
-            }
-            c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, label, seg_font, if v.near == near { WHITE } else { DIM });
+        if let Some(rp) = &v.rp {
+            let lw = c.width(rp, seg_font) + geo.s(24.0);
+            c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), ACCENT, 1.0);
+            c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, rp, seg_font, WHITE);
             x += lw + geo.s(4.0);
+        } else {
+            for (near, key) in [(false, "chat.all"), (true, "chat.near")] {
+                let label = t(key);
+                let lw = c.width(label, seg_font) + geo.s(24.0);
+                if v.near == near {
+                    c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), ACCENT, 1.0);
+                }
+                c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, label, seg_font, if v.near == near { WHITE } else { DIM });
+                x += lw + geo.s(4.0);
+            }
         }
         let count = format!("{}/{}", v.input.chars().count(), CHAT_MOST);
         let small = (BODY_FACE, geo.px(14.0), 400);
@@ -636,7 +774,7 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let room = w - pad - geo.s(24.0) - cw - x - geo.s(8.0);
         let (shown, tone) = match (&v.muted, v.input.is_empty()) {
             (Some(m), _) => (m.clone(), WARN),
-            (None, true) => (t("chat.placeholder").to_owned(), FG4),
+            (None, true) => (t(if v.rp.is_some() { "chat.rp.placeholder" } else { "chat.placeholder" }).to_owned(), FG4),
             (None, false) => (format!("{}▏", v.input), FG),
         };
         // The end of a long text, so what is typed shows.
@@ -646,7 +784,7 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         }
         c.text(x + geo.s(6.0), (fy0 + fy1) / 2.0, &shown, font, tone);
         // The keys under the field.
-        let keys = t("chat.keys");
+        let keys = t(if v.rp.is_some() { "chat.rp.keys" } else { "chat.keys" });
         c.text(pad, y1 + geo.s(22.0), keys, (BODY_FACE, geo.px(15.0), 400), DIM);
         fy0 - geo.s(12.0)
     } else {
@@ -656,7 +794,9 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let room = w - pad * 2.0;
     type Row = (f32, Vec<(f32, String, Font, Rgb)>, Option<(String, Rgb)>);
     let mut fixed: Vec<Row> = Vec::new();
+    let italic = (ITALIC_FACE, geo.px(19.0), 400);
     for l in &v.lines {
+        let font = if l.italic { italic } else { font };
         let tag_w = l.tag.as_ref().map_or(0.0, |(t, _)| c.width(t, tag_font) + geo.s(18.0));
         let mut x = tag_w;
         let mut first = Vec::new();
@@ -670,12 +810,27 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         if wrapped.is_empty() {
             fixed.push((l.alpha, std::mem::take(&mut first), l.tag.clone()));
         }
+        let last = wrapped.len().saturating_sub(1);
         for (j, line) in wrapped.into_iter().enumerate() {
-            if j == 0 {
-                first.push((x, line, font, l.tone));
-                fixed.push((l.alpha, std::mem::take(&mut first), l.tag.clone()));
-            } else {
-                fixed.push((l.alpha, vec![(0.0, line, font, l.tone)], None));
+            let at = if j == 0 { x } else { 0.0 };
+            let end = at + c.width(&line, font);
+            let mut pieces = if j == 0 { std::mem::take(&mut first) } else { Vec::new() };
+            pieces.push((at, line, font, l.tone));
+            // What follows the text (`/try`'s outcome): on its last line if it fits, else under it.
+            let mut under = None;
+            if j == last
+                && let Some((tail, tone)) = &l.tail
+            {
+                let tw = c.width(tail, font);
+                if end + tw <= room {
+                    pieces.push((end, tail.clone(), font, *tone));
+                } else {
+                    under = Some((tail.trim_start().to_owned(), *tone));
+                }
+            }
+            fixed.push((l.alpha, pieces, if j == 0 { l.tag.clone() } else { None }));
+            if let Some((tail, tone)) = under {
+                fixed.push((l.alpha, vec![(0.0, tail, font, tone)], None));
             }
         }
     }
@@ -698,6 +853,25 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         }
         bands.push((y - line_h / 2.0, y + line_h / 2.0, *alpha));
         y += line_h;
+    }
+    // The RP chat's commands that fit what is typed, over the lines above the field.
+    if v.open && !v.hints.is_empty() {
+        let row_h = geo.s(34.0);
+        let (y1, x1) = (lines_bottom - geo.s(4.0), w - pad);
+        let y0 = y1 - row_h * v.hints.len() as f32 - geo.s(16.0);
+        c.round_rect(pad, y0, x1, y1, geo.s(12.0), (0x1A, 0x18, 0x22), 1.0);
+        c.round_outline(pad, y0, x1, y1, geo.s(12.0), geo.s(1.0), WHITE, 0.12);
+        let cmd_font = (HEAD_FACE, geo.px(18.0), 600);
+        let what_font = (BODY_FACE, geo.px(17.0), 400);
+        for (i, (cmd, what)) in v.hints.iter().enumerate() {
+            let mid = y0 + geo.s(8.0) + row_h * i as f32 + row_h / 2.0;
+            if i == 0 {
+                c.round_rect(pad + geo.s(6.0), mid - row_h / 2.0 + geo.s(2.0), x1 - geo.s(6.0), mid + row_h / 2.0 - geo.s(2.0), geo.s(8.0), ACCENT, 0.35);
+            }
+            c.text(pad + geo.s(16.0), mid, cmd, cmd_font, ACCENT_FG);
+            let what = c.fitted(what, what_font, x1 - pad - geo.s(110.0));
+            c.text(pad + geo.s(90.0), mid, &what, what_font, FG);
+        }
     }
     let mut px = clear_where_unpainted(&mut c);
     // Lines going away: less solid.
@@ -802,8 +976,8 @@ mod tests {
         assert!(open_chat(&mut s));
         let sent = std::cell::RefCell::new(Vec::new());
         let typed = |vk: u8, shift: bool| typed_char_ascii(vk, shift);
-        let send = |text: &str, near: bool| {
-            sent.borrow_mut().push((text.to_owned(), near));
+        let send = |ch: &str, text: &str| {
+            sent.borrow_mut().push((text.to_owned(), ch == "near"));
             Ok(9)
         };
         // «Hi», Tab to «Рядом», Enter.
@@ -825,6 +999,78 @@ mod tests {
         assert_eq!(at(LINE_FOR), Some(0.55));
         assert_eq!(at(LINE_FOR + LINE_DIM), None);
         assert_eq!(left_view(&s, now).unwrap().lines[0].tag.as_ref().map(|t| t.0.clone()), Some(t_("chat.tag.near")));
+    }
+
+    #[test]
+    fn the_rp_chat_takes_its_commands_shows_them_and_completes_them() {
+        let _g = crate::settings::test_globals();
+        assert_eq!(rp_channel("привет всем"), Ok(("say", "привет всем".to_owned())));
+        assert_eq!(rp_channel("/me достал телефон"), Ok(("me", "достал телефон".to_owned())));
+        assert_eq!(rp_channel("/DO Телефон в руке"), Ok(("do", "Телефон в руке".to_owned())));
+        assert_eq!(rp_channel("/s Стоять!"), Ok(("shout", "Стоять!".to_owned())));
+        assert_eq!(rp_channel("/w тише"), Ok(("whisper", "тише".to_owned())));
+        assert_eq!(rp_channel("/b лагает"), Ok(("ooc", "лагает".to_owned())));
+        assert_eq!(rp_channel("/try открыть дверь"), Ok(("try", "открыть дверь".to_owned())));
+        assert_eq!(rp_channel("/me"), Err(larp_core::i18n::format("chat.rp.empty", &[&"/me"])));
+        assert_eq!(rp_channel("/fly вверх"), Err(larp_core::i18n::format("chat.rp.unknown", &[&"/fly"])));
+        assert_eq!(rp_hints("/").len(), RP_COMMANDS.len());
+        assert_eq!(rp_hints("/t").iter().map(|h| h.0.as_str()).collect::<Vec<_>>(), ["/try"]);
+        assert!(rp_hints("/me ").is_empty() && rp_hints("привет").is_empty());
+        assert_eq!(rp_where("/s ага"), t("chat.rp.ch.shout"));
+        assert_eq!(rp_where("/tr"), t("chat.rp.ch.say"), "half a command: speech until it is one");
+        // The lines as shown: /me italic with the name in it, /do in brackets with the author after,
+        // /try with its outcome, /b grey.
+        let line = |ch: &str, ok: Option<bool>| ChatLine { n: 1, at: 0, ch: ch.into(), name: "Иван Петров".into(), text: "открыть дверь".into(), ok, ..ChatLine::default() };
+        let me = rp_shown(&line("me", None)).unwrap();
+        assert!(me.italic && me.text == "* Иван Петров открыть дверь" && me.name.is_empty());
+        let d = rp_shown(&line("do", None)).unwrap();
+        assert_eq!((d.text.as_str(), d.tail.as_ref().map(|t| t.0.as_str())), ("(открыть дверь)", Some(" — Иван Петров")));
+        let ok = rp_shown(&line("try", Some(true))).unwrap();
+        assert_eq!(ok.tail, Some((format!(" — {}", t("chat.rp.try.ok")), OK)));
+        assert_eq!(rp_shown(&line("try", Some(false))).unwrap().tail.unwrap().1, BAD);
+        assert_eq!(rp_shown(&line("try", None)).unwrap().tail, None, "the outcome not come yet");
+        assert_eq!(rp_shown(&line("ooc", None)).unwrap().tone, GREY);
+        assert_eq!(rp_shown(&line("shout", None)).unwrap().name, larp_core::i18n::format("chat.rp.shouts", &[&"Иван Петров"]));
+        assert!(rp_shown(&line("all", None)).is_none(), "the ordinary chat's lines as before");
+        // The server's wording, when it gives one: shown as it is, in the channel's look.
+        let worded = ChatLine { line: "* Иван Петров пытается открыть дверь (удачно)".into(), ..line("try", Some(true)) };
+        let shown = rp_shown(&worded).unwrap();
+        assert_eq!((shown.text.as_str(), shown.tone, shown.italic, shown.tail.is_none()), ("* Иван Петров пытается открыть дверь (удачно)", OK, true, true));
+        let ooc = rp_shown(&ChatLine { line: "(( Иван Петров: лаг ))".into(), ..line("ooc", None) }).unwrap();
+        assert_eq!((ooc.text.as_str(), ooc.tone), ("(( Иван Петров: лаг ))", GREY));
+        // Typed and sent on an RP server: the channel from the command; Tab completes it.
+        let mut s = state();
+        let mut l = lobby(&[], 40, false);
+        l.rp = Some(linkomods::Rp::default());
+        poll(&mut s, Some(&l), Instant::now());
+        assert!(s.menu.look.hud.rp);
+        assert!(open_chat(&mut s));
+        let sent = std::cell::RefCell::new(Vec::new());
+        let typed = |vk: u8, shift: bool| match vk {
+            0xBF => Some('/'),
+            0x20 => Some(' '),
+            _ => typed_char_ascii(vk, shift),
+        };
+        let send = |ch: &str, text: &str| {
+            sent.borrow_mut().push((ch.to_owned(), text.to_owned()));
+            Ok(3)
+        };
+        chat_keys_with(&mut s, &[0xBF, 0x54, 0x09], false, typed, send);
+        assert_eq!(s.menu.look.hud.input, "/try ");
+        assert_eq!(left_view(&s, unix_now()).unwrap().rp.as_deref(), Some(t("chat.rp.ch.try")));
+        chat_keys_with(&mut s, &[0x48, 0x49, 0x0D], false, typed, send);
+        assert_eq!(sent.borrow().as_slice(), [("try".to_owned(), "hi".to_owned())]);
+        // A wrong command is said, not sent.
+        open_chat(&mut s);
+        chat_keys_with(&mut s, &[0xBF, 0x51, 0x20, 0x48, 0x0D], false, typed, send);
+        assert_eq!(sent.borrow().len(), 1);
+        assert_eq!(s.menu.look.hud.own_error.as_ref().map(|e| e.0.clone()), Some(larp_core::i18n::format("chat.rp.unknown", &[&"/q"])));
+        // The open RP chat with its list of commands paints.
+        open_chat(&mut s);
+        s.menu.look.hud.input = "/".into();
+        let v = left_view(&s, unix_now()).unwrap();
+        assert_eq!(v.hints.len(), RP_COMMANDS.len());
+        assert!(paint_left(&v, 1080).is_some());
     }
 
     fn typed_char_ascii(vk: u8, shift: bool) -> Option<char> {
@@ -881,7 +1127,7 @@ mod tests {
         l.chat.as_mut().unwrap().lines = vec![
             ChatLine { n: 1, at, ch: "all".into(), name: "Миша".into(), text: "кто на пирс?".into(), ..ChatLine::default() },
             ChatLine { n: 2, at, ch: "near".into(), name: "Оля".into(), text: "я тут, жду у входа".into(), ..ChatLine::default() },
-            ChatLine { n: 3, at, ch: "all".into(), name: "Linko".into(), admin: true, mine: true, text: "через 10 минут гонка от аэропорта, кто едет — пишите".into() },
+            ChatLine { n: 3, at, ch: "all".into(), name: "Linko".into(), admin: true, mine: true, text: "через 10 минут гонка от аэропорта, кто едет — пишите".into(), ok: None, line: String::new() },
         ];
         poll(&mut s, Some(&l), now);
         let mut l2 = l.clone();
@@ -906,6 +1152,27 @@ mod tests {
         s.menu.look.hud.chat_open = true;
         s.menu.look.hud.input = "где старт гонки?".into();
         save("hud-chat-open", paint_left(&left_view(&s, unix_now()).unwrap(), 1080).unwrap());
+        // The RP chat.
+        let mut r = l.clone();
+        r.rp = Some(linkomods::Rp::default());
+        let line = |n: u64, ch: &str, name: &str, text: &str, ok: Option<bool>| ChatLine { n, at, ch: ch.into(), name: name.into(), text: text.into(), ok, ..ChatLine::default() };
+        r.chat.as_mut().unwrap().lines = vec![
+            line(1, "say", "Анна Смирнова", "Добрый вечер. Документы есть?", None),
+            line(2, "me", "Иван Петров", "достал паспорт из кармана и протянул", None),
+            line(3, "do", "Иван Петров", "В паспорте фото и печать", None),
+            line(4, "try", "Анна Смирнова", "незаметно забрать паспорт", Some(false)),
+            line(5, "shout", "Иван Петров", "Эй, отдай!", None),
+            line(6, "whisper", "Анна Смирнова", "тише, тут полиция", None),
+            line(7, "ooc", "Иван Петров", "у меня лаг, секунду", None),
+        ];
+        poll(&mut s, Some(&r), now);
+        s.menu.look.hud.chat_open = false;
+        save("hud-rp-chat-rest", paint_left(&left_view(&s, unix_now()).unwrap(), 1080).unwrap());
+        s.menu.look.hud.chat_open = true;
+        s.menu.look.hud.input = "/".into();
+        save("hud-rp-chat-commands", paint_left(&left_view(&s, unix_now()).unwrap(), 1080).unwrap());
+        s.menu.look.hud.input = "/me смотрит на часы".into();
+        save("hud-rp-chat-me", paint_left(&left_view(&s, unix_now()).unwrap(), 1080).unwrap());
         larp_core::i18n::set_language(None);
     }
 }

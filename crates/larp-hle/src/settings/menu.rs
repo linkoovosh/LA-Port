@@ -573,6 +573,54 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
     if s.menu.look.heap.open && super::look::heap::poll(s) {
         show(s);
     }
+    // LinkoArts: an RP server's window (the new character, knocked out, cash offered) opens by
+    // itself and takes every key while open; knocked out, T opens the chat from it and it comes
+    // back once the chat shuts (`super::look::rp`).
+    if !classic(s) {
+        if super::look::rp::tick(s, now) && s.menu.open {
+            show(s);
+        }
+        // Shut by itself: the menu it was shuts too (unless another of ours took its place).
+        if std::mem::take(&mut s.menu.look.rp.shut_self) && s.menu.open && !s.menu.look.player.open && !s.menu.look.greet.open && !s.menu.look.hud.chat_open {
+            close(s);
+        }
+        if s.menu.look.rp.due && !s.menu.look.hud.chat_open {
+            s.menu.look.player.open = false;
+            s.menu.look.greet.open = false;
+            s.menu.look.typing = None;
+            super::look::rp::open(s);
+            open_ours(s, held);
+            return true;
+        }
+        if s.menu.look.rp.open && !s.menu.look.hud.chat_open {
+            let fresh: Vec<u8> = raw_vks.iter().copied().filter(|vk| !before.contains(vk)).collect();
+            let shift = raw_vks.iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
+            s.menu.held = held;
+            if fresh.contains(&CHAT_VK) && s.menu.look.rp.face == super::look::rp::Face::Downed {
+                s.menu.look.rp.open = false;
+                s.menu.look.rp.due = true;
+                if super::look::hud::open_chat(s) {
+                    overlay::hide();
+                    return true;
+                }
+                s.menu.look.rp.open = true;
+                s.menu.look.rp.due = false;
+            }
+            let mut changed = !fresh.is_empty() && super::look::rp::keys(s, &fresh, shift);
+            for ev in super::look::take_mouse() {
+                changed |= super::look::rp::mouse(s, ev);
+                if !s.menu.look.rp.open {
+                    break;
+                }
+            }
+            if !s.menu.look.rp.open {
+                close(s);
+            } else if changed {
+                show(s);
+            }
+            return true;
+        }
+    }
 
     // LinkoArts: the chat's field takes every key while it is open; T opens it.
     super::look::hud::tick(s, now);
@@ -738,6 +786,7 @@ pub(super) fn close(s: &mut State) {
     s.menu.look.player.open = false;
     s.menu.look.greet.open = false;
     s.menu.look.heap.open = false;
+    s.menu.look.rp.open = false;
     if s.menu.look.hud.chat_open {
         super::look::hud::close_chat(s);
     }
@@ -1523,6 +1572,9 @@ fn show(s: &mut State) {
         return;
     }
     if s.menu.look.heap.open && super::look::heap::show(s) {
+        return;
+    }
+    if s.menu.look.rp.open && super::look::rp::show(s) {
         return;
     }
     if s.menu.look.greet.open && super::look::greet::show(s) {

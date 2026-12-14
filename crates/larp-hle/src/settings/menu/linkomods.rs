@@ -276,6 +276,147 @@ pub(in crate::settings) struct Lobby {
     /// LinkoArts: an admin's panel (`[admin]`, `[admin_player]`, `[admin_report]`), `None` for a
     /// player.
     pub(in crate::settings) admin: Option<Admin>,
+    /// LinkoArts: an RP server's character, money, knock-out and jail (`[rp]`, `[rp_log]`,
+    /// `[rp_near]`, `[rp_offer]`); `None` on any other server.
+    pub(in crate::settings) rp: Option<Rp>,
+}
+
+/// LinkoArts: what the online mod writes on an RP server (`LinkoArts-Online-план.md`, «РП-0, окна
+/// билда»):
+///
+/// ```ini
+/// [rp]
+/// need_char = 1            ; the account has no RP character yet: one is made first
+/// first_name = Иван
+/// last_name = Петров
+/// born = 1990-05-12
+/// sex = m                  ; m | f
+/// passport = 123456        ; empty while there is no character
+/// cash = 1200
+/// bank = 45000
+/// transfer_left = 200000   ; what may still be sent today, when the server says
+/// life = alive             ; alive | downed
+/// life_left_s = 120        ; downed: until «В больницу»
+/// can_hospital = 0
+/// medic_called = 0
+/// medic_price = 300
+/// hospital_price = 600
+/// life_end = 7:medic:300   ; the last way out of a knock-out: its number, how, what was paid
+/// jail_left_s = 750        ; 0: not in jail (time online only)
+/// jail_kind = admin        ; admin | police
+/// jail_reason = DM
+/// answer = 1733850000123:rp_transfer:ok
+/// answer_text =
+/// [rp_log]                 ; the money's log, up to 20, oldest first
+/// at = 1733850000
+/// acct = bank              ; cash | bank
+/// delta = -500
+/// after = 44500
+/// reason = transfer
+/// other = 654321
+/// [rp_near]                ; the players near enough to be handed cash
+/// uid = 5
+/// name = Анна Смирнова
+/// dist = 2.1
+/// down = 0                 ; 1: lying unconscious (from their state packets)
+/// [rp_offer]               ; an offer to this player, waiting for the answer (30 s)
+/// id = 9
+/// kind = cash
+/// from = Анна Смирнова
+/// from_uid = 5
+/// amount = 500
+/// left_s = 25
+/// [rp_reviving]            ; a raising under way: this player raised, or raising another
+/// uid = 7                  ; the one raised
+/// name = Иван Петров
+/// by = 5                   ; the one raising
+/// by_name = Анна Смирнова
+/// left_s = 7
+/// ```
+///
+/// Before the lobby (the server lets no one without a character in) the mod writes `[rp]` with
+/// `need_char = 1` while the lobby's state is not `connected` yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Rp {
+    pub(in crate::settings) need_char: bool,
+    pub(in crate::settings) first_name: String,
+    pub(in crate::settings) last_name: String,
+    pub(in crate::settings) born: String,
+    pub(in crate::settings) sex: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) cash: Option<i64>,
+    pub(in crate::settings) bank: Option<i64>,
+    pub(in crate::settings) transfer_left: Option<i64>,
+    pub(in crate::settings) downed: bool,
+    pub(in crate::settings) life_left_s: u64,
+    pub(in crate::settings) can_hospital: bool,
+    pub(in crate::settings) medic_called: bool,
+    pub(in crate::settings) medic_price: Option<i64>,
+    pub(in crate::settings) hospital_price: Option<i64>,
+    pub(in crate::settings) life_end: String,
+    pub(in crate::settings) jail_left_s: u64,
+    pub(in crate::settings) jail_kind: String,
+    pub(in crate::settings) jail_reason: String,
+    pub(in crate::settings) answer: String,
+    pub(in crate::settings) answer_text: String,
+    pub(in crate::settings) log: Vec<RpLog>,
+    pub(in crate::settings) near: Vec<RpNear>,
+    pub(in crate::settings) offers: Vec<RpOffer>,
+    pub(in crate::settings) reviving: Option<RpReviving>,
+}
+
+/// A raising under way (`[rp_reviving]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpReviving {
+    pub(in crate::settings) uid: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) by: String,
+    pub(in crate::settings) by_name: String,
+    pub(in crate::settings) left_s: u64,
+}
+
+impl Rp {
+    /// The character's name, «Иван Петров».
+    pub(in crate::settings) fn name(&self) -> String {
+        format!("{} {}", self.first_name, self.last_name).trim().to_owned()
+    }
+
+    /// Whether the character is made (its passport given).
+    pub(in crate::settings) fn has_char(&self) -> bool {
+        !self.passport.is_empty() && !self.need_char
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpLog {
+    pub(in crate::settings) at: u64,
+    pub(in crate::settings) acct: String,
+    pub(in crate::settings) delta: i64,
+    pub(in crate::settings) after: Option<i64>,
+    pub(in crate::settings) reason: String,
+    pub(in crate::settings) other: String,
+    /// The other side's name, when the server says it.
+    pub(in crate::settings) other_name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpNear {
+    pub(in crate::settings) uid: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) dist: Option<f32>,
+    /// Lying unconscious; `None` from a mod that does not say.
+    pub(in crate::settings) down: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpOffer {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) from: String,
+    pub(in crate::settings) from_uid: String,
+    pub(in crate::settings) amount: i64,
+    /// How long it still stands, in seconds.
+    pub(in crate::settings) left_s: Option<u64>,
 }
 
 /// LinkoArts: what the server told an admin (`admin_players`, `admin_reports`) and the answer to
@@ -336,8 +477,13 @@ pub(in crate::settings) struct ChatLine {
     pub(in crate::settings) n: u64,
     /// Unix seconds.
     pub(in crate::settings) at: u64,
-    /// `all` or `near`.
+    /// `all` or `near`; on an RP server also `say`, `shout`, `whisper`, `me`, `do`, `try`, `ooc`.
     pub(in crate::settings) ch: String,
+    /// `/try`: whether it came off (the server decides); `None` for any other line.
+    pub(in crate::settings) ok: Option<bool>,
+    /// An RP line as the server words it (`line=`, world-sync 22740a8): shown as it is, so it reads
+    /// the same for everyone; empty from a mod that does not give it.
+    pub(in crate::settings) line: String,
     pub(in crate::settings) name: String,
     pub(in crate::settings) admin: bool,
     pub(in crate::settings) mine: bool,
@@ -365,6 +511,7 @@ pub(in crate::settings) struct Notice {
 /// signed_in = Linko            ; empty: not signed in
 /// account_role = player
 /// money = 300
+/// money_game = 20000          ; what the game holds of it; empty: the game does not follow the server yet
 /// mur_tokens = 120             ; empty: no MurCHAT
 /// need_login = 0
 /// auth_error =                 ; bad_login, banned, no_token…
@@ -391,6 +538,9 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) signed_in: String,
     pub(in crate::settings) role: String,
     pub(in crate::settings) money: Option<i64>,
+    /// What the game holds of the money (the pocket, and BuckMe when the save has one); the rest
+    /// stays on the server and tops the pocket up. `None` while the game does not follow the server.
+    pub(in crate::settings) money_game: Option<i64>,
     pub(in crate::settings) mur_tokens: Option<i64>,
     pub(in crate::settings) need_login: bool,
     pub(in crate::settings) auth_error: String,
@@ -539,6 +689,31 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "admin_report";
                 continue;
             }
+            "[rp]" => {
+                lobby.rp.get_or_insert_with(Rp::default);
+                section = "rp";
+                continue;
+            }
+            "[rp_log]" => {
+                lobby.rp.get_or_insert_with(Rp::default).log.push(RpLog::default());
+                section = "rp_log";
+                continue;
+            }
+            "[rp_near]" => {
+                lobby.rp.get_or_insert_with(Rp::default).near.push(RpNear::default());
+                section = "rp_near";
+                continue;
+            }
+            "[rp_offer]" => {
+                lobby.rp.get_or_insert_with(Rp::default).offers.push(RpOffer::default());
+                section = "rp_offer";
+                continue;
+            }
+            "[rp_reviving]" => {
+                lobby.rp.get_or_insert_with(Rp::default).reviving = Some(RpReviving::default());
+                section = "rp_reviving";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -575,6 +750,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "signed_in" => a.signed_in = v,
                     "account_role" => a.role = v,
                     "money" => a.money = number(&v),
+                    "money_game" => a.money_game = number(&v),
                     "mur_tokens" => a.mur_tokens = number(&v),
                     "need_login" => a.need_login = v == "1",
                     "auth_error" => a.auth_error = v,
@@ -622,6 +798,12 @@ fn parse_lobby(text: &str) -> Lobby {
                     "name" => l.name = v,
                     "admin" => l.admin = v == "1",
                     "mine" => l.mine = v == "1",
+                    "line" => l.line = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
+                    "ok" => l.ok = match v.as_str() {
+                        "1" => Some(true),
+                        "0" => Some(false),
+                        _ => None,
+                    },
                     // The text as it is: what follows `text=` is the message, `=` and all.
                     "text" => l.text = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
                     _ => {}
@@ -683,6 +865,80 @@ fn parse_lobby(text: &str) -> Lobby {
                     _ => {}
                 }
             }
+            ("rp", _) => {
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                let whole = || raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                match k {
+                    "need_char" => r.need_char = v == "1",
+                    "first_name" => r.first_name = v,
+                    "last_name" => r.last_name = v,
+                    "born" => r.born = v,
+                    "sex" => r.sex = v,
+                    "passport" => r.passport = v,
+                    "cash" => r.cash = number(&v),
+                    "bank" => r.bank = number(&v),
+                    "transfer_left" => r.transfer_left = number(&v),
+                    "life" => r.downed = v == "downed",
+                    "life_left_s" => r.life_left_s = v.parse().unwrap_or(0),
+                    "can_hospital" => r.can_hospital = v == "1",
+                    "medic_called" => r.medic_called = v == "1",
+                    "medic_price" => r.medic_price = number(&v),
+                    "hospital_price" => r.hospital_price = number(&v),
+                    "life_end" => r.life_end = v,
+                    "jail_left_s" => r.jail_left_s = v.parse().unwrap_or(0),
+                    "jail_kind" => r.jail_kind = v,
+                    "jail_reason" => r.jail_reason = whole(),
+                    "answer" => r.answer = v,
+                    "answer_text" => r.answer_text = whole(),
+                    _ => {}
+                }
+            }
+            ("rp_log", _) => {
+                let Some(l) = lobby.rp.as_mut().and_then(|r| r.log.last_mut()) else { continue };
+                match k {
+                    "at" => l.at = v.parse().unwrap_or(0),
+                    "acct" => l.acct = v,
+                    "delta" => l.delta = number(&v).unwrap_or(0),
+                    "after" => l.after = number(&v),
+                    "reason" => l.reason = v,
+                    "other" => l.other = v,
+                    "other_name" => l.other_name = v,
+                    _ => {}
+                }
+            }
+            ("rp_near", _) => {
+                let Some(n) = lobby.rp.as_mut().and_then(|r| r.near.last_mut()) else { continue };
+                match k {
+                    "uid" => n.uid = v,
+                    "name" => n.name = v,
+                    "dist" => n.dist = v.parse().ok(),
+                    "down" => n.down = Some(v == "1"),
+                    _ => {}
+                }
+            }
+            ("rp_offer", _) => {
+                let Some(o) = lobby.rp.as_mut().and_then(|r| r.offers.last_mut()) else { continue };
+                match k {
+                    "id" => o.id = v,
+                    "kind" => o.kind = v,
+                    "from" => o.from = v,
+                    "from_uid" => o.from_uid = v,
+                    "amount" => o.amount = number(&v).unwrap_or(0),
+                    "left_s" => o.left_s = v.parse().ok(),
+                    _ => {}
+                }
+            }
+            ("rp_reviving", _) => {
+                let Some(r) = lobby.rp.as_mut().and_then(|r| r.reviving.as_mut()) else { continue };
+                match k {
+                    "uid" => r.uid = v,
+                    "name" => r.name = v,
+                    "by" => r.by = v,
+                    "by_name" => r.by_name = v,
+                    "left_s" => r.left_s = v.parse().unwrap_or(0),
+                    _ => {}
+                }
+            }
             ("rule", "text") => {
                 if let Some(r) = lobby.account.as_mut().and_then(|a| a.rules.last_mut()) {
                     *r = v;
@@ -701,6 +957,10 @@ fn parse_lobby(text: &str) -> Lobby {
         }
     }
     lobby.members.retain(|m| !m.name.is_empty());
+    if let Some(r) = lobby.rp.as_mut() {
+        r.near.retain(|n| !n.uid.is_empty());
+        r.offers.retain(|o| !o.id.is_empty());
+    }
     if let Some(a) = lobby.account.as_mut() {
         a.rules.retain(|r| !r.is_empty());
         a.shop.retain(|i| !i.id.is_empty());
@@ -1576,10 +1836,38 @@ mod tests {
     }
 
     #[test]
+    fn an_rp_servers_character_money_knock_out_and_jail_are_read() {
+        let text = "state=connected\n[account]\naccounts=required\n[chat]\nseq=2\n[chat_line]\nn=1\nch=try\nname=Иван Петров\nok=1\ntext=открыть дверь\n\
+            [rp]\nneed_char=0\nfirst_name=Иван\nlast_name=Петров\nborn=1990-05-12\nsex=m\npassport=123456\ncash=1200\nbank=45000\n\
+            transfer_left=200000\nlife=downed\nlife_left_s=120\ncan_hospital=0\nmedic_called=1\nmedic_price=300\nhospital_price=600\n\
+            life_end=7:medic:300\njail_left_s=750\njail_kind=admin\njail_reason=DM = убийство без причины\nanswer=5:rp_transfer:ok\n\
+            [rp_log]\nat=1733850000\nacct=bank\ndelta=-500\nafter=44500\nreason=transfer\nother=654321\n\
+            [rp_near]\nuid=5\nname=Анна Смирнова\ndist=2.1\ndown=1\n[rp_near]\nname=без uid\n\
+            [rp_offer]\nid=9\nkind=cash\nfrom=Анна Смирнова\nfrom_uid=5\namount=500\nleft_s=25\n\
+            [rp_reviving]\nuid=7\nname=Иван Петров\nby=5\nby_name=Анна Смирнова\nleft_s=7\n";
+        let lobby = parse_lobby(text);
+        let rp = lobby.rp.expect("an RP server");
+        assert_eq!((rp.name(), rp.passport.as_str(), rp.has_char()), ("Иван Петров".to_owned(), "123456", true));
+        assert_eq!((rp.cash, rp.bank, rp.transfer_left), (Some(1200), Some(45000), Some(200_000)));
+        assert!(rp.downed && rp.medic_called && !rp.can_hospital);
+        assert_eq!((rp.life_left_s, rp.medic_price, rp.hospital_price, rp.life_end.as_str()), (120, Some(300), Some(600), "7:medic:300"));
+        assert_eq!((rp.jail_left_s, rp.jail_kind.as_str(), rp.jail_reason.as_str()), (750, "admin", "DM = убийство без причины"));
+        assert_eq!(rp.answer, "5:rp_transfer:ok");
+        assert_eq!(rp.log, vec![RpLog { at: 1_733_850_000, acct: "bank".into(), delta: -500, after: Some(44500), reason: "transfer".into(), other: "654321".into(), other_name: String::new() }]);
+        assert_eq!(rp.reviving, Some(RpReviving { uid: "7".into(), name: "Иван Петров".into(), by: "5".into(), by_name: "Анна Смирнова".into(), left_s: 7 }));
+        assert_eq!(rp.near, vec![RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1), down: Some(true) }], "one without a uid is dropped");
+        assert_eq!(rp.offers, vec![RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), from_uid: "5".into(), amount: 500, left_s: Some(25) }]);
+        assert_eq!(lobby.chat.unwrap().lines[0].ok, Some(true));
+        // Any other server: none.
+        assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
+        assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());
+    }
+
+    #[test]
     fn a_linkoarts_servers_account_is_read_after_the_players() {
         let text = "state=connected\nrole=client\ncode=ONLINE\nplayers=2\nme=Linko\n[player]\nname=Ann\nstate=playing\n\
             [account]\nserver=LinkoArts\nmotd=Привет\naccounts=required\nwelcome=1\nsigned_in=Linko\naccount_role=player\n\
-            money=300\nmur_tokens=120\nneed_login=0\nauth_error=\nauth_message=\ncharacter=1\nedit=paid\nedit_price=50\n\
+            money=300\nmoney_game=200\nmur_tokens=120\nneed_login=0\nauth_error=\nauth_message=\ncharacter=1\nedit=paid\nedit_price=50\n\
             shop_answer=7:buy:ok\nkicked=\n[rule]\ntext=Без читов\n[rule]\ntext=\n[shop]\nid=character_edit\ntitle=Смена внешности\nprice=50\n";
         let lobby = parse_lobby(text);
         assert_eq!(lobby.members.len(), 1, "the account's keys are not a player's");
@@ -1587,6 +1875,8 @@ mod tests {
         let a = lobby.account.clone().expect("an account");
         assert_eq!((a.server.as_str(), a.welcome, a.signed_in.as_str()), ("LinkoArts", true, "Linko"));
         assert_eq!((a.money, a.mur_tokens, a.edit_price), (Some(300), Some(120), Some(50)));
+        assert_eq!(a.money_game, Some(200), "what the game holds of it");
+        assert_eq!(parse_lobby("state=connected\n[account]\nmoney=300\nmoney_game=\n").account.unwrap().money_game, None, "the game not following yet");
         assert_eq!(a.edit, "paid");
         assert!(a.character);
         assert_eq!(a.rules, vec!["Без читов".to_owned()]);
