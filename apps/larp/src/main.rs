@@ -790,7 +790,10 @@ fn title_profile_paths(
         (
             title_id,
             profile.clone(),
-            profile.join("saves"),
+            // A saves profile's own folder (`LARP_SAVES_PROFILE`), as the title gets it.
+            profile.join(larp_hle::runtime::saves_folder(
+                larp_hle::runtime::saves_profile().as_deref(),
+            )),
             profile.join("storage"),
         )
     })
