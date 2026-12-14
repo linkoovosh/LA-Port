@@ -103,7 +103,7 @@ function ServerCard({ view, onRefresh }: { view: OnlinePageView; onRefresh: () =
             {t("online.server.players", { players: String(s.players), max: String(s.max) })}
           </p>
           <div className="h-1.5 overflow-hidden rounded-full bg-fill-3" role="presentation">
-            <div className="h-full rounded-full bg-accent" style={{ width: `${fill}%` }} />
+            <div className="h-full rounded-full bg-ok/80" style={{ width: `${fill}%` }} />
           </div>
         </div>
       ) : (
@@ -128,15 +128,18 @@ function BalanceCard({ view }: { view: OnlinePageView }) {
     if (opened) toast.success(opened.opened === "murchat" ? t("online.balance.openedMurchat") : t("online.balance.openedSite"))
   }
   return (
-    <section aria-label={t("online.balance.title")} className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-fill-1 p-4">
+    <section aria-label={t("online.balance.title")} className="flex flex-col gap-3 rounded-lg border border-line bg-fill-1 p-4">
       <p className="flex items-center gap-2 text-caption font-medium tracking-[0.02em] text-fg-3 uppercase">
         <Wallet className="size-3.5" /> {t("online.balance.title")}
       </p>
       {tokens != null ? (
-        <p className="flex items-baseline gap-2">
-          <span className="font-display text-[34px] leading-none font-bold text-fg tabular-nums">{tokens}</span>
-          <span className="text-secondary text-fg-3">{t("online.balance.unit")}</span>
-        </p>
+        <div className="space-y-1">
+          <p className="flex items-baseline gap-2" aria-label={t("online.balance.tokens", { count: tokens })}>
+            <span className="font-display text-[34px] leading-none font-bold text-fg tabular-nums">{tokens}</span>
+            <span className="text-section leading-none text-accent-fg">{t("online.token")}</span>
+          </p>
+          {account?.money != null && <p className="text-secondary text-fg-3 tabular-nums">{t("online.balance.money", { money: account.money.toLocaleString() })}</p>}
+        </div>
       ) : (
         <p className="text-secondary text-fg-2">{account?.via === "password" ? t("online.balance.password") : t("online.balance.signIn")}</p>
       )}
@@ -182,7 +185,7 @@ function Prices({ view }: { view: OnlinePageView }) {
           <div key={item.id} className="flex items-center gap-3 px-4 py-2.5">
             <Icon className="size-4 shrink-0 text-fg-3" />
             <span className="min-w-0 flex-1 text-body text-fg">{known ? t(`online.prices.items.${item.id as ItemId}`) : item.title || item.id}</span>
-            <span className="shrink-0 rounded-md bg-fill-3 px-2 py-0.5 text-secondary font-medium text-fg tabular-nums">{t("online.prices.price", { price: String(item.price) })}</span>
+            <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-0.5 text-secondary font-semibold text-accent-fg tabular-nums">{t("online.prices.price", { price: String(item.price) })}</span>
           </div>
         )
       })}
@@ -192,7 +195,7 @@ function Prices({ view }: { view: OnlinePageView }) {
 }
 
 function Key({ children }: { children: ReactNode }) {
-  return <kbd className="inline-flex min-w-12 shrink-0 justify-center rounded-md border border-line bg-fill-3 px-2 py-1 font-mono text-secondary font-semibold text-fg">{children}</kbd>
+  return <kbd className="inline-flex min-w-12 shrink-0 justify-center rounded-md border border-line bg-fill-4 px-2 py-1 font-mono text-secondary font-semibold text-fg">{children}</kbd>
 }
 
 function HowToPlay() {

@@ -2,6 +2,8 @@
 // and Mur tokens there, the prices, how to play.
 export default {
   title: "Online",
+  /** The Mur token's sign (the game's menus use it too). */
+  token: "◆",
   intro: "LinkoArts' own server: up to 50 players, accounts, and purchases for Mur tokens, the same tokens as in MurCHAT.",
   server: {
     label: "Our server",
@@ -16,7 +18,8 @@ export default {
   },
   balance: {
     title: "Mur tokens",
-    unit: "tokens",
+    tokens: { one: "{count} Mur token", other: "{count} Mur tokens" },
+    money: "$ {money} in the game",
     signIn: "Sign in with MurCHAT and the balance shows here: at Play the launcher signs you in to our server with your MurCHAT account.",
     password: "Signed in with a password: Mur tokens come only with a MurCHAT account.",
     topUp: "Top up",
@@ -32,7 +35,7 @@ export default {
     title: "Prices",
     description: "Paid in Mur tokens in the game's Home menu: it says the price before anything is taken.",
     planned: "Planned prices: the server's own show here once the launcher has reached it.",
-    price: "{price} tokens",
+    price: "{price} ◆",
     items: {
       character_edit: "A new look (the character editor)",
       spawn_car: "A car, a motorbike or a boat",
