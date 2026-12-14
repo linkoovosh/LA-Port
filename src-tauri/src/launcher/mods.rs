@@ -2296,6 +2296,20 @@ const MODMEE_LANGUAGE_MARK: &str = "modmee_language.sha256";
 /// Modmee's translation in `plugins` (Modmee's folder in the build): ours put in when `wanted`
 /// (Modmee on and Russian spoken) and taken out when not, a file of the player's own left either
 /// way. `mark` keeps the hash of the one put in. A note for the log when something changed.
+/// The translations of ours the launcher put in before (their SHA-256): one of them is ours to
+/// replace even without the mark (a mark lost, or the file put in by hand from our own copy).
+/// 164 lines (fcea6ee1), 603 lines (7864f467).
+const MODMEE_RU_EARLIER: &[&str] = &[
+    "67de38ea0613fe4e5a5c542b9da591468965e2e8558d441f71ccc4352f2cc428",
+    "4aef8485b25b937a3329ecb58935217c2da459a81729fd29331356dff1ed37bd",
+];
+
+/// Whether a translation of `hash` is ours: the one now (`ours`), the one the mark says was put
+/// in (`put`), or an earlier one of ours.
+fn modmee_language_is_ours(hash: &str, ours: &str, put: &str) -> bool {
+    hash == ours || hash == put || MODMEE_RU_EARLIER.contains(&hash)
+}
+
 fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<String> {
     let file = plugins.join("modmee_language.tsv");
     let ours = hex(ring::digest::digest(&ring::digest::SHA256, MODMEE_RU).as_ref());
@@ -2307,7 +2321,10 @@ fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<Stri
         .ok()
         .map(|bytes| hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()));
     // The player's own: not ours now, nor one we put in before.
-    if there.as_ref().is_some_and(|h| *h != ours && *h != put) {
+    if there
+        .as_ref()
+        .is_some_and(|h| !modmee_language_is_ours(h, &ours, &put))
+    {
         return None;
     }
     if !wanted {
@@ -3586,6 +3603,28 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn modmee_takes_our_earlier_translations_for_ours() {
+        let ours = hex(ring::digest::digest(&ring::digest::SHA256, MODMEE_RU).as_ref());
+        // 690 lines now; the 164- and 603-line ones of ours are replaced even with no mark.
+        assert_eq!(std::str::from_utf8(MODMEE_RU).unwrap().lines().count(), 690);
+        assert!(!MODMEE_RU_EARLIER.contains(&ours.as_str()));
+        for earlier in MODMEE_RU_EARLIER {
+            assert!(modmee_language_is_ours(earlier, &ours, ""));
+        }
+        assert!(modmee_language_is_ours(&ours, &ours, ""));
+        assert!(modmee_language_is_ours("aa", &ours, "aa"));
+        assert!(!modmee_language_is_ours("bb", &ours, "aa"));
+        // The upper-case keys and the ready lines with Jason and Lucia are in.
+        let text = std::str::from_utf8(MODMEE_RU).unwrap();
+        assert!(text
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .all(|l| l.split('\t').count() == 2));
+        assert!(text.contains("\nJason\tДжейсон\n") && text.contains("\nLucia\tЛусия\n"));
+        assert!(text.contains("\nBODY\tТЕЛО\n"));
     }
 
     #[test]

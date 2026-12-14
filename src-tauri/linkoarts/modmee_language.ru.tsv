@@ -601,3 +601,90 @@ Type to search   Enter to preview   Apply to keep   Ctrl+Z undo   Esc or F5 clos
 Pad: D-pad Left/Right colour   A held + D-pad Up/Down brightness, Left/Right strength   A held alone: the game's own colour   D-pad Up/Down choose   LB/RB page   B close	Геймпад: крестовина Влево/Вправо цвет   A + крестовина Вверх/Вниз яркость, Влево/Вправо сила   A отдельно: цвет игры   крестовина Вверх/Вниз выбор   LB/RB страница   B закрыть
 Pad: D-pad choose, move a slider   A pick (hold on a slider: back to its start)   LB/RB page   right stick turn, zoom   R3 view   B back, close	Геймпад: крестовина выбор, ползунок   A выбрать (удержание на ползунке: к началу)   LB/RB страница   правый стик поворот, приближение   R3 вид   B назад, закрыть
 Pad:	Геймпад:
+# Добавлено LinkoArts (world-sync, 14.12, второй проход): Modmee переводит уже готовую надпись — после верхнего регистра
+# и подстановки имени, поэтому здесь надписи в ВЕРХНЕМ РЕГИСТРЕ и строки с Jason / Lucia целиком.
+CHARACTER	ПЕРСОНАЖ
+HAIR	ВОЛОСЫ
+MAKEUP	МАКИЯЖ
+TATTOOS	ТАТУИРОВКИ
+CLOTHES	ОДЕЖДА
+ACCESSORIES	АКСЕССУАРЫ
+OUTFITS	НАРЯДЫ
+FIT & MOTION	ПОСАДКА И ДВИЖЕНИЕ
+SAVED	СОХРАНЁННЫЕ
+MORE	ЕЩЁ
+SETTINGS	НАСТРОЙКИ
+UNDO	ОТМЕНИТЬ
+REDO	ПОВТОРИТЬ
+WEAR	НАДЕТЬ
+SELECT	ВЫБРАТЬ
+SELECTED	ВЫБРАНО
+COPY CLOTHES	СКОПИРОВАТЬ ОДЕЖДУ
+SEARCH	ПОИСК
+CATEGORY	КАТЕГОРИЯ
+ROTATE	ПОВОРОТ
+CLOSE	ЗАКРЫТЬ
+CANCEL	ОТМЕНА
+CONFIRM	ПОДТВЕРДИТЬ
+MODMEE · CHARACTER	MODMEE · ПЕРСОНАЖ
+MODMEE  CHARACTER	MODMEE  ПЕРСОНАЖ
+JEWELLERY	УКРАШЕНИЯ
+SHAPE	ФОРМА
+SKIN	КОЖА
+EYES	ГЛАЗА
+NAILS	НОГТИ
+BACK	НАЗАД
+APPLY	ПРИМЕНИТЬ
+SAVE	СОХРАНИТЬ
+EXPORT	ЭКСПОРТ
+IMPORT	ИМПОРТ
+DEFAULT	ПО УМОЛЧАНИЮ
+NONE	НЕТ
+ALL	ВСЕ
+SHOW	ПОКАЗАТЬ
+AGE	ВОЗРАСТ
+EVERYONE	ВСЕ
+WOMEN	ЖЕНЩИНЫ
+MEN	МУЖЧИНЫ
+ANY AGE	ЛЮБОЙ ВОЗРАСТ
+YOUNG ADULT	МОЛОДЫЕ
+MIDDLE-AGED	СРЕДНИХ ЛЕТ
+OLDER	ПОЖИЛЫЕ
+ANY SKIN	ЛЮБАЯ КОЖА
+WHITE	БЕЛЫЕ
+LATIN	ЛАТИНОАМЕРИКАНЦЫ
+BLACK	ЧЕРНОКОЖИЕ
+EAST ASIAN	ВОСТОЧНАЯ АЗИЯ
+MIDDLE EASTERN	БЛИЖНИЙ ВОСТОК
+SOUTH ASIAN	ЮЖНАЯ АЗИЯ
+ON	ВКЛ
+OFF	ВЫКЛ
+FOR THIS BODY	ДЛЯ ЭТОГО ТЕЛА
+BOTH SEXES	ОБА ПОЛА
+ALL PIECES	ВСЕ ВЕЩИ
+COLOURS & PATTERNS	ЦВЕТА И УЗОРЫ
+CUSTOM	СВОИ
+GAME PRESETS	ВАРИАНТЫ ИГРЫ
+BASE	ОСНОВА
+TIPS	КОНЧИКИ
+ADVANCED	ПОДРОБНО
+PUT SOMEONE'S LOOK ON JASON	НАДЕТЬ ЧУЖОЙ ОБЛИК НА ДЖЕЙСОНА
+PUT SOMEONE'S LOOK ON LUCIA	НАДЕТЬ ЧУЖОЙ ОБЛИК НА ЛУСИЮ
+PUT A SAVED CHARACTER ON JASON	НАДЕТЬ СОХРАНЁННОГО ПЕРСОНАЖА НА ДЖЕЙСОНА
+PUT A SAVED CHARACTER ON LUCIA	НАДЕТЬ СОХРАНЁННОГО ПЕРСОНАЖА НА ЛУСИЮ
+This list changes how Jason looks: the head, skin and body of the person you pick go on.	Здесь меняется облик Джейсона: надеваются голова, кожа и тело выбранного человека.
+This list changes how Lucia looks: the head, skin and body of the person you pick go on.	Здесь меняется облик Лусии: надеваются голова, кожа и тело выбранного человека.
+Back to the original Jason	Вернуть исходного Джейсона
+Back to the original Lucia	Вернуть исходную Лусию
+Jason's own look	Собственный облик Джейсона
+Lucia's own look	Собственный облик Лусии
+Jason's own	Свой у Джейсона
+Lucia's own	Свой у Лусии
+Jason's saved characters	Сохранённые персонажи Джейсона
+Lucia's saved characters	Сохранённые персонажи Лусии
+OUTFITS - JASON	НАРЯДЫ — ДЖЕЙСОН
+OUTFITS - LUCIA	НАРЯДЫ — ЛУСИЯ
+restore their appearance and keep their current clothes	вернуть их облик и оставить текущую одежду
+on now	надето
+Own look	Свой облик
+own look	свой облик
