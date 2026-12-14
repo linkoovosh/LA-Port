@@ -88,7 +88,7 @@ fn rp_where(input: &str) -> String {
         Ok((ch, _)) => ch,
         Err(_) => {
             // A command half typed: the one it will be, else speech.
-            let word = input.trim_start().split_whitespace().next().unwrap_or("").to_lowercase();
+            let word = input.split_whitespace().next().unwrap_or("").to_lowercase();
             RP_COMMANDS.iter().find(|(c, _, _)| *c == word).map_or("say", |(_, ch, _)| *ch)
         }
     };

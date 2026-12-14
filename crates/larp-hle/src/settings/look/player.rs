@@ -176,7 +176,7 @@ impl Move {
     }
 
     /// Whether the money comes out of the pocket (else the bank).
-    fn from_cash(&self) -> bool {
+    fn out_of_cash(&self) -> bool {
         matches!(self, Move::Give(..) | Move::Deposit)
     }
 
@@ -1150,7 +1150,7 @@ fn money_check(d: &MoneyAsk, rp: &Rp) -> Result<i64, String> {
     if let Some(have) = have
         && amount > have
     {
-        return Err(tf(if d.kind.from_cash() { "rp.fault.cash" } else { "rp.fault.bank" }, &[&grouped(have)]));
+        return Err(tf(if d.kind.out_of_cash() { "rp.fault.cash" } else { "rp.fault.bank" }, &[&grouped(have)]));
     }
     if let Some(left) = left
         && amount > left
@@ -2636,7 +2636,7 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         // What there is to send from.
         let room = match (have, left_today) {
             (Some(h), Some(l)) => tf("rp.dialog.room_daily", &[&grouped(h), &grouped(l)]),
-            (Some(h), None) => tf(if m.kind.from_cash() { "rp.dialog.room_cash" } else { "rp.dialog.room_bank" }, &[&grouped(h)]),
+            (Some(h), None) => tf(if m.kind.out_of_cash() { "rp.dialog.room_cash" } else { "rp.dialog.room_bank" }, &[&grouped(h)]),
             _ => String::new(),
         };
         let room = c.fitted(&room, (BODY_FACE, geo.px(18.0), 400), inner.1 - inner.0);
@@ -2649,7 +2649,7 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         c.text(inner.0, y, t("rp.dialog.amount"), lead, DIM);
         c.text_right(inner.1, y, &format!("$ {}", grouped(amount)), (HEAD_FACE, geo.px(26.0), 600), FG);
         y += geo.s(40.0);
-        c.text(inner.0, y, t(if m.kind.from_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
+        c.text(inner.0, y, t(if m.kind.out_of_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
         let after = have.map_or_else(|| "—".to_owned(), |h| format!("{} → {}", grouped(h), grouped(h - amount)));
         c.text_right(inner.1, y, &after, lead, FG);
         y += geo.s(30.0);
