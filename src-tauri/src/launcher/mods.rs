@@ -1492,9 +1492,10 @@ pub(crate) fn deploy() -> Vec<String> {
             }
         }
     }
-    // The player's LinkoArts servers, for F10's Online tab (a fresh build has none).
+    // The player's LinkoArts servers, for F10's Online tab (a fresh build has none); ours only
+    // when this start is on one of them (`host::servers_ini`).
     if on.contains(MULTI) {
-        write_servers(&super::host::servers_ini());
+        write_servers(&super::host::servers_ini(ours));
     }
     // The character editor opens on F5 by its author, as Kerosene's menu does (the online mod
     // needs Kerosene): with both on, the editor goes to F2 unless the player chose a key. Home
@@ -1573,6 +1574,23 @@ pub(crate) fn deploy() -> Vec<String> {
         }
         for copy in vise_menu_copies(&runner) {
             let _ = std::fs::remove_file(copy);
+        }
+        // A file left out on our servers that the launcher did not put there (VISE put in by
+        // hand, or found "already in the build"): deploy takes out only its own, and the check
+        // for programs put in by hand takes it for VISE's. 14 Dec 2026: a player's vise-menu.asi
+        // stayed, and the official server turned them away. Aside as those programs are.
+        let left = left_out_present(&Places::now());
+        if !left.is_empty() {
+            match move_aside(&Places::now(), &disabled_dir(), &left) {
+                Ok(n) => notes.push(format!(
+                    "mods: {n} file(s) our servers do not allow, not the launcher's, aside for this start: {}",
+                    left.join(", ")
+                )),
+                Err(error) => notes.push(format!(
+                    "mods: {} not put aside: {error}",
+                    left.join(", ")
+                )),
+            }
         }
     }
     // On one of our servers ViceHook's console and plugin reload are off for this start.
@@ -2027,6 +2045,15 @@ pub(crate) fn put_foreign_aside(server: &str) -> Result<usize, String> {
 /// A mod's files a start on one of our servers does not get: VISE's menu, a trainer of its own
 /// (world-sync, 14 Dec 2026); Modmee needs only VISE's core, xinput1_4.dll, vise-luau and vise-vfs.
 const OUR_SERVER_LEFT_OUT: &[(&str, &str)] = &[("vise", "runner/plugins/vise-menu.asi")];
+
+/// The files of [`OUR_SERVER_LEFT_OUT`] in the build now, whoever put them there.
+fn left_out_present(places: &Places) -> Vec<String> {
+    OUR_SERVER_LEFT_OUT
+        .iter()
+        .map(|(_, rel)| (*rel).to_owned())
+        .filter(|rel| places.path(rel).is_some_and(|p| p.is_file()))
+        .collect()
+}
 
 fn left_out_on_our_server(id: &str, rel: &str) -> bool {
     OUR_SERVER_LEFT_OUT
@@ -2585,6 +2612,36 @@ pub(crate) fn server_address(text: &str) -> Option<String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
     ok.then(|| format!("{host}:{port}"))
+}
+
+/// Whether two server addresses name the same server: case, the scheme (https, http, wss, ws),
+/// a slash at the end and a `/nodes.json` or `/ws` after it set aside.
+pub(crate) fn same_server(a: &str, b: &str) -> bool {
+    fn key(address: &str) -> String {
+        let lower = address.trim().to_ascii_lowercase();
+        let rest = ["https://", "http://", "wss://", "ws://"]
+            .iter()
+            .find_map(|scheme| lower.strip_prefix(scheme))
+            .unwrap_or(&lower);
+        let rest = rest.trim_end_matches('/');
+        let rest = rest
+            .strip_suffix("/nodes.json")
+            .or_else(|| rest.strip_suffix("/ws"))
+            .unwrap_or(rest);
+        rest.trim_end_matches('/').to_owned()
+    }
+    let (a, b) = (key(a), key(b));
+    !a.is_empty() && a == b
+}
+
+/// Whether the online mod goes into the coming start: installed, on in the launcher and in its
+/// own settings ([`online_on`] without the state of an update before the start).
+pub(crate) fn online_mod_runs() -> bool {
+    installed(MULTI)
+        && enabled().contains(MULTI)
+        && ini_lines(&multi_settings_text())
+            .get("enabled")
+            .is_some_and(|v| v == "1")
 }
 
 /// Where a server's HTTP is: a whole https address as it is, `host:port` over http.
@@ -3743,6 +3800,69 @@ mod tests {
         bring_back_foreign(&places, &store);
         assert_eq!(luau_scripts(&runner).len(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_vise_menu_put_in_by_hand_goes_aside_on_our_servers_and_comes_back() {
+        // 14 Dec 2026: the official server turned a player away for vise-menu.asi, which the
+        // launcher had not put in (so deploy did not take it out) and the check for programs put
+        // in by hand took for VISE's.
+        let dir = std::env::temp_dir().join(format!("linko-vise-hand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plugins = dir.join("runner").join("plugins");
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::fs::write(plugins.join("vise-menu.asi"), b"menu").unwrap();
+        std::fs::write(plugins.join("vise-luau.asi"), b"luau").unwrap();
+        let places = Places {
+            package: dir.clone(),
+            local: None,
+        };
+        assert_eq!(left_out_present(&places), ["runner/plugins/vise-menu.asi"]);
+        let store = dir.join("disabled-mods");
+        assert_eq!(
+            move_aside(&places, &store, &left_out_present(&places)).unwrap(),
+            1
+        );
+        assert!(!plugins.join("vise-menu.asi").exists());
+        // What Modmee needs of VISE stays.
+        assert!(plugins.join("vise-luau.asi").is_file());
+        assert!(left_out_present(&places).is_empty());
+        // Back at a start elsewhere.
+        bring_back_foreign(&places, &store);
+        assert_eq!(
+            std::fs::read(plugins.join("vise-menu.asi")).unwrap(),
+            b"menu"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_server_is_the_same_however_its_address_is_written() {
+        let official = "https://linkoarst-murchat.ru/linkoarts/online";
+        for written in [
+            official,
+            "https://linkoarst-murchat.ru/linkoarts/online/",
+            "HTTPS://LINKOARST-MURCHAT.RU/linkoarts/online",
+            "http://linkoarst-murchat.ru/linkoarts/online",
+            "wss://linkoarst-murchat.ru/linkoarts/online/ws",
+            "https://linkoarst-murchat.ru/linkoarts/online/nodes.json",
+            " https://linkoarst-murchat.ru/linkoarts/online ",
+        ] {
+            assert!(same_server(written, official), "{written}");
+        }
+        for other in [
+            "https://linkoarst-murchat.ru/linkoarts/rp",
+            "https://linkoarst-murchat.ru/linkoarts",
+            "95.12.34.56:7790",
+            "",
+        ] {
+            assert!(!same_server(other, official), "{other}");
+        }
+        assert!(same_server(
+            "127.0.0.2:7801",
+            "http://127.0.0.2:7801/nodes.json"
+        ));
+        assert!(!same_server("", ""));
     }
 
     #[test]

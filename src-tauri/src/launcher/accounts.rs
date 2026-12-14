@@ -845,7 +845,9 @@ pub(crate) fn our_server(address: &str) -> bool {
 /// it): the server's `mods_allowed`, else [`DEFAULT_MODS_ALLOWED`]. None anywhere else: single
 /// player, a host's server, ROCKNITE's, as before.
 pub(crate) fn mods_allowed_for_run() -> Option<Vec<String>> {
-    let address = super::mods::current_server().filter(|_| super::mods::online_on())?;
+    // The online mod in the start, whatever its update before it did (a failed update left
+    // online_on() false while the mod went in and joined: no filter then).
+    let address = super::mods::current_server().filter(|_| super::mods::online_mod_runs())?;
     our_server(&address).then(|| allowed_on(&address))
 }
 
@@ -872,7 +874,7 @@ fn murchat_server(address: &str) -> Option<&'static str> {
 }
 
 fn is_official(address: &str) -> bool {
-    address == super::host::OFFICIAL_ADDRESS
+    super::mods::same_server(address, super::host::OFFICIAL_ADDRESS)
 }
 
 /// This PC's own server (the launcher runs it): it has no accounts.

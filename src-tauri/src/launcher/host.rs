@@ -119,7 +119,9 @@ fn save(list: &[Saved]) -> Result<(), String> {
         serde_json::to_string_pretty(list).unwrap_or_default(),
     )
     .map_err(|e| e.to_string())?;
-    super::mods::write_servers(&servers_ini());
+    super::mods::write_servers(&servers_ini(
+        super::accounts::mods_allowed_for_run().is_some(),
+    ));
     Ok(())
 }
 
@@ -183,24 +185,34 @@ pub(crate) fn rp_address() -> String {
     rp().address
 }
 
-/// Whether `address` is the RP server.
+/// Whether `address` is the RP server (as [`super::mods::same_server`] compares them).
 pub(crate) fn is_rp(address: &str) -> bool {
-    address == rp_address()
+    super::mods::same_server(address, &rp_address())
 }
 
 /// Whether `address` is one of LinkoArts' own servers (the official one or the RP one): never in
 /// the player's own list.
 fn is_ours(address: &str, rp: &str) -> bool {
-    address == OFFICIAL_ADDRESS || address == rp
+    super::mods::same_server(address, OFFICIAL_ADDRESS) || super::mods::same_server(address, rp)
 }
 
-pub(crate) fn servers_ini() -> String {
+/// F10's list. Our servers (the official one and the RP one) are in it only when the start is on
+/// one of them (`ours`): the online mod joins a server from F10 while the game runs (14 Dec 2026:
+/// a player started elsewhere with VISE's menu loaded, picked the official server in F10, and was
+/// turned away every minute). From another start the way to them is «Where to play?», where the
+/// launcher makes the start fit them.
+pub(crate) fn servers_ini(ours: bool) -> String {
     let mut text = String::from("; LinkoArts Launcher's server list, for F10's Online tab\r\n");
     let rp = rp();
     let others = saved()
         .into_iter()
         .filter(|s| !is_ours(&s.address, &rp.address));
-    for s in [official(), rp.clone()].into_iter().chain(others) {
+    let mine = if ours {
+        vec![official(), rp.clone()]
+    } else {
+        Vec::new()
+    };
+    for s in mine.into_iter().chain(others) {
         let name: String = s.name.chars().filter(|c| !c.is_control()).collect();
         text.push_str(&format!(
             "[server]\r\nname = {name}\r\naddress = {}\r\ncode = {}\r\n",
@@ -348,9 +360,31 @@ mod rp_tests {
         assert!(is_ours(OFFICIAL_ADDRESS, RP_ADDRESS));
         assert!(is_ours(RP_ADDRESS, RP_ADDRESS));
         assert!(!is_ours("95.12.34.56:7790", RP_ADDRESS));
-        let ini = servers_ini();
+        let ini = servers_ini(true);
         let official = ini.find(OFFICIAL_ADDRESS).unwrap();
         let rp = ini.find(&format!("address = {}", rp_address())).unwrap();
         assert!(official < rp, "{ini}");
+        // From a start that is not on our servers F10 does not list them: joining them while
+        // the game runs would bring every mod of that start.
+        let elsewhere = servers_ini(false);
+        assert!(!elsewhere.contains(OFFICIAL_ADDRESS), "{elsewhere}");
+        assert!(!elsewhere.contains(&rp_address()), "{elsewhere}");
+        // Our servers are known however their address is written.
+        for written in [
+            "https://linkoarst-murchat.ru/linkoarts/online/",
+            "HTTPS://LinkoArst-MurCHAT.ru/linkoarts/online",
+            "wss://linkoarst-murchat.ru/linkoarts/online/ws",
+            "https://linkoarst-murchat.ru/linkoarts/online/nodes.json",
+        ] {
+            assert!(is_ours(written, RP_ADDRESS), "{written}");
+        }
+        assert!(is_ours(
+            "wss://linkoarst-murchat.ru/linkoarts/rp/ws",
+            RP_ADDRESS
+        ));
+        assert!(!is_ours(
+            "https://linkoarst-murchat.ru/linkoarts/online2",
+            RP_ADDRESS
+        ));
     }
 }
