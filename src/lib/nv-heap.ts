@@ -44,6 +44,14 @@ export function heapAsk(nos: number, mb: number | null | undefined): boolean {
   return nos < HEAP_MAX_NOS
 }
 
+/**
+ * The A/B of 15 Dec 2026: the heap at the driver's 512 MiB and its raise refused twice, so starts go
+ * without the pipelines drawn in earlier runs kept (LARP_KEEP_DRAWN_PIPELINES=0, launcher/linko.rs).
+ */
+export function heapFallback(nos: number, mb: number | null | undefined): boolean {
+  return (mb == null || mb <= 512) && nos >= HEAP_MAX_NOS
+}
+
 /** The No count after an ask that went `kept`: back to none once raised, one more otherwise. */
 export function heapNosAfter(nos: number, kept: HeapKept): number {
   return kept === "raised" ? 0 : nos + 1

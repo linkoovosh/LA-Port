@@ -799,6 +799,7 @@ export type Action =
   | { type: "set_linko_menu"; var: string; value: string | null }
   | { type: "reset_linko_menu" }
   | { type: "linko_nv_status"; again: boolean }
+  | { type: "set_linko_heap_fallback"; on: boolean }
   | { type: "portwatch_mods"; again: boolean }
   | { type: "raise_linko_tdr" }
   | { type: "linko_tdr_status" }

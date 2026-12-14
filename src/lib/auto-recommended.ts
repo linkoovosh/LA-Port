@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { getLocale, t } from "@/i18n"
 import { act } from "@/lib/api"
 import { withSpec } from "@/lib/compat"
-import { heapAsk, heapFor, heapKept, heapNos, heapNosAfter, HEAP_KEPT, HEAP_NOS } from "@/lib/nv-heap"
+import { heapAsk, heapFallback, heapFor, heapKept, heapNos, heapNosAfter, HEAP_KEPT, HEAP_NOS } from "@/lib/nv-heap"
 import { cardOf, larpRecommended, recommendedFor, withLarpRecommended, withRecommended } from "@/lib/linko-presets"
 import { allProjects, useStore } from "@/lib/store"
 import type { LinkoMenuView, LinkoNvView, SystemInfo } from "@/lib/types"
@@ -81,7 +81,10 @@ export async function recommendOnFirstPlay(repo: string): Promise<void> {
  */
 async function raiseShaderHeap(system: SystemInfo | null) {
   const card = cardOf(system)
-  if (!card?.nvidia) return
+  if (!card?.nvidia) {
+    await act({ type: "set_linko_heap_fallback", on: false }).catch(() => undefined)
+    return
+  }
   let view = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
   for (let i = 0; i < 20 && view.state === "busy"; i++) {
     await new Promise((resolve) => window.setTimeout(resolve, 500))
@@ -94,6 +97,7 @@ async function raiseShaderHeap(system: SystemInfo | null) {
       localStorage.setItem(HEAP_KEPT, "raised")
       localStorage.setItem(HEAP_NOS, "0")
     }
+    await act({ type: "set_linko_heap_fallback", on: heapFallback(nos, view.mb) }).catch(() => undefined)
     return
   }
   const mb = heapFor(card.vram_gb)
@@ -105,8 +109,10 @@ async function raiseShaderHeap(system: SystemInfo | null) {
     const now = await act<LinkoNvView>({ type: "linko_nv_status", again: false })
     if (now.state !== "busy") {
       const kept = heapKept(now.note, now.mb)
+      const after = heapNosAfter(nos, kept)
       localStorage.setItem(HEAP_KEPT, kept)
-      localStorage.setItem(HEAP_NOS, String(heapNosAfter(nos, kept)))
+      localStorage.setItem(HEAP_NOS, String(after))
+      await act({ type: "set_linko_heap_fallback", on: heapFallback(after, now.mb) }).catch(() => undefined)
       break
     }
   }

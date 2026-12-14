@@ -1062,6 +1062,20 @@ pub(crate) fn environment(
             manifest.build
         ));
     }
+    // A/B of 15 Dec 2026: NVIDIA's shader heap at the driver's 512 MiB and its raise refused
+    // twice: the graphics pipelines drawn in earlier runs are not kept resident (larp's
+    // `LARP_KEEP_DRAWN_PIPELINES=0`), to see whether fewer pipelines held lose the GPU less often.
+    // Their first draw makes them again from their blob on disk (a hitch, not fewer frames on
+    // average). Reports carry [`HEAP_FALLBACK_LINE`]; a player's own line wins.
+    let fallback = playing && card.nvidia && heap_fallback();
+    HEAP_FALLBACK_NOW.store(fallback, std::sync::atomic::Ordering::Relaxed);
+    if fallback {
+        command.env("VICTORY_KEEP_DRAWN_PIPELINES", "0");
+        notes.push(
+            "NVIDIA's shader heap is at the driver's 512 MiB and its raise was refused twice: the pipelines drawn in earlier runs are not kept resident in this start (LARP_KEEP_DRAWN_PIPELINES=0; first uses may hitch)."
+                .into(),
+        );
+    }
     if dred_next() {
         command.env("VICTORY_D3D12_DRED", "1");
         notes.push(
@@ -1184,6 +1198,46 @@ pub(crate) fn game_crash_log() -> Vec<String> {
         lines.push(l.to_owned());
     }
     lines
+}
+
+/// The file that says starts go without the drawn pipelines kept ([`set_heap_fallback`]).
+fn heap_fallback_file() -> PathBuf {
+    project_state(REPO).join("heap-fallback.txt")
+}
+
+fn heap_fallback() -> bool {
+    heap_fallback_file().is_file()
+}
+
+/// Whether the last start [`environment`] made went without the drawn pipelines kept.
+static HEAP_FALLBACK_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The line a start's session and crash reports carry when it went without them (the A/B of
+/// 15 Dec 2026), at the top of the game's lines.
+pub(crate) const HEAP_FALLBACK_LINE: &str = "launcher       A/B: LARP_KEEP_DRAWN_PIPELINES=0 for this start (NVIDIA shader heap 512 MiB, its raise refused twice)";
+
+/// Whether the start just made went without the drawn pipelines kept.
+pub(crate) fn heap_fallback_this_start() -> bool {
+    HEAP_FALLBACK_NOW.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The window's word before Play (lib/nv-heap.ts `heapFallback`): the heap at 512 MiB and its
+/// raise refused twice, or not.
+pub(crate) fn set_heap_fallback(on: bool) -> Result<(), String> {
+    let file = heap_fallback_file();
+    if on {
+        std::fs::create_dir_all(project_state(REPO)).map_err(|e| e.to_string())?;
+        std::fs::write(
+            &file,
+            "NVIDIA shader heap 512 MiB, its raise refused twice\n",
+        )
+        .map_err(|e| e.to_string())
+    } else {
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The file that says the next start records device-removed data ([`set_dred_next`]).

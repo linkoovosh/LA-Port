@@ -438,6 +438,11 @@ pub(crate) enum Action {
     RefreshLinkoControls {
         build: String,
     },
+    /// Starts without the drawn pipelines kept (`on`): the heap at 512 MiB and its raise refused
+    /// twice, as the window counts it (linko::set_heap_fallback).
+    SetLinkoHeapFallback {
+        on: bool,
+    },
     /// NVIDIA's shader heap for the build (`again`: read it again).
     LinkoNvStatus {
         again: bool,
@@ -1431,6 +1436,10 @@ impl App {
             }
             Action::ResetLinkoMenu => {
                 super::linko_menu::reset()?;
+                Value::Null
+            }
+            Action::SetLinkoHeapFallback { on } => {
+                linko::set_heap_fallback(on)?;
                 Value::Null
             }
             Action::LinkoNvStatus { again } => super::linko_menu::nv_status(again),

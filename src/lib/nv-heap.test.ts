@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { heapAsk, heapFor, heapKept, heapNos, heapNosAfter } from "./nv-heap"
+import { heapAsk, heapFallback, heapFor, heapKept, heapNos, heapNosAfter } from "./nv-heap"
 
 describe("NVIDIA shader heap", () => {
   it("is asked for again when the driver lost it after it was raised", () => {
@@ -24,6 +24,15 @@ describe("NVIDIA shader heap", () => {
     expect(heapNosAfter(2, heapKept("done", 2048))).toBe(0)
     expect(heapAsk(0, 2048)).toBe(false)
     expect(heapAsk(1, 1024)).toBe(false)
+  })
+
+  it("goes without the drawn pipelines kept once the heap is 512 and its raise was refused twice (the A/B)", () => {
+    expect(heapFallback(2, 512)).toBe(true)
+    expect(heapFallback(3, null)).toBe(true)
+    expect(heapFallback(1, 512)).toBe(false)
+    expect(heapFallback(0, 512)).toBe(false)
+    expect(heapFallback(2, 1024)).toBe(false)
+    expect(heapFallback(2, 2048)).toBe(false)
   })
 
   it("counts a No kept by an older launcher as one, so the player is asked once more", () => {
