@@ -37,6 +37,7 @@ pub(crate) mod portwatch;
 mod presets;
 mod removed_base;
 mod reported;
+pub(crate) mod rp_pack;
 mod view;
 
 pub(crate) use actions::{Action, Outcome};
@@ -5000,6 +5001,9 @@ fn play(
         // official server, the kept token of a password account); nothing for any other.
         let notes = accounts::before_play();
         job.lock().unwrap().log.extend(notes);
+        // The RP pack of the server the online mod joins, in the build; without it the game is
+        // not started there (rp_pack.rs). Single player needs none.
+        rp_pack::before_play(&|line| job.lock().unwrap().log.push(line))?;
         if let Some(note) = linko::keep_console_choice() {
             job.lock().unwrap().log.push(note);
         }

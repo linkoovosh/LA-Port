@@ -79,6 +79,16 @@ const mockNv: { mb: number; note: "done" | "cancelled" | null } = { mb: 512, not
 const weakPc = params.get("pc") === "weak"
 /** Whether the mock's programs put in by hand were put aside (`?foreign`). */
 const mockForeignAside = { done: false }
+/** The RP pack of a picked server, as rp_pack.rs `status` says it (`?pack=fail|none`). */
+const mockPack = { started: 0 }
+function mockPackStatus() {
+  const total = 24 * 1048576
+  const got = Math.min(total, Math.round(((Date.now() - mockPack.started) / 3000) * total))
+  if (params.get("pack") === "none") return { state: "none", got: 0, total: 0, version: 0, error: "" }
+  if (got < total) return { state: "downloading", got, total, version: 3, error: "" }
+  if (params.get("pack") === "fail") return { state: "failed", got, total, version: 3, error: "РП-пак сервера не подписан LinkoArts." }
+  return { state: "ready", got, total, version: 3, error: "" }
+}
 /** `?versions=64`: that many releases of the build, newest first, as a long list to choose from. */
 const manyVersions = Math.min(Number(params.get("versions")) || 0, 200)
 const mockVersions = manyVersions > 0
@@ -496,6 +506,12 @@ async function act(a: Action): Promise<unknown> {
     case "put_foreign_mods_aside":
       mockForeignAside.done = true
       return { moved: 2 }
+    // `?pack=fail`: the picked server's RP pack does not hold; `?pack=none`: the server has none.
+    case "prepare_pack":
+      mockPack.started = Date.now()
+      return mockPackStatus()
+    case "pack_status":
+      return mockPackStatus()
     case "set_multi_server":
       state.multi = { ...state.multi, account_server: a.server || null }
       return modsView()

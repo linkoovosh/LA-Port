@@ -374,6 +374,13 @@ export default {
     address: "Address",
     code: "Code",
     save: "Add",
+    /** The server's RP pack, made ready before the game starts there. */
+    pack: {
+      checking: "Asking the server for its RP pack…",
+      downloading: "Downloading the server's RP pack: {done} of {total} MB",
+      failed: "The server's RP pack is not ready, so the game does not start on this server. Single player is not affected.",
+      retry: "Try again",
+    },
   },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {

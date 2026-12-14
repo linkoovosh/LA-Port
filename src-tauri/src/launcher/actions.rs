@@ -214,6 +214,14 @@ pub(crate) enum Action {
     PutForeignModsAside {
         server: String,
     },
+    /// Makes the RP pack of the server picked in «Where to play?» ready (in the background).
+    PreparePack {
+        server: String,
+    },
+    /// How making that pack ready goes.
+    PackStatus {
+        server: String,
+    },
     /// Adds a server to the player's list.
     AddOnlineServer {
         name: String,
@@ -971,6 +979,8 @@ impl App {
             Action::PutForeignModsAside { server } => {
                 json!({ "moved": super::mods::put_foreign_aside(&server)? })
             }
+            Action::PreparePack { server } => super::rp_pack::prepare(&server)?,
+            Action::PackStatus { server } => super::rp_pack::status(&server),
             Action::AddOnlineServer {
                 name,
                 address,

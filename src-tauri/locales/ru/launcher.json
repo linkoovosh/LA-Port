@@ -239,5 +239,20 @@
   "MurCHAT gave no sign-in: {why}": "MurCHAT не дал вход: {why}",
   "This MurCHAT cannot sign in to games yet: update MurCHAT to 1.5.2 or newer. Until then, sign in with a password.": "Этот MurCHAT ещё не умеет входить в игры: обновите MurCHAT до 1.5.2 или новее. А пока войдите по паролю.",
   "MurCHAT gives at most 10 game sign-ins a minute: wait a minute, then press Play again.": "MurCHAT даёт не больше 10 входов в игру в минуту: подождите минуту и снова нажмите «Играть».",
-  "Could not move {file}: {e}": "Не удалось перенести {file}: {e}"
+  "Could not move {file}: {e}": "Не удалось перенести {file}: {e}",
+  "The server's RP pack is not signed by LinkoArts.": "РП-пак сервера не подписан LinkoArts.",
+  "The server's RP pack could not be kept: {error}": "РП-пак сервера не удалось сохранить: {error}",
+  "The server's RP pack could not be downloaded: {error}": "РП-пак сервера не удалось скачать: {error}",
+  "The server's RP pack did not match its size and checksum.": "РП-пак сервера не совпал по размеру и контрольной сумме.",
+  "The download of the server's RP pack broke off at {got} of {size} bytes.": "Загрузка РП-пака сервера оборвалась на {got} из {size} байт.",
+  "The server's RP pack is damaged: {error}": "РП-пак сервера повреждён: {error}",
+  "The server's RP pack holds too many files.": "В РП-паке сервера слишком много файлов.",
+  "The server's RP pack holds a path outside its folders: {name}": "В РП-паке сервера есть путь за пределами его папок: {name}",
+  "The server's RP pack unpacks to more than it may.": "РП-пак сервера распаковывается в больший объём, чем разрешено.",
+  "The server's RP pack holds a file that is not data: {name}": "В РП-паке сервера есть файл, который не является данными: {name}",
+  "The server's RP pack has no pack.json.": "В РП-паке сервера нет pack.json.",
+  "The server's RP pack is of another version than the server says.": "Версия РП-пака сервера не та, что называет сервер.",
+  "The server's RP pack names folders the launcher does not fill.": "РП-пак сервера называет папки, которые лаунчер не заполняет.",
+  "The server's RP pack could not be put in the build: {error}": "РП-пак сервера не удалось положить в билд: {error}",
+  "{error} The game is not started on this server; single player is not affected.": "{error} Игра на этом сервере не запущена; одиночная игра не затронута."
 }

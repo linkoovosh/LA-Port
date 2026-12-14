@@ -21,7 +21,7 @@ pub(crate) const BASE: &str = "https://linkoarst-murchat.ru/linkoarts/mirror/";
 
 /// The public key the list is signed for (ed25519, raw): its private half is the secret
 /// MIRROR_SIGNING_KEY of the build's repository, which only its Actions read.
-const PUBLIC_KEY: &str = "Ey4XA/GoaVrfe//hjEB/xT63UwJ8qh2hKiu9B2JDbR4=";
+pub(crate) const PUBLIC_KEY: &str = "Ey4XA/GoaVrfe//hjEB/xT63UwJ8qh2hKiu9B2JDbR4=";
 
 /// How long a waiting turn at the mirror may last in all (it serves two at a time).
 const MOST_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -296,7 +296,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn base64(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut acc = 0u32;
     let mut bits = 0;

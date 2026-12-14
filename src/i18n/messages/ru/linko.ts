@@ -373,6 +373,12 @@ export default {
     address: "Адрес",
     code: "Код",
     save: "Добавить",
+    pack: {
+      checking: "Спрашиваем у сервера его РП-пак…",
+      downloading: "Скачивается РП-пак сервера: {done} из {total} МБ",
+      failed: "РП-пак сервера не готов, поэтому игра на этом сервере не запускается. Одиночная игра не затронута.",
+      retry: "Попробовать снова",
+    },
   },
   /** The first start's tutorial (src/features/dialogs/tutorial-dialog.tsx). */
   tutorial: {

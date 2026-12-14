@@ -503,6 +503,15 @@ export interface PortwatchView {
   read_at?: number
 }
 
+/** Making a server's RP pack ready before a start there (src-tauri/src/launcher/rp_pack.rs `status`). */
+export interface PackStatus {
+  state: "none" | "checking" | "downloading" | "ready" | "failed"
+  got: number
+  total: number
+  version: number
+  error: string
+}
+
 /** A server to pick at Play with online on (src-tauri/src/launcher/host.rs `servers`). */
 export interface OnlineServer {
   name: string
@@ -728,6 +737,8 @@ export type Action =
   | { type: "online_servers" }
   | { type: "foreign_mods"; server: string }
   | { type: "put_foreign_mods_aside"; server: string }
+  | { type: "prepare_pack"; server: string }
+  | { type: "pack_status"; server: string }
   | { type: "add_online_server"; name: string; address: string; code: string }
   | { type: "remove_online_server"; address: string }
   | { type: "online_account"; address: string; refresh?: boolean }

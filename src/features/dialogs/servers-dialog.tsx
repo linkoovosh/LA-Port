@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react"
-import { Globe, Plus, RefreshCw, Server, Trash2, User, UserRound, Users } from "lucide-react"
+import { AlertTriangle, Globe, Plus, RefreshCw, Server, Trash2, User, UserRound, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { useT } from "@/i18n"
 import { run } from "@/lib/store"
-import type { ModsView, OnlineServer } from "@/lib/types"
+import type { ModsView, OnlineServer, PackStatus } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { AccountPanel } from "@/features/mods/account-panel"
 
@@ -26,6 +26,8 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
   const [open, setOpen] = useState<string | null>(null)
   // Programs in the build our server would not let in, and the pick that waits on them.
   const [foreign, setForeign] = useState<{ files: string[]; pick: { server: string; code: string; online: boolean; ours?: boolean } } | null>(null)
+  // The RP pack of the server picked: made ready before the game starts there (rp_pack.rs).
+  const [pack, setPack] = useState<(PackStatus & { pick: { server: string; code: string; online: boolean; ours?: boolean } }) | null>(null)
   // The list again without the spinner (a sign-in or out changed a row's account).
   const reload = useCallback(async () => {
     const servers = await run<{ servers: OnlineServer[] }>({ type: "online_servers" })
@@ -41,9 +43,22 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
     void load()
   }, [load])
   const name = mods?.multi.name ?? ""
+  /** The pack of `server` in the build (or none named): true; not ready: false, and why is shown. */
+  const packReady = async (pick: { server: string; code: string; online: boolean; ours?: boolean }) => {
+    let status = await run<PackStatus>({ type: "prepare_pack", server: pick.server })
+    for (;;) {
+      if (!status) return false
+      setPack({ ...status, pick })
+      if (status.state === "none" || status.state === "ready") return true
+      if (status.state === "failed") return false
+      await new Promise((r) => window.setTimeout(r, 400))
+      status = await run<PackStatus>({ type: "pack_status", server: pick.server })
+    }
+  }
   const go = async (pick: { server: string; code: string; online: boolean; ours?: boolean }) => {
     setBusy(true)
     setForeign(null)
+    setPack(null)
     // Our servers let in only the allowed mods: programs put in by hand are asked to go aside.
     if (pick.online && pick.ours) {
       const found = await run<{ files: string[] }>({ type: "foreign_mods", server: pick.server })
@@ -52,6 +67,10 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
         setBusy(false)
         return
       }
+    }
+    if (pick.online && pick.server && !(await packReady(pick))) {
+      setBusy(false)
+      return
     }
     // On a LinkoArts server each player makes their own character: the editor (Modmee, F5 in the
     // game) is installed or switched on, and the clothes chosen in it reach everyone.
@@ -122,6 +141,30 @@ export function ServersDialog({ onClose, onPlay }: { onClose(): void; onPlay(): 
                 {t("linko.servers.foreign.cancel")}
               </Button>
             </div>
+          </div>
+        )}
+        {pack && (pack.state === "checking" || pack.state === "downloading") && (
+          <div className="space-y-1.5 rounded-lg border border-accent/40 bg-fill-1 px-3 py-2">
+            <p className="text-secondary text-fg">
+              {pack.state === "checking"
+                ? t("linko.servers.pack.checking")
+                : t("linko.servers.pack.downloading", { done: (pack.got / 1048576).toFixed(1), total: (pack.total / 1048576).toFixed(1) })}
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-fill-3">
+              <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${pack.total ? Math.min(100, (pack.got / pack.total) * 100) : 0}%` }} />
+            </div>
+          </div>
+        )}
+        {pack?.state === "failed" && (
+          <div className="space-y-2 rounded-lg border border-bad/40 bg-bad/8 px-3 py-2">
+            <p className="flex items-start gap-2 text-secondary text-fg">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-bad" />
+              <span>{t("linko.servers.pack.failed")}</span>
+            </p>
+            {pack.error && <p className="break-words text-caption text-fg-2" data-selectable>{pack.error}</p>}
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void go(pack.pick)}>
+              <RefreshCw /> {t("linko.servers.pack.retry")}
+            </Button>
           </div>
         )}
         <p className="rounded-lg border border-line bg-fill-1 px-3 py-2 text-secondary text-fg-2">{t("linko.servers.editor")}</p>

@@ -77,6 +77,9 @@ pub(crate) struct Entry {
     /// file names); none: not said, the launcher's default for our servers.
     #[serde(default)]
     pub mods_allowed: Option<Vec<String>>,
+    /// The server's RP pack (`welcome.pack`), made ready before a start there (rp_pack.rs).
+    #[serde(default)]
+    pub pack: Option<super::rp_pack::Pack>,
 }
 
 /// One thing a server sells: its id in MurCHAT's catalogue, its name there and its price.
@@ -172,6 +175,7 @@ impl Entry {
             .as_u64()
             .map_or(0, |n| n.min(u64::from(u32::MAX)) as u32);
         self.mods_allowed = mods_allowed_of(&welcome["mods_allowed"]);
+        self.pack = super::rp_pack::pack_of(&welcome["pack"]);
     }
 
     fn sign_out(&mut self) {
@@ -396,6 +400,32 @@ fn with_store<T>(f: impl FnOnce(&mut Store) -> T) -> T {
 /// A line in the job's log of the launcher (stderr): never a password or a token.
 fn log(text: &str) {
     eprintln!("accounts: {text}");
+}
+
+/// A line of this module's log, from another of the online modules.
+pub(crate) fn log_line(text: &str) {
+    log(text);
+}
+
+/// The RP pack the server at `address` names in its `welcome`: asked again of the server with
+/// `fresh` (when the player picks it), else as last seen (asked only when never seen). None on
+/// this PC's own server.
+pub(crate) fn pack_for(address: &str, fresh: bool) -> Result<Option<super::rp_pack::Pack>, String> {
+    let address = address_of(address)?;
+    if is_own(&address) {
+        return Ok(None);
+    }
+    let known = with_store(|s| s.get(&address).map(|e| e.pack.clone()));
+    if !fresh {
+        if let Some(pack) = known {
+            return Ok(pack);
+        }
+    }
+    let t = talk(&address, None)?;
+    if let Some(w) = &t.welcome {
+        with_store(|s| s.take_welcome(&address, w));
+    }
+    Ok(with_store(|s| s.get(&address).and_then(|e| e.pack.clone())))
 }
 
 // ---------------------------------------------------------------------------------------------
