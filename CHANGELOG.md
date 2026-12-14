@@ -6,6 +6,11 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.3
+
+- **Клавиша Insert больше не перезагружает моды.** Случайное нажатие Insert перезагружало все моды и рвало онлайн, а до онлайн-мода linkoarts.10 после этого игра вылетала. Теперь лаунчер при «Играть» выключает эту клавишу ViceHook (`ViceHook.ini`, `reload_key=none`), если вы не выбрали свою в Kerosene (Settings > Hotkeys > Reload Plugins). Выбранную клавишу лаунчер не трогает.
+- Онлайн-мод linkoarts.10: игра не вылетает после перезагрузки модов (например, после смены языка в Kerosene).
+
 ## 0.8.2
 
 - **Список версий во вкладке «Изменения» больше не уходит за край окна.** Он открывается туда, где есть место, прокручивается колесом и клавишами, у него виден ползунок. Новые версии сверху, так что последняя (0.48.14) видна сразу. То же для всех выпадающих списков лаунчера.
