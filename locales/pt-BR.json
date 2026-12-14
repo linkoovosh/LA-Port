@@ -1071,6 +1071,7 @@
         "rp.withdraw": "Sacar do banco",
         "rp.withdraw.done": "${0} sacados.",
         "rp.withdraw.sub": "Banco → dinheiro",
-        "rp.withdraw.text": "Do banco para o bolso. O jogo guarda até $20 000 em dinheiro; o resto fica no servidor."
+        "rp.withdraw.text": "Do banco para o bolso. O jogo guarda até $20 000 em dinheiro; o resto fica no servidor.",
+        "rp.revive.nobody": "Ninguém inconsciente por perto."
     }
 }

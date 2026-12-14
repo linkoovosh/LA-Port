@@ -1073,6 +1073,7 @@
         "rp.withdraw": "Retirar del banco",
         "rp.withdraw.done": "${0} retirados.",
         "rp.withdraw.sub": "Banco → efectivo",
-        "rp.withdraw.text": "Del banco al bolsillo. En el juego, hasta $20 000 en efectivo; el resto espera en el servidor."
+        "rp.withdraw.text": "Del banco al bolsillo. En el juego, hasta $20 000 en efectivo; el resto espera en el servidor.",
+        "rp.revive.nobody": "No hay nadie inconsciente cerca."
     }
 }

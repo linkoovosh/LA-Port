@@ -1075,6 +1075,7 @@
         "rp.withdraw": "从银行取款",
         "rp.withdraw.done": "已取出 ${0}。",
         "rp.withdraw.sub": "银行 → 现金",
-        "rp.withdraw.text": "从银行取到口袋。游戏内现金最多 $20 000，其余保存在服务器。"
+        "rp.withdraw.text": "从银行取到口袋。游戏内现金最多 $20 000，其余保存在服务器。",
+        "rp.revive.nobody": "附近没有昏迷倒地的人。"
     }
 }

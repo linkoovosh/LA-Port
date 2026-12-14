@@ -1074,6 +1074,7 @@
         "rp.withdraw": "從銀行提款",
         "rp.withdraw.done": "已提出 ${0}。",
         "rp.withdraw.sub": "銀行 → 現金",
-        "rp.withdraw.text": "從銀行取到口袋。遊戲內現金最多 $20 000，其餘保存在伺服器。"
+        "rp.withdraw.text": "從銀行取到口袋。遊戲內現金最多 $20 000，其餘保存在伺服器。",
+        "rp.revive.nobody": "附近沒有昏迷倒地的人。"
     }
 }

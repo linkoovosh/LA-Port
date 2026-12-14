@@ -1072,6 +1072,7 @@
         "rp.withdraw": "Take out of the bank",
         "rp.withdraw.done": "${0} taken out.",
         "rp.withdraw.sub": "Bank → cash",
-        "rp.withdraw.text": "From the bank into the pocket. The game holds up to $20 000 in cash; the rest waits on the server."
+        "rp.withdraw.text": "From the bank into the pocket. The game holds up to $20 000 in cash; the rest waits on the server.",
+        "rp.revive.nobody": "Nobody near is lying unconscious."
     }
 }

@@ -1075,6 +1075,7 @@
         "rp.withdraw": "Abheben",
         "rp.withdraw.done": "${0} abgehoben.",
         "rp.withdraw.sub": "Bank → Bargeld",
-        "rp.withdraw.text": "Vom Konto in die Tasche. Im Spiel höchstens $20 000 Bargeld, der Rest wartet auf dem Server."
+        "rp.withdraw.text": "Vom Konto in die Tasche. Im Spiel höchstens $20 000 Bargeld, der Rest wartet auf dem Server.",
+        "rp.revive.nobody": "In der Nähe liegt niemand bewusstlos."
     }
 }

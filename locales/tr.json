@@ -1072,6 +1072,7 @@
         "rp.withdraw": "Bankadan çek",
         "rp.withdraw.done": "${0} çekildi.",
         "rp.withdraw.sub": "Banka → nakit",
-        "rp.withdraw.text": "Bankadan cebe. Oyunda en fazla $20 000 nakit olur, kalanı sunucuda bekler."
+        "rp.withdraw.text": "Bankadan cebe. Oyunda en fazla $20 000 nakit olur, kalanı sunucuda bekler.",
+        "rp.revive.nobody": "Yakında baygın yatan kimse yok."
     }
 }

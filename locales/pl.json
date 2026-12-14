@@ -1071,6 +1071,7 @@
         "rp.withdraw": "Wypłać z banku",
         "rp.withdraw.done": "Wypłacono ${0}.",
         "rp.withdraw.sub": "Bank → gotówka",
-        "rp.withdraw.text": "Z banku do kieszeni. W grze najwyżej $20 000 gotówki, reszta czeka na serwerze."
+        "rp.withdraw.text": "Z banku do kieszeni. W grze najwyżej $20 000 gotówki, reszta czeka na serwerze.",
+        "rp.revive.nobody": "Nikt w pobliżu nie leży nieprzytomny."
     }
 }

@@ -1075,6 +1075,7 @@
         "rp.withdraw": "Retirer de la banque",
         "rp.withdraw.done": "${0} retirés.",
         "rp.withdraw.sub": "Banque → liquide",
-        "rp.withdraw.text": "De la banque à la poche. Le jeu garde au plus $20 000 en liquide, le reste attend sur le serveur."
+        "rp.withdraw.text": "De la banque à la poche. Le jeu garde au plus $20 000 en liquide, le reste attend sur le serveur.",
+        "rp.revive.nobody": "Personne d'inconscient à proximité."
     }
 }

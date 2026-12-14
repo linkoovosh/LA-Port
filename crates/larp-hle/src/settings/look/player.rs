@@ -745,10 +745,12 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
             out
         }
         Page::ReviveWho => {
-            // Those within 3 m may be raised (the server says if they are not lying).
+            // Those lying unconscious (all of them from a mod that does not say); within 3 m they
+            // may be raised.
             let mut out: Vec<Row> = rp
                 .near
                 .iter()
+                .filter(|n| n.down != Some(false))
                 .map(|n| {
                     let far = n.dist.is_some_and(|d| d > GIVE_NEAR);
                     let dist = n.dist.map_or_else(String::new, |d| tf("rp.give.dist", &[&format!("{d:.0}")]));
@@ -756,11 +758,11 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
                     Row { icon: "cross", dim: far, reason: far.then(|| t("rp.give.far").to_owned()), ..row(n.name.clone(), dist, kind) }
                 })
                 .collect();
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.revive.nobody"), "", Kind::Info) });
+            }
             if rp.downed {
                 out.insert(0, Row { dim: true, ..row(t("rp.refused.not_alive"), "", Kind::Info) });
-            }
-            if out.is_empty() {
-                out.push(Row { dim: true, ..row(t("rp.give.nobody"), "", Kind::Info) });
             }
             out.push(Row { dim: true, rule_above: true, ..row(t("rp.revive.about"), "", Kind::Info) });
             out
@@ -3112,7 +3114,10 @@ mod tests {
                 linkomods::RpLog { at: 0, acct: "cash".into(), delta: 1000, after: Some(1000), reason: "start".into(), other: String::new(), other_name: String::new() },
                 linkomods::RpLog { at: 0, acct: "bank".into(), delta: -500, after: Some(45_000), reason: "transfer".into(), other: "654321".into(), other_name: "Ольга Белова".into() },
             ],
-            near: vec![linkomods::RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1) }],
+            near: vec![
+                linkomods::RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1), down: Some(false) },
+                linkomods::RpNear { uid: "7".into(), name: "Пётр Иванов".into(), dist: Some(1.4), down: Some(true) },
+            ],
             ..Rp::default()
         });
         l
@@ -3142,6 +3147,11 @@ mod tests {
         assert_eq!((list[4].value.as_str(), list[4].value_tone), ("− $ 500", Some(BAD)));
         assert_eq!(list[5].label, t("rp.log.start"));
         assert_eq!((list[2].kind.clone(), list[3].kind.clone()), (Kind::Deposit, Kind::Withdraw));
+        // «Помочь лежащему»: only the one lying down.
+        go(&mut s.menu.look.player, Page::ReviveWho);
+        let list = rows(&s.menu.look.player, &l, &a);
+        assert_eq!(list[0].kind, Kind::Revive("7".into(), "Пётр Иванов".into()));
+        assert!(!list.iter().any(|r| r.label == "Анна Смирнова"));
         // «Документы»: the passport.
         go(&mut s.menu.look.player, Page::Documents);
         let list = rows(&s.menu.look.player, &l, &a);

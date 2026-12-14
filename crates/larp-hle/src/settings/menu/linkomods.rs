@@ -318,6 +318,7 @@ pub(in crate::settings) struct Lobby {
 /// uid = 5
 /// name = Анна Смирнова
 /// dist = 2.1
+/// down = 0                 ; 1: lying unconscious (from their state packets)
 /// [rp_offer]               ; an offer to this player, waiting for the answer (30 s)
 /// id = 9
 /// kind = cash
@@ -403,6 +404,8 @@ pub(in crate::settings) struct RpNear {
     pub(in crate::settings) uid: String,
     pub(in crate::settings) name: String,
     pub(in crate::settings) dist: Option<f32>,
+    /// Lying unconscious; `None` from a mod that does not say.
+    pub(in crate::settings) down: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -875,6 +878,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "uid" => n.uid = v,
                     "name" => n.name = v,
                     "dist" => n.dist = v.parse().ok(),
+                    "down" => n.down = Some(v == "1"),
                     _ => {}
                 }
             }
@@ -1790,7 +1794,7 @@ mod tests {
             transfer_left=200000\nlife=downed\nlife_left_s=120\ncan_hospital=0\nmedic_called=1\nmedic_price=300\nhospital_price=600\n\
             life_end=7:medic:300\njail_left_s=750\njail_kind=admin\njail_reason=DM = убийство без причины\nanswer=5:rp_transfer:ok\n\
             [rp_log]\nat=1733850000\nacct=bank\ndelta=-500\nafter=44500\nreason=transfer\nother=654321\n\
-            [rp_near]\nuid=5\nname=Анна Смирнова\ndist=2.1\n[rp_near]\nname=без uid\n\
+            [rp_near]\nuid=5\nname=Анна Смирнова\ndist=2.1\ndown=1\n[rp_near]\nname=без uid\n\
             [rp_offer]\nid=9\nkind=cash\nfrom=Анна Смирнова\nfrom_uid=5\namount=500\nleft_s=25\n\
             [rp_reviving]\nuid=7\nname=Иван Петров\nby=5\nby_name=Анна Смирнова\nleft_s=7\n";
         let lobby = parse_lobby(text);
@@ -1803,7 +1807,7 @@ mod tests {
         assert_eq!(rp.answer, "5:rp_transfer:ok");
         assert_eq!(rp.log, vec![RpLog { at: 1_733_850_000, acct: "bank".into(), delta: -500, after: Some(44500), reason: "transfer".into(), other: "654321".into(), other_name: String::new() }]);
         assert_eq!(rp.reviving, Some(RpReviving { uid: "7".into(), name: "Иван Петров".into(), by: "5".into(), by_name: "Анна Смирнова".into(), left_s: 7 }));
-        assert_eq!(rp.near, vec![RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1) }], "one without a uid is dropped");
+        assert_eq!(rp.near, vec![RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1), down: Some(true) }], "one without a uid is dropped");
         assert_eq!(rp.offers, vec![RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), from_uid: "5".into(), amount: 500, left_s: Some(25) }]);
         assert_eq!(lobby.chat.unwrap().lines[0].ok, Some(true));
         // Any other server: none.
