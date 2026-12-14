@@ -126,6 +126,11 @@ impl History {
             .collect()
     }
 
+    /// Takes `key`'s record out; whether there was one.
+    pub fn forget(&self, key: &str) -> bool {
+        self.0.lock().unwrap().remove(key).is_some()
+    }
+
     pub fn reset_fps(&self, key: &str) {
         if let Some(record) = self.0.lock().unwrap().get_mut(key) {
             record.all_sessions = Some(FpsAverage::default());

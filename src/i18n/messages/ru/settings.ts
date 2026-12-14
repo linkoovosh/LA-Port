@@ -208,7 +208,7 @@ export default {
   about: {
     title: "О программе",
     by: "{name} от {team}",
-    credits: "LinkoArts build основан на VIctory-NVIDIA от trustno1-coder и VIctory от Marvisak и участников сообщества.",
+    credits: "LinkoArts build основан на VIctory от Marvisak и участников сообщества.",
     basedOn: "Форк VILauncher команды VIPortLive на основе Mandyhub от Zettrox",
     license:
       "Свободное ПО под лицензией GNU General Public License v3 или более поздней. Редизайн VILauncher — ellion369; выбор сохранений, контрольные точки и отслеживание сборок — TheGameOnAddict.",

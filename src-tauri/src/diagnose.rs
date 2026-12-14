@@ -1442,7 +1442,7 @@ mod tests {
 
     #[test]
     fn victory_nvidia_fetch_script_is_read_with_its_version_and_dll_hash_first() {
-        // scripts/get-d3d12.ps1 of trustno1-coder/VIctory-NVIDIA (df2daaf and later): the
+        // A Git build's scripts/get-d3d12.ps1 (VIctory's NVIDIA builds, df2daaf and later): the
         // DLL's hash must come first after its name, and the package's version must be
         // read so the launcher tries Microsoft's 1.614.1 package before the newest list.
         let root = temp("victory-nvidia");

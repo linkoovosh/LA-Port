@@ -64,38 +64,6 @@ pub(crate) fn project() -> Project {
     }
 }
 
-/// The base the build grew from, listed beside it so a player can compare the two on their own
-/// PC: VIctory on NVIDIA. It is an ordinary project of the launcher (VILauncher's own way):
-/// downloaded with Git and built here with Rust, and played with its own settings.
-pub(crate) const BASE_REPO: &str = "trustno1-coder/VIctory-NVIDIA";
-
-pub(crate) fn base_project() -> Project {
-    Project {
-        listing: Listing::default(),
-        name: "VIctory-NVIDIA".into(),
-        repo: BASE_REPO.into(),
-        branch: None,
-        gpu: vec!["NVIDIA".into()],
-        fps: None,
-        render: None,
-        verified: false,
-        summary: msg_str!(
-            "VIctory on NVIDIA by trustno1-coder: the base LinkoArts build grew from, here to compare the two on your own PC. It is downloaded and built on this PC from its authors' source, which needs Git, Rust and the C++ build tools and takes several minutes the first time. It is its authors' work: its problems are theirs to hear about, not LinkoArts'."
-        )
-        .into(),
-        custom: false,
-        local_exe: None,
-        archive_exe: None,
-        highlights: vec![
-            msg_str!("Started with its own settings and its own F1 menu, not with LinkoArts build's.").into(),
-            msg_str!("Its saves and shader cache are its own, in the launcher's folder; a save of LinkoArts build can be copied to it from the save picker.").into(),
-        ],
-        blockers: vec![
-            msg_str!("Not measured by LinkoArts in this launcher: no frame rate is promised for it.").into(),
-        ],
-    }
-}
-
 /// DLSS in place of the title's own upscaler.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

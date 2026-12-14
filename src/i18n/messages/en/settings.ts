@@ -208,7 +208,7 @@ export default {
   about: {
     title: "About",
     by: "{name} by {team}",
-    credits: "LinkoArts build stands on VIctory-NVIDIA by trustno1-coder and VIctory by Marvisak and its contributors.",
+    credits: "LinkoArts build stands on VIctory by Marvisak and its contributors.",
     basedOn: "A fork of VILauncher by the VIPortLive team, based on Mandyhub by Zettrox",
     license:
       "Free software under the GNU General Public License v3 or later. VILauncher's redesign by ellion369; save picker, checkpoints and build tracking by TheGameOnAddict.",

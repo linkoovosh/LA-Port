@@ -34,6 +34,7 @@ pub(crate) mod online;
 mod parallel_install_tests;
 pub(crate) mod portwatch;
 mod presets;
+mod removed_base;
 mod reported;
 mod view;
 
@@ -1786,7 +1787,7 @@ fn parse_repo(link: &str) -> Option<String> {
 /// The list: LinkoArts build, and the base it grew from to compare it with. Nothing is asked of
 /// any server for the list itself.
 fn fetch_projects() -> Result<Vec<Project>, String> {
-    Ok(vec![linko::project(), linko::base_project()])
+    Ok(vec![linko::project()])
 }
 
 /// Runs a spawned program without a console window opening (Windows).
@@ -1943,6 +1944,27 @@ impl App {
         set_install_dir(&app.saved.install_dir);
         set_cache_dir(&app.saved.cache_dir);
         set_saves_dir(&app.saved.saves_dir);
+        // VIctory-NVIDIA was taken out of the launcher (0.8.7, removed_base.rs): its entries leave
+        // the settings, and what it had installed on this PC is removed once, in the background.
+        let forgotten = removed_base::forget(&mut app.saved);
+        if forgotten > 0 {
+            app.job.lock().unwrap().log.push(format!(
+                "VIctory-NVIDIA was taken out of the launcher: {forgotten} entries of it left the settings."
+            ));
+        }
+        let ws = workspace();
+        if removed_base::due(&ws) {
+            let (caches, job) = (cache_root(), app.job.clone());
+            std::thread::spawn(move || {
+                let notes = removed_base::remove(&ws, &caches, &|dir: &Path| {
+                    remove_tree_forcibly(dir, &|_| {})
+                });
+                for note in &notes {
+                    eprintln!("{note}");
+                }
+                job.lock().unwrap().log.extend(notes);
+            });
+        }
         app.updater.check(&ctx);
         app.refresh_projects(&ctx);
         let (system, system_ctx) = (app.system.clone(), ctx.clone());
@@ -2029,13 +2051,7 @@ impl App {
             .filter(|p| !linko::is(&p.repo))
             .cloned()
             .collect();
-        // VIctory-NVIDIA, the base listed to compare with, is shown only while it is installed,
-        // so that it can be deleted; once deleted it leaves the list (0.5.3).
-        v.extend(
-            list.iter()
-                .filter(|p| p.repo != linko::BASE_REPO || project_installed(&p.repo))
-                .cloned(),
-        );
+        v.extend(list.iter().cloned());
         v.extend(self.kept_missing(list));
         // A branch the player chose replaces the feed's, for install, update and the version check.
         for p in v.iter_mut().filter(|p| p.is_git()) {
@@ -4552,8 +4568,8 @@ fn fix_known_problems(
     run_fixes(job, ctx, p, l, true)
 }
 
-/// Whether a build's `play --help` is the play command of VIctory-NVIDIA and the forks with its
-/// code: the one that applies the F1 menu's `victory-settings.txt` at every start and restarts the
+/// Whether a build's `play --help` is the play command of VIctory's NVIDIA builds and the forks
+/// with their code: the one that applies the F1 menu's `victory-settings.txt` at every start and restarts the
 /// game for it. Told from the program itself, so a build from git, a ZIP or one beside the game
 /// is played the same way.
 fn has_native_play(help: &str) -> bool {

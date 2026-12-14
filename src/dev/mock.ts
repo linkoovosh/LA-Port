@@ -42,7 +42,7 @@ const PAW = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://
 const TEXTS: Record<string, { summary: string; highlights: string[]; blockers: string[] }> = {
   en: {
     summary:
-      "A test build on VIctory-NVIDIA, tuned for NVIDIA cards with 8 GB of video memory. Measured on a Ryzen 5 7500F with an RTX 4060 at 1080p. The game with this build uses about 24 GB of RAM. It needs your own copy of the game.",
+      "A test build, tuned for NVIDIA cards with 8 GB of video memory. Measured on a Ryzen 5 7500F with an RTX 4060 at 1080p. The game with this build uses about 24 GB of RAM. It needs your own copy of the game.",
     highlights: [
       "Build 0.10 at the dock, RTX 4060: 23.7-24.9 fps with DLSS balanced, 19.0-20.5 without DLSS.",
       "DLSS quality, balanced or performance, and DLSS frame generation that F6 and F5 turn on and off while playing.",
@@ -55,7 +55,7 @@ const TEXTS: Record<string, { summary: string; highlights: string[]; blockers: s
   },
   ru: {
     summary:
-      "Тестовая сборка на основе VIctory-NVIDIA, настроенная под видеокарты NVIDIA с 8 ГБ видеопамяти. Замеры сделаны на Ryzen 5 7500F с RTX 4060 в 1080p. Игра с этой сборкой занимает около 24 ГБ оперативной памяти. Нужна ваша собственная копия игры.",
+      "Тестовая сборка, настроенная под видеокарты NVIDIA с 8 ГБ видеопамяти. Замеры сделаны на Ryzen 5 7500F с RTX 4060 в 1080p. Игра с этой сборкой занимает около 24 ГБ оперативной памяти. Нужна ваша собственная копия игры.",
     highlights: [
       "Билд 0.10 у причала, RTX 4060: 23,7–24,9 кадра/с с DLSS «баланс», 19,0–20,5 без DLSS.",
       "DLSS «качество», «баланс» или «скорость» и генерация кадров DLSS, которую F6 и F5 включают и выключают прямо в игре.",
@@ -259,19 +259,6 @@ function project(locale: string): Project {
   }
 }
 
-/** The base, listed beside the build to compare the two. */
-function base(): Project {
-  return {
-    ...other(),
-    name: "VIctory-NVIDIA",
-    repo: "trustno1-coder/VIctory-NVIDIA",
-    owner: "trustno1-coder",
-    summary: "VIctory on NVIDIA by trustno1-coder: the base LinkoArts build grew from, here to compare the two on your own PC.",
-    custom: false,
-    web_url: "https://github.com/trustno1-coder/VIctory-NVIDIA",
-  }
-}
-
 /** A build the player added by link, as the launcher lists it. */
 function other(): Project {
   return {
@@ -335,7 +322,7 @@ function snapshot(): Snapshot {
     notice_accepted: state.notice,
     brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows" },
     // `?solo=1`: the build alone, as most players see it.
-    list: { status: "ready", error: null, items: params.has("solo") || promo ? [project(locale)] : [project(locale), base()] },
+    list: { status: "ready", error: null, items: [project(locale)] },
     custom: state.other ? [other()] : [],
     selected: state.selected,
     settings: {
