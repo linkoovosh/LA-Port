@@ -99,10 +99,11 @@ pub(in crate::settings) enum Page {
     AdminPlayer,
     AdminReports,
     AdminReport,
-    /// An RP server's: the money, whom to hand cash to, the papers.
+    /// An RP server's: the money, whom to hand cash to, the papers, whom to raise.
     Money,
     GiveWho,
     Documents,
+    ReviveWho,
 }
 
 /// A purchase being confirmed, then waited for.
@@ -141,14 +142,53 @@ enum Dialog {
 /// Cash handed over or money sent: typed, confirmed, then waited for.
 #[derive(Debug, Clone, PartialEq)]
 struct MoneyAsk {
-    /// To whom the cash goes (uid, name); `None`: a transfer by the account's number.
-    give: Option<(String, String)>,
+    /// What is done with the money.
+    kind: Move,
     /// The account's number typed (a transfer), and the amount.
     to: String,
     amount: String,
     /// Which is typed into: 0 the account's number, 1 the amount.
     field: usize,
     state: MoneyState,
+}
+
+/// What is done with money on an RP server.
+#[derive(Debug, Clone, PartialEq)]
+enum Move {
+    /// Cash handed to a player near by (uid, name): they confirm.
+    Give(String, String),
+    /// From the bank to an account by its number.
+    Transfer,
+    /// Cash into the bank, and back.
+    Deposit,
+    Withdraw,
+}
+
+impl Move {
+    /// The mod's order.
+    fn cmd(&self) -> &'static str {
+        match self {
+            Move::Give(..) => "rp_give_cash",
+            Move::Transfer => "rp_transfer",
+            Move::Deposit => "rp_deposit",
+            Move::Withdraw => "rp_withdraw",
+        }
+    }
+
+    /// Whether the money comes out of the pocket (else the bank).
+    fn from_cash(&self) -> bool {
+        matches!(self, Move::Give(..) | Move::Deposit)
+    }
+
+    /// The text key of its title (the row's too).
+    fn title(&self) -> &'static str {
+        match self {
+            Move::Give(..) => "rp.give",
+            Move::Transfer => "rp.transfer",
+            Move::Deposit => "rp.deposit",
+            Move::Withdraw => "rp.withdraw",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,6 +266,8 @@ pub(in crate::settings) struct Menu {
     admin_order: Option<u64>,
     /// The last grant seen in the status (`<id>:<state>`), to say once when one fails.
     grant_seen: String,
+    /// An RP server's raising of another player, waiting for the server.
+    revive_asked: Option<(u64, Instant)>,
 }
 
 /// What a row does.
@@ -249,9 +291,13 @@ enum Kind {
     AdminPick(String, String),
     ReportPick(String),
     AdminOrder(AdminDo, bool),
-    /// An RP server's: cash to this player (uid, name), a transfer by number.
+    /// An RP server's: cash to this player (uid, name), a transfer by number, cash into the bank
+    /// and out, raising a player who lies near by (uid, name).
     GiveTo(String, String),
     Transfer,
+    Deposit,
+    Withdraw,
+    Revive(String, String),
     Leave,
     /// Text only.
     Info,
@@ -408,6 +454,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     sub: sub("rp.documents.sub"),
                     ..row(t("rp.documents"), tf("rp.passport.number", &[&super::rp::passport_text(&rp.passport)]), Kind::Go(Page::Documents))
                 });
+                out.push(Row { icon: "cross", sub: sub("rp.revive.sub"), ..row(t("rp.revive"), "", Kind::Go(Page::ReviveWho)) });
             }
             out.extend([
                 Row {
@@ -564,7 +611,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::ReportWhy => REASONS.iter().map(|(key, _)| row(t(key), m.who.clone().unwrap_or_default(), Kind::Reason(key))).collect(),
         Page::Admin | Page::AdminPlayers | Page::AdminPlayer | Page::AdminReports | Page::AdminReport => admin_rows(m, lobby),
-        Page::Money | Page::GiveWho | Page::Documents => rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::Money | Page::GiveWho | Page::Documents | Page::ReviveWho => rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default()),
     }
 }
 
@@ -576,12 +623,21 @@ fn tf(key: &str, args: &[&dyn std::fmt::Display]) -> String {
 /// An entry of the money's log in the player's words: what it was, and its line under.
 fn log_words(l: &linkomods::RpLog) -> (String, String) {
     let out = l.delta < 0;
-    let other = if l.other.chars().count() == 6 && l.other.chars().all(|c| c.is_ascii_digit()) { super::rp::passport_text(&l.other) } else { l.other.clone() };
+    // The other side: its name when the server gives one, else the account's number as written.
+    let number = l.other.chars().count() == 6 && l.other.chars().all(|c| c.is_ascii_digit());
+    let other = match (l.other_name.is_empty(), number) {
+        (false, true) => format!("{} ({})", l.other_name, super::rp::passport_text(&l.other)),
+        (false, false) => l.other_name.clone(),
+        (true, true) => super::rp::passport_text(&l.other),
+        (true, false) => l.other.clone(),
+    };
     let what = match (l.reason.as_str(), out) {
         ("transfer", true) => tf("rp.log.transfer_out", &[&other]),
         ("transfer", false) => tf("rp.log.transfer_in", &[&other]),
         ("give_cash", true) => tf("rp.log.give_out", &[&other]),
         ("give_cash", false) => tf("rp.log.give_in", &[&other]),
+        ("deposit", _) => t("rp.log.deposit").to_owned(),
+        ("withdraw", _) => t("rp.log.withdraw").to_owned(),
         ("medic" | "hospital" | "shop" | "reward" | "admin" | "start" | "tokens" | "salary" | "fine", _) => t(&format!("rp.log.{}", l.reason)).to_owned(),
         (other, _) => other.to_owned(),
     };
@@ -657,6 +713,8 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
                     sub: rp.transfer_left.map_or_else(|| t("rp.transfer.sub").to_owned(), |n| tf("rp.transfer.sub_left", &[&grouped(n)])),
                     ..row(t("rp.transfer"), "", Kind::Transfer)
                 },
+                Row { icon: "building", sub: t("rp.deposit.sub").to_owned(), ..row(t("rp.deposit"), "", Kind::Deposit) },
+                Row { icon: "wallet", sub: t("rp.withdraw.sub").to_owned(), ..row(t("rp.withdraw"), "", Kind::Withdraw) },
             ];
             let mut head = Some(t("rp.log.head").to_owned());
             for l in rp.log.iter().rev() {
@@ -684,6 +742,27 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
             if out.is_empty() {
                 out.push(Row { dim: true, ..row(t("rp.give.nobody"), "", Kind::Info) });
             }
+            out
+        }
+        Page::ReviveWho => {
+            // Those within 3 m may be raised (the server says if they are not lying).
+            let mut out: Vec<Row> = rp
+                .near
+                .iter()
+                .map(|n| {
+                    let far = n.dist.is_some_and(|d| d > GIVE_NEAR);
+                    let dist = n.dist.map_or_else(String::new, |d| tf("rp.give.dist", &[&format!("{d:.0}")]));
+                    let kind = if far { Kind::Info } else { Kind::Revive(n.uid.clone(), n.name.clone()) };
+                    Row { icon: "cross", dim: far, reason: far.then(|| t("rp.give.far").to_owned()), ..row(n.name.clone(), dist, kind) }
+                })
+                .collect();
+            if rp.downed {
+                out.insert(0, Row { dim: true, ..row(t("rp.refused.not_alive"), "", Kind::Info) });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.give.nobody"), "", Kind::Info) });
+            }
+            out.push(Row { dim: true, rule_above: true, ..row(t("rp.revive.about"), "", Kind::Info) });
             out
         }
         Page::Documents => {
@@ -714,6 +793,7 @@ fn title(page: Page) -> &'static str {
         Page::Money => "rp.money",
         Page::GiveWho => "rp.give",
         Page::Documents => "rp.documents",
+        Page::ReviveWho => "rp.revive",
     })
 }
 
@@ -859,12 +939,27 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             }
         }
         Kind::GiveTo(uid, name) => {
-            m.dialog = Some(Dialog::Money(MoneyAsk { give: Some((uid, name)), to: String::new(), amount: String::new(), field: 1, state: MoneyState::Typing { fault: None } }));
+            m.dialog = Some(Dialog::Money(MoneyAsk { kind: Move::Give(uid, name), to: String::new(), amount: String::new(), field: 1, state: MoneyState::Typing { fault: None } }));
             m.focus = 1;
         }
-        Kind::Transfer => {
-            m.dialog = Some(Dialog::Money(MoneyAsk { give: None, to: String::new(), amount: String::new(), field: 0, state: MoneyState::Typing { fault: None } }));
+        Kind::Transfer | Kind::Deposit | Kind::Withdraw => {
+            let (kind, field) = match kind {
+                Kind::Transfer => (Move::Transfer, 0),
+                Kind::Deposit => (Move::Deposit, 1),
+                _ => (Move::Withdraw, 1),
+            };
+            m.dialog = Some(Dialog::Money(MoneyAsk { kind, to: String::new(), amount: String::new(), field, state: MoneyState::Typing { fault: None } }));
             m.focus = 1;
+        }
+        Kind::Revive(uid, name) => {
+            // Ten seconds beside them: the band at the top counts it (`[rp_reviving]`).
+            s.menu.note = Some(match linkomods::multi_command("rp_revive", &[("uid", &uid)]) {
+                Ok(id) => {
+                    m.revive_asked = Some((id, Instant::now()));
+                    tf("rp.revive.going", &[&name])
+                }
+                Err(e) => e,
+            });
         }
         Kind::Welcome(item) => {
             welcome::act(s, item);
@@ -1030,12 +1125,16 @@ fn dialog_buttons(d: &Dialog) -> Vec<DButton> {
 /// What may be sent from where: cash handed over comes out of the pocket, a transfer out of the
 /// bank (and no more than is left today).
 fn money_room(d: &MoneyAsk, rp: &Rp) -> (Option<i64>, Option<i64>) {
-    if d.give.is_some() { (rp.cash, None) } else { (rp.bank, rp.transfer_left) }
+    match d.kind {
+        Move::Give(..) | Move::Deposit => (rp.cash, None),
+        Move::Transfer => (rp.bank, rp.transfer_left),
+        Move::Withdraw => (rp.bank, None),
+    }
 }
 
 /// The money typed checked here, the way the server will: `Err` says what is wrong.
 fn money_check(d: &MoneyAsk, rp: &Rp) -> Result<i64, String> {
-    if d.give.is_none() {
+    if d.kind == Move::Transfer {
         if d.to.len() != 6 {
             return Err(t("rp.transfer.fault.number").to_owned());
         }
@@ -1051,7 +1150,7 @@ fn money_check(d: &MoneyAsk, rp: &Rp) -> Result<i64, String> {
     if let Some(have) = have
         && amount > have
     {
-        return Err(tf(if d.give.is_some() { "rp.fault.cash" } else { "rp.fault.bank" }, &[&grouped(have)]));
+        return Err(tf(if d.kind.from_cash() { "rp.fault.cash" } else { "rp.fault.bank" }, &[&grouped(have)]));
     }
     if let Some(left) = left
         && amount > left
@@ -1061,12 +1160,13 @@ fn money_check(d: &MoneyAsk, rp: &Rp) -> Result<i64, String> {
     Ok(amount)
 }
 
-/// The money of the dialog sent (`rp_give_cash` or `rp_transfer`).
+/// The money of the dialog sent (`rp_give_cash`, `rp_transfer`, `rp_deposit`, `rp_withdraw`).
 fn money_send(s: &mut State) {
     let Some(Dialog::Money(d)) = s.menu.look.player.dialog.as_mut() else { return };
-    let sent = match &d.give {
-        Some((uid, _)) => linkomods::multi_command("rp_give_cash", &[("to", uid), ("amount", &d.amount)]),
-        None => linkomods::multi_command("rp_transfer", &[("to_passport", &d.to), ("amount", &d.amount)]),
+    let sent = match &d.kind {
+        Move::Give(uid, _) => linkomods::multi_command(d.kind.cmd(), &[("to", uid), ("amount", &d.amount)]),
+        Move::Transfer => linkomods::multi_command(d.kind.cmd(), &[("to_passport", &d.to), ("amount", &d.amount)]),
+        Move::Deposit | Move::Withdraw => linkomods::multi_command(d.kind.cmd(), &[("amount", &d.amount)]),
     };
     d.state = match sent {
         Ok(id) => MoneyState::Waiting { id, since: Instant::now() },
@@ -1384,7 +1484,7 @@ fn keys_with(s: &mut State, fresh: &[u8], lobby: &Lobby, a: &Account, typed: fn(
                 0x60..=0x69 => Some(vk - 0x60),
                 _ => None,
             };
-            let transfer = d.give.is_none();
+            let transfer = d.kind == Move::Transfer;
             match (vk, digit) {
                 (0x09, _) if transfer => d.field = 1 - d.field,
                 (0x26, _) if transfer => d.field = 0,
@@ -1567,13 +1667,29 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             }
         }
     }
+    // Raising another player: only a refusal is said (the band at the top counts the raising).
+    if let Some((id, since)) = s.menu.look.player.revive_asked {
+        let got = lobby
+            .and_then(|l| super::rp::answer_of(l, id, "rp_revive"))
+            .or_else(|| (now.saturating_duration_since(since) >= ANSWER_WAIT).then(|| Err(super::rp::refusal("timeout"))));
+        if got.is_some() {
+            s.menu.look.player.revive_asked = None;
+        }
+        if let Some(Err(why)) = got {
+            if s.menu.look.player.open {
+                s.menu.note = Some(why);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), why, now);
+            }
+        }
+    }
     let m = &mut s.menu.look.player;
     // Cash handed over or money sent: the server's answer (the one handed cash answers first).
     if let Some(Dialog::Money(d)) = m.dialog.as_mut()
         && let MoneyState::Waiting { id, since } = d.state
     {
-        let cmd = if d.give.is_some() { "rp_give_cash" } else { "rp_transfer" };
-        let wait = if d.give.is_some() { GIVE_WAIT } else { ANSWER_WAIT };
+        let cmd = d.kind.cmd();
+        let wait = if matches!(d.kind, Move::Give(..)) { GIVE_WAIT } else { ANSWER_WAIT };
         match lobby.and_then(|l| super::rp::answer_of(l, id, cmd)) {
             Some(Ok(())) => d.state = MoneyState::Done { at: now },
             Some(Err(why)) => d.state = MoneyState::Refused { why },
@@ -1621,9 +1737,11 @@ pub(in crate::settings) fn tick(s: &mut State, now: Instant) -> bool {
         && now.saturating_duration_since(at) >= DONE_FOR * 2
     {
         let amount = grouped(d.amount.parse().unwrap_or(0));
-        let note = match &d.give {
-            Some((_, name)) => tf("rp.give.done", &[&amount, name]),
-            None => tf("rp.transfer.done", &[&amount, &super::rp::passport_text(&d.to)]),
+        let note = match &d.kind {
+            Move::Give(_, name) => tf("rp.give.done", &[&amount, name]),
+            Move::Transfer => tf("rp.transfer.done", &[&amount, &super::rp::passport_text(&d.to)]),
+            Move::Deposit => tf("rp.deposit.done", &[&amount]),
+            Move::Withdraw => tf("rp.withdraw.done", &[&amount]),
         };
         let m = &mut s.menu.look.player;
         m.dialog = None;
@@ -1893,7 +2011,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         true,
     )];
     if let Some(money) = v.money {
-        tops.push((larp_core::i18n::format("player.chip.money", &[&money]), FILL3, false));
+        tops.push((larp_core::i18n::format("player.chip.money", &[&grouped(money)]), FILL3, false));
     }
     if v.admin_on {
         tops.push((t("player.chip.admin").to_owned(), WARN, false));
@@ -2183,7 +2301,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             c.text(rx - kw + geo.s(7.0), mid, &r.value, kf, FG);
             rx -= kw + geo.s(12.0);
         }
-        let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_) | Kind::GiveTo(..) | Kind::Transfer);
+        let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_) | Kind::GiveTo(..) | Kind::Transfer | Kind::Deposit | Kind::Withdraw);
         if go {
             c.chevron(rx - geo.s(6.0), mid, geo.s(16.0), true, if picked { WHITE } else { FG4 });
             rx -= geo.s(26.0);
@@ -2305,10 +2423,18 @@ fn dialog_label(b: DButton, d: &Dialog) -> String {
         (DButton::Next, _) => t("rp.dialog.next").to_owned(),
         (DButton::Again, _) => t("rp.dialog.again").to_owned(),
         (DButton::Send, Dialog::Money(m)) => match m.state {
-            MoneyState::Waiting { .. } if m.give.is_some() => t("rp.dialog.waiting_give").to_owned(),
+            MoneyState::Waiting { .. } if matches!(m.kind, Move::Give(..)) => t("rp.dialog.waiting_give").to_owned(),
             MoneyState::Waiting { .. } => t("rp.dialog.sending").to_owned(),
             MoneyState::Done { .. } => t("player.dialog.done").to_owned(),
-            _ => tf(if m.give.is_some() { "rp.dialog.give" } else { "rp.dialog.send" }, &[&grouped(m.amount.parse().unwrap_or(0))]),
+            _ => tf(
+                match m.kind {
+                    Move::Give(..) => "rp.dialog.give",
+                    Move::Transfer => "rp.dialog.send",
+                    Move::Deposit => "rp.dialog.deposit",
+                    Move::Withdraw => "rp.dialog.withdraw",
+                },
+                &[&grouped(m.amount.parse().unwrap_or(0))],
+            ),
         },
         _ => t("player.dialog.yes").to_owned(),
     }
@@ -2455,7 +2581,7 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
     let rp = v.rp.clone().unwrap_or_default();
     let typing = matches!(m.state, MoneyState::Typing { .. });
     let (have, left_today) = money_room(m, &rp);
-    let title = t(if m.give.is_some() { "rp.give" } else { "rp.transfer" });
+    let title = t(m.kind.title());
     let amount = m.amount.parse::<i64>().unwrap_or(0);
     let fault = match &m.state {
         MoneyState::Typing { fault } => fault.clone(),
@@ -2463,7 +2589,7 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         _ => None,
     };
     let fault_lines = fault.as_ref().map(|f| c.wrap(f, body, inner.1 - inner.0)).unwrap_or_default();
-    let fields = if typing { if m.give.is_some() { 1 } else { 2 } } else { 0 };
+    let fields = if typing { if m.kind == Move::Transfer { 2 } else { 1 } } else { 0 };
     let height = geo.s(92.0)
         + geo.s(36.0)
         + geo.s(96.0) * fields as f32
@@ -2477,10 +2603,12 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
     c.text(inner.0, y0 + geo.s(48.0), title, title_font, FG);
     let mut y = y0 + geo.s(92.0);
     // To whom.
-    let to = match &m.give {
-        Some((_, name)) => tf("rp.dialog.to", &[name]),
-        None if m.to.len() == 6 => tf("rp.dialog.to_account", &[&super::rp::passport_text(&m.to)]),
-        None => t("rp.transfer.text").to_owned(),
+    let to = match &m.kind {
+        Move::Give(_, name) => tf("rp.dialog.to", &[name]),
+        Move::Transfer if m.to.len() == 6 => tf("rp.dialog.to_account", &[&super::rp::passport_text(&m.to)]),
+        Move::Transfer => t("rp.transfer.text").to_owned(),
+        Move::Deposit => t("rp.deposit.text").to_owned(),
+        Move::Withdraw => t("rp.withdraw.text").to_owned(),
     };
     let to = c.fitted(&to, lead, inner.1 - inner.0);
     c.text(inner.0, y, &to, lead, DIM);
@@ -2499,16 +2627,16 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
             }
             *y += geo.s(96.0);
         };
-        if m.give.is_none() {
+        if m.kind == Move::Transfer {
             let shown = if m.to.is_empty() { t("rp.transfer.number_hint").to_owned() } else { super::rp::passport_text(&m.to) };
             field(c, &mut y, m.field == 0, t("rp.transfer.number"), shown, m.to.is_empty());
         }
         let shown = if m.amount.is_empty() { "$ 0".to_owned() } else { format!("$ {}", grouped(amount)) };
-        field(c, &mut y, m.field == 1 || m.give.is_some(), t("rp.dialog.amount"), shown, m.amount.is_empty());
+        field(c, &mut y, m.field == 1 || m.kind != Move::Transfer, t("rp.dialog.amount"), shown, m.amount.is_empty());
         // What there is to send from.
         let room = match (have, left_today) {
             (Some(h), Some(l)) => tf("rp.dialog.room_daily", &[&grouped(h), &grouped(l)]),
-            (Some(h), None) => tf(if m.give.is_some() { "rp.dialog.room_cash" } else { "rp.dialog.room_bank" }, &[&grouped(h)]),
+            (Some(h), None) => tf(if m.kind.from_cash() { "rp.dialog.room_cash" } else { "rp.dialog.room_bank" }, &[&grouped(h)]),
             _ => String::new(),
         };
         let room = c.fitted(&room, (BODY_FACE, geo.px(18.0), 400), inner.1 - inner.0);
@@ -2521,7 +2649,7 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         c.text(inner.0, y, t("rp.dialog.amount"), lead, DIM);
         c.text_right(inner.1, y, &format!("$ {}", grouped(amount)), (HEAD_FACE, geo.px(26.0), 600), FG);
         y += geo.s(40.0);
-        c.text(inner.0, y, t(if m.give.is_some() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
+        c.text(inner.0, y, t(if m.kind.from_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
         let after = have.map_or_else(|| "—".to_owned(), |h| format!("{} → {}", grouped(h), grouped(h - amount)));
         c.text_right(inner.1, y, &after, lead, FG);
         y += geo.s(30.0);
@@ -2981,8 +3109,8 @@ mod tests {
             bank: Some(45_000),
             transfer_left: Some(20_000),
             log: vec![
-                linkomods::RpLog { at: 0, acct: "cash".into(), delta: 1000, after: Some(1000), reason: "start".into(), other: String::new() },
-                linkomods::RpLog { at: 0, acct: "bank".into(), delta: -500, after: Some(45_000), reason: "transfer".into(), other: "654321".into() },
+                linkomods::RpLog { at: 0, acct: "cash".into(), delta: 1000, after: Some(1000), reason: "start".into(), other: String::new(), other_name: String::new() },
+                linkomods::RpLog { at: 0, acct: "bank".into(), delta: -500, after: Some(45_000), reason: "transfer".into(), other: "654321".into(), other_name: "Ольга Белова".into() },
             ],
             near: vec![linkomods::RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1) }],
             ..Rp::default()
@@ -3010,9 +3138,10 @@ mod tests {
         go(&mut s.menu.look.player, Page::Money);
         let list = rows(&s.menu.look.player, &l, &a);
         assert_eq!((list[0].kind.clone(), list[1].kind.clone()), (Kind::Go(Page::GiveWho), Kind::Transfer));
-        assert_eq!(list[2].label, tf("rp.log.transfer_out", &[&"654\u{a0}321"]));
-        assert_eq!((list[2].value.as_str(), list[2].value_tone), ("− $ 500", Some(BAD)));
-        assert_eq!(list[3].label, t("rp.log.start"));
+        assert_eq!(list[4].label, tf("rp.log.transfer_out", &[&"Ольга Белова (654\u{a0}321)"]));
+        assert_eq!((list[4].value.as_str(), list[4].value_tone), ("− $ 500", Some(BAD)));
+        assert_eq!(list[5].label, t("rp.log.start"));
+        assert_eq!((list[2].kind.clone(), list[3].kind.clone()), (Kind::Deposit, Kind::Withdraw));
         // «Документы»: the passport.
         go(&mut s.menu.look.player, Page::Documents);
         let list = rows(&s.menu.look.player, &l, &a);
@@ -3043,7 +3172,11 @@ mod tests {
         assert_eq!(money_check(&more, &rp), Err(tf("rp.fault.daily", &[&grouped(20_000)])));
         let mine = MoneyAsk { to: "123456".into(), ..d.clone() };
         assert_eq!(money_check(&mine, &rp), Err(t("rp.refused.self").to_owned()));
-        let give = MoneyAsk { give: Some(("5".into(), "Анна".into())), amount: "1500".into(), ..d.clone() };
+        let give = MoneyAsk { kind: Move::Give("5".into(), "Анна".into()), amount: "1500".into(), ..d.clone() };
+        let out = MoneyAsk { kind: Move::Withdraw, amount: "46000".into(), ..d.clone() };
+        assert_eq!(money_check(&out, &rp), Err(tf("rp.fault.bank", &[&grouped(45_000)])));
+        let put = MoneyAsk { kind: Move::Deposit, to: String::new(), amount: "1200".into(), ..d.clone() };
+        assert_eq!(money_check(&put, &rp), Ok(1200), "all the cash may go in");
         assert_eq!(money_check(&give, &rp), Err(tf("rp.fault.cash", &[&grouped(1200)])));
         assert_eq!(money_check(&MoneyAsk { amount: String::new(), ..d.clone() }, &rp), Err(t("rp.transfer.fault.amount").to_owned()));
         // Waiting: the server's answer.
@@ -3119,9 +3252,9 @@ mod tests {
         // An RP server's pages.
         let l = rp_lobby();
         let a = l.account.clone().unwrap();
-        let typing = MoneyAsk { give: None, to: "654321".into(), amount: "500".into(), field: 1, state: MoneyState::Typing { fault: None } };
+        let typing = MoneyAsk { kind: Move::Transfer, to: "654321".into(), amount: "500".into(), field: 1, state: MoneyState::Typing { fault: None } };
         let ask = MoneyAsk { state: MoneyState::Ask, ..typing.clone() };
-        let give = MoneyAsk { give: Some(("5".into(), "Анна Смирнова".into())), to: String::new(), amount: "2000".into(), field: 1, state: MoneyState::Typing { fault: Some(tf("rp.fault.cash", &[&grouped(1200)])) } };
+        let give = MoneyAsk { kind: Move::Give("5".into(), "Анна Смирнова".into()), to: String::new(), amount: "2000".into(), field: 1, state: MoneyState::Typing { fault: Some(tf("rp.fault.cash", &[&grouped(1200)])) } };
         for (name, page, dialog) in [
             ("home-rp-main", Page::Main, None),
             ("home-rp-money", Page::Money, None),

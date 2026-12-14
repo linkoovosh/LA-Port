@@ -13,7 +13,11 @@
 //!   itself over anything but the chat (T opens the chat from it; it comes back after).
 //! * Cash offered by another player: «Принять» or «Отказаться».
 //! * The admin jail: a band at the top, «Вы в админ-тюрьме: 12:30» and the reason, while it lasts
-//!   (the time runs only online).
+//!   (the time runs only online); a raising under way (`[rp_reviving]`) in its place while it
+//!   goes: «Вас поднимает Анна Смирнова: 7 с» or «Вы поднимаете Ивана Петрова: 7 с».
+//!
+//! The server lets no one without a character into a lobby: the mod signs in and writes `[rp]`
+//! with `need_char = 1` before it connects, so «Новый персонаж» does not wait for `connected`.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -99,6 +103,9 @@ pub(in crate::settings) struct Win {
     answered: Vec<String>,
     /// The jail: the seconds left as last read and when, its kind, its reason; the band painted.
     jail: Option<(u64, Instant, String, String)>,
+    /// A raising under way: the seconds left as last read and when, whether this player is the one
+    /// raised, the other's name.
+    reviving: Option<(u64, Instant, bool, String)>,
     band: String,
     /// The knock-out's seconds as last shown.
     shown_left: u64,
@@ -253,6 +260,14 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "not_connected",
         "not_rp",
         "timeout",
+        "downed",
+        "expired",
+        "cancelled",
+        "no_player",
+        "no_account",
+        "bad_target",
+        "day_limit",
+        "not_alive",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
@@ -281,8 +296,8 @@ pub(super) fn answer_of(lobby: &Lobby, id: u64, cmd: &str) -> Option<Result<(), 
 /// Looks at the status file (about once a second): the answer waited for, the knock-out, an
 /// offer, the jail, and whether the window is to open.
 pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
-    let connected = lobby.filter(|l| l.state == "connected");
-    let Some(rp) = connected.and_then(|l| l.rp.clone()) else {
+    // Not `connected` only: the character is made before the lobby.
+    let Some(rp) = lobby.and_then(|l| l.rp.clone()) else {
         let w = &mut s.menu.look.rp;
         w.due = false;
         w.jail = None;
@@ -294,7 +309,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         band(s, now);
         return;
     };
-    let lobby = connected.unwrap_or_else(|| unreachable!());
+    let lobby = lobby.unwrap_or_else(|| unreachable!());
     let in_world = lobby.in_world.unwrap_or(true);
     let greeting = lobby.account.as_ref().is_some_and(|a| a.welcome);
     let menu_open = crate::settings::menu_open();
@@ -412,8 +427,20 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         }
         w.due = true;
     }
-    // The jail.
+    // The jail, and a raising.
     w.jail = (rp.jail_left_s > 0).then(|| (rp.jail_left_s, now, rp.jail_kind.clone(), rp.jail_reason.clone()));
+    w.reviving = rp.reviving.as_ref().map(|r| {
+        let me = rp.downed;
+        (r.left_s, now, me, if me { r.by_name.clone() } else { r.name.clone() })
+    });
+    // The offer's seconds, as they go.
+    let shown_id = w.offer.as_ref().map(|o| o.id.clone());
+    if let (Some(shown), Some(o)) = (w.offer.as_mut(), rp.offers.iter().find(|o| Some(&o.id) == shown_id.as_ref()))
+        && shown.left_s != o.left_s
+    {
+        shown.left_s = o.left_s;
+        w.dirty = true;
+    }
     band(s, now);
 }
 
@@ -468,11 +495,19 @@ pub(in crate::settings) fn tick(s: &mut State, now: Instant) -> bool {
 /// The jail's band at the top, painted again when what it says changes.
 fn band(s: &mut State, now: Instant) {
     let w = &mut s.menu.look.rp;
-    let want = w.jail.as_ref().map(|(secs, at, kind, reason)| {
-        let left = secs.saturating_sub(now.saturating_duration_since(*at).as_secs());
-        let title = tf(if kind == "police" { "rp.jail.police" } else { "rp.jail.admin" }, &[&clock_of(left)]);
-        (title, reason.clone())
+    let left_of = |secs: u64, at: Instant| secs.saturating_sub(now.saturating_duration_since(at).as_secs());
+    // A raising first (it lasts seconds), then the jail.
+    let raising = w.reviving.as_ref().map(|(secs, at, me, other)| {
+        let left = left_of(*secs, *at);
+        (tf(if *me { "rp.reviving.me" } else { "rp.reviving.other" }, &[other, &left]), String::new())
     });
+    let want = raising.or_else(|| {
+        w.jail.as_ref().map(|(secs, at, kind, reason)| {
+            let title = tf(if kind == "police" { "rp.jail.police" } else { "rp.jail.admin" }, &[&clock_of(left_of(*secs, *at))]);
+            (title, reason.clone())
+        })
+    });
+    let raising = w.reviving.is_some();
     let key = want.as_ref().map_or(String::new(), |(a, b)| format!("{a}|{b}"));
     if key == w.band {
         return;
@@ -480,7 +515,7 @@ fn band(s: &mut State, now: Instant) {
     w.band = key;
     let text = text_size(s).2;
     match want {
-        Some((title, reason)) => larp_gpu::overlay::show_painted_top_middle(Arc::new(move |_w, h| paint_band(&title, &reason, text, h))),
+        Some((title, reason)) => larp_gpu::overlay::show_painted_top_middle(Arc::new(move |_w, h| paint_band(&title, &reason, raising, text, h))),
         None => larp_gpu::overlay::hide_top_middle(),
     }
 }
@@ -763,6 +798,8 @@ struct RView {
     prices: (i64, i64),
     result: (String, String),
     offer: Option<RpOffer>,
+    /// Knocked out and being raised: «Вас поднимает Анна Смирнова: 7 с».
+    raised_by: Option<String>,
     text: f32,
 }
 
@@ -792,6 +829,7 @@ fn view(s: &State, rp: Option<&Rp>, now: Instant) -> RView {
         prices: w.prices,
         result: w.result.as_ref().map(|(a, b, _)| (a.clone(), b.clone())).unwrap_or_default(),
         offer: w.offer.clone(),
+        raised_by: w.reviving.as_ref().filter(|r| r.2).map(|(secs, at, _, by)| tf("rp.reviving.me", &[by, &secs.saturating_sub(now.saturating_duration_since(*at).as_secs())])),
         text: text_size(s).2,
     }
 }
@@ -1030,10 +1068,11 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             if part > 0.0 {
                 c.capsule(left, ty0, ((right - left) * part).max(ty1 - ty0), ty1 - ty0, BAD);
             }
-            // What came of a press, else where the chat is.
-            let (line, tone) = match &v.note {
-                Some(note) => (note.as_str(), ACCENT_FG),
-                None => (t("rp.downed.chat"), DIM),
+            // Being raised, else what came of a press, else where the chat is.
+            let (line, tone) = match (&v.raised_by, &v.note) {
+                (Some(by), _) => (by.as_str(), OK),
+                (None, Some(note)) => (note.as_str(), ACCENT_FG),
+                (None, None) => (t("rp.downed.chat"), DIM),
             };
             let line = c.fitted(line, caption, right - left);
             c.text(left, ty1 + geo.s(34.0), &line, caption, tone);
@@ -1055,6 +1094,9 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 }
                 let amount = format!("+ $ {}", super::player::grouped(o.amount));
                 c.text(left, y0 + geo.s(232.0), &amount, (TITLE_FACE, geo.px(34.0), 600), OK);
+                if let Some(left_s) = o.left_s {
+                    c.text_right(right, y0 + geo.s(232.0), &tf("rp.offer.left", &[&left_s]), caption, DIM);
+                }
             }
         }
     }
@@ -1106,18 +1148,20 @@ pub(super) fn paint_passport(c: &mut Canvas, geo: Geo, x0: f32, y0: f32, x1: f32
 }
 
 /// The jail's band, 760 wide, for an output `h` high.
-fn paint_band(title: &str, reason: &str, text: f32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+fn paint_band(title: &str, reason: &str, raising: bool, text: f32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let k = h as f32 / 1080.0;
     let geo = Geo { k, ox: 0.0, oy: 0.0, text };
     let (pw, ph) = (geo.s(760.0).ceil() as u32, geo.s(if reason.is_empty() { 64.0 } else { 92.0 }).ceil() as u32);
     let mut c = Canvas::new(pw, ph, false)?;
     let (w, hh) = (pw as f32, ph as f32);
-    c.round_rect(0.0, 0.0, w, hh, geo.s(16.0), (0x2A, 0x16, 0x1A), 0.96);
-    c.round_outline(0.0, 0.0, w, hh, geo.s(16.0), geo.s(1.5), BAD, 0.7);
+    // The jail red; a raising green, with a cross.
+    let (ground, tone, icon) = if raising { ((0x14, 0x2A, 0x22), OK, "cross") } else { ((0x2A, 0x16, 0x1A), BAD, "shield") };
+    c.round_rect(0.0, 0.0, w, hh, geo.s(16.0), ground, 0.96);
+    c.round_outline(0.0, 0.0, w, hh, geo.s(16.0), geo.s(1.5), tone, 0.7);
     let tile = geo.s(40.0);
     let (tx, ty) = (geo.s(14.0), (hh - tile) / 2.0);
-    c.round_rect(tx, ty, tx + tile, ty + tile, geo.s(10.0), BAD, 0.2);
-    super::icons::draw(&mut c, "shield", tx + tile / 2.0, ty + tile / 2.0, tile * 0.55, BAD);
+    c.round_rect(tx, ty, tx + tile, ty + tile, geo.s(10.0), tone, 0.2);
+    super::icons::draw(&mut c, icon, tx + tile / 2.0, ty + tile / 2.0, tile * 0.55, tone);
     let x = tx + tile + geo.s(16.0);
     let room = w - x - geo.s(16.0);
     let title_font = (HEAD_FACE, geo.px(22.0), 600);
@@ -1203,6 +1247,12 @@ mod tests {
         let mut s = state();
         let now = Instant::now();
         let need = Rp { need_char: true, ..Rp::default() };
+        // Before the lobby too: the mod writes `[rp]` while it signs in.
+        let mut before = lobby(need.clone());
+        before.state = "connecting".into();
+        poll(&mut s, Some(&before), now);
+        assert!(s.menu.look.rp.due);
+        s.menu.look.rp.due = false;
         // Not while the greeting waits.
         let mut greeting = lobby(need.clone());
         greeting.account.as_mut().unwrap().welcome = true;
@@ -1332,11 +1382,12 @@ mod tests {
         let mut v = view(&s, Some(&rp), now);
         v.text = 1.0;
         save("rp-result", paint(&v, 1920, 1080).unwrap());
-        s.menu.look.rp = Win { open: true, face: Face::Offer, focus: 1, offer: Some(RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), amount: 500 }), ..Win::default() };
+        s.menu.look.rp = Win { open: true, face: Face::Offer, focus: 1, offer: Some(RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), amount: 500, from_uid: "5".into(), left_s: Some(25) }), ..Win::default() };
         let mut v = view(&s, Some(&rp), now);
         v.text = 1.0;
         save("rp-offer", paint(&v, 1920, 1080).unwrap());
-        save("rp-jail", paint_band(&tf("rp.jail.admin", &[&"12:30"]), "DM в зелёной зоне", 1.0, 1080).unwrap());
+        save("rp-jail", paint_band(&tf("rp.jail.admin", &[&"12:30"]), "DM в зелёной зоне", false, 1.0, 1080).unwrap());
+        save("rp-reviving", paint_band(&tf("rp.reviving.other", &[&"Анна Смирнова", &7]), "", true, 1.0, 1080).unwrap());
         larp_core::i18n::set_language(None);
     }
 
@@ -1345,7 +1396,7 @@ mod tests {
         let _g = crate::settings::test_globals();
         let mut s = state();
         let now = Instant::now();
-        let offer = RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), amount: 500 };
+        let offer = RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), from_uid: "5".into(), amount: 500, left_s: Some(25) };
         let rp = Rp { passport: "123456".into(), offers: vec![offer.clone()], jail_left_s: 750, jail_kind: "admin".into(), jail_reason: "DM".into(), ..Rp::default() };
         poll(&mut s, Some(&lobby(rp.clone())), now);
         assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Offer);
@@ -1363,7 +1414,11 @@ mod tests {
         assert!(s.menu.look.rp.band.contains("12:30"));
         band(&mut s, now + Duration::from_secs(10));
         assert!(s.menu.look.rp.band.contains("12:20"));
-        assert!(paint_band("Вы в админ-тюрьме: 12:20", "DM", 1.0, 1080).is_some());
+        assert!(paint_band("Вы в админ-тюрьме: 12:20", "DM", false, 1.0, 1080).is_some());
+        // A raising takes the band's place while it goes.
+        let raised = Rp { reviving: Some(linkomods::RpReviving { uid: "1".into(), name: "Иван".into(), by: "5".into(), by_name: "Анна".into(), left_s: 7 }), ..rp.clone() };
+        poll(&mut s, Some(&lobby(raised)), now);
+        assert!(s.menu.look.rp.band.starts_with(&tf("rp.reviving.other", &[&"Иван", &7])));
         poll(&mut s, Some(&lobby(Rp { jail_left_s: 0, ..rp })), now);
         assert!(s.menu.look.rp.band.is_empty());
     }
