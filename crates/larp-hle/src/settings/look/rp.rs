@@ -341,6 +341,16 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "lawyer_asked",
         "bad_model",
         "too_fast",
+        "bad_passport",
+        "bad_plate",
+        "low_rank",
+        "no_bolo",
+        "no_kit",
+        "no_radio",
+        "no_raid",
+        "no_warrant",
+        "not_yours",
+        "raid_running",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
