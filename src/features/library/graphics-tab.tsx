@@ -447,6 +447,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
             {out.machine > 0 && <p className="text-fg-3">{t("linko.mode.file.machine", { count: out.machine })}</p>}
             {out.invalid > 0 && <p className="text-fg-3">{t("linko.mode.file.invalid", { count: out.invalid, keys: plan.skipped.filter(([, w]) => w === "value").map(([k]) => k.replace(/^settings\./, "")).join(", ") })}</p>}
             {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
+            {out.kept > 0 && <p className="text-fg-3">{t("linko.mode.file.kept", { count: out.kept, keys: plan.kept.join(", ") })}</p>}
             {plan.fixed.length > 0 && <p className="text-warn">{t("linko.mode.file.fixed", { keys: plan.fixed.join(", ") })}</p>}
             <p className="text-fg-3">{t("linko.mode.file.next")}</p>
           </div>

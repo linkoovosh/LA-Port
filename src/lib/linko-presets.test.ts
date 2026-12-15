@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { cardOf, DETAILS, LARP_8GB, LARP_BIG, LARP_SMALL, larpRecommended, framegenHere, notesFor, PRESETS, presetOf, recommendedFor, suggestedDetail, suggestedPreset, withPreset, withRecommended } from "./linko-presets"
+import buildContract from "../../src-tauri/linkoarts/f10-build-0.48.31.json"
+import { cardOf, DETAILS, LARP_8GB, LARP_BIG, LARP_SMALL, larpFrameGeneration, larpRecommended, framegenHere, notesFor, PRESETS, presetOf, recommendedFor, suggestedDetail, suggestedPreset, withPreset, withRecommended } from "./linko-presets"
 import type { LinkoMode, SystemInfo } from "./types"
 
 const pc = (name: string, vram_gb: number | null, ram_gb: number | null, vendor: SystemInfo["gpus"][number]["vendor"] = "NVIDIA", over: Partial<SystemInfo> = {}): SystemInfo => ({
@@ -168,5 +169,24 @@ describe("larp recommendation from players' logs", () => {
 
   it("has nothing for a card without RTX", () => {
     expect(larpRecommended(pc("AMD Radeon RX 6700 XT", 12, 32, "AMD"))).toBeNull()
+  })
+})
+
+// What the build reads from settings.ini, dumped from it (src-tauri/linkoarts/f10-build-<build>.json,
+// scripts/build-link.mjs): every value the recommendation writes is one of the option's own.
+
+describe("the recommendation against the build", () => {
+  const options = new Map(buildContract.settings.map((o) => [o.key, o.choices.map(([text]) => String(text))]))
+  const renamed = new Map(buildContract.renamed.map(([from, to]) => [from, to]))
+  it("writes only keys and values the build takes", () => {
+    const sets = [LARP_SMALL, LARP_8GB, LARP_BIG, larpFrameGeneration(null), larpFrameGeneration(cardOf(pc("NVIDIA GeForce RTX 4060", 6, 32)))]
+    for (const set of sets) {
+      for (const [key, value] of Object.entries(set)) {
+        const choices = options.get(renamed.get(key) ?? key)
+        expect(choices, key).toBeDefined()
+        expect(choices, `${key} = ${value}`).toContain(value)
+      }
+    }
+    expect(options.get("language")).toContain("ru")
   })
 })

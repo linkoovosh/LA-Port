@@ -8,8 +8,11 @@ export interface F10Plan {
   same: number
   /** Keys left out and why: machine (folders, budgets, DLLs, devices), path, value (not one it takes), f10_only ([menu], [controls]). */
   skipped: [string, "machine" | "path" | "value" | "f10_only"][]
+  /** Keys of sections F10's files do not have: nowhere to keep them. */
   ignored: string[]
-  /** Keys the player's own lines («Ваши параметры») fix: written, but those lines win at the start. */
+  /** Keys this build does not have (a newer build's): kept in F10's files as written. */
+  kept: string[]
+  /** What something else fixes at the start (the player's own lines, the launcher's MFG Unlocker, the way to play): written, but it waits. */
   fixed: string[]
 }
 
@@ -52,5 +55,5 @@ export function importedSet(kept: Imported | null, mode: LinkoMode): string | nu
 /** The counts the window says of what an import leaves out. */
 export function leftOut(plan: F10Plan) {
   const count = (why: F10Plan["skipped"][number][1]) => plan.skipped.filter(([, w]) => w === why).length
-  return { machine: count("machine") + count("path"), invalid: count("value"), f10Only: count("f10_only"), unknown: plan.ignored.length }
+  return { machine: count("machine") + count("path"), invalid: count("value"), f10Only: count("f10_only"), unknown: plan.ignored.length, kept: plan.kept?.length ?? 0 }
 }

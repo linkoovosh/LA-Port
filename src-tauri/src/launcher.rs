@@ -2196,6 +2196,12 @@ impl App {
     }
 
     /// Development only: whether the current job runs, and its stage.
+    /// Whether the game itself is running (a start with its play session), not another job.
+    pub(crate) fn game_running(&self) -> bool {
+        let job = self.job.lock().unwrap();
+        job.running && job.session.is_some()
+    }
+
     pub(crate) fn job_running(&self) -> (bool, String) {
         let job = self.job.lock().unwrap();
         (job.running || self.builds.running() > 0, job.stage.clone())

@@ -206,6 +206,7 @@
   "A lobby code is 6 letters and digits.": "Код лобби — 6 латинских букв и цифр.",
   "A name is 2 to 20 letters, digits, _ . or -.": "Имя — от 2 до 20 латинских букв, цифр и знаков _ . -",
   "Close the game first.": "Сначала закройте игру.",
+  "Close the game first: while it runs it keeps F10's settings and writes them over this change.": "Сначала закройте игру: пока она запущена, она держит настройки F10 у себя и запишет их поверх этого изменения.",
   "Nothing to clear called {part}.": "Нечего очищать под именем {part}.",
   "Clearing is already running.": "Очистка уже идёт.",
   "{dir} is not a folder of the cache.": "{dir} не папка кэша.",

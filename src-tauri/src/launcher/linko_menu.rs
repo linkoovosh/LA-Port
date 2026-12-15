@@ -354,24 +354,27 @@ pub(crate) fn ini_without(text: &str, keys: &[&str]) -> String {
     out
 }
 
-/// The ini with `key` set to `value` under `[section]`: its line changed in place, else added
-/// at the end of the section (the section made when there is none); `None` takes it out.
+/// The ini with `key` set to `value` under `[section]`, where the build reads it: of a key written
+/// more than once the build takes the last line (larp's `settings::load`, and F10 changes that
+/// one), so the last line is changed in place and the others are taken out; a key the file does
+/// not have goes at the end of its section (the section made when there is none). `None` takes
+/// every line of it out.
 pub(crate) fn ini_with(text: &str, section: &str, key: &str, value: Option<&str>) -> String {
     let Some(value) = value else {
         return ini_without(text, &[key]);
     };
     let lines: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
+    let is_key = |line: &str| ini_entry(line).is_some_and(|(k, _)| k == key);
+    let last = lines.iter().rposition(|line| is_key(line));
     let mut out: Vec<String> = Vec::with_capacity(lines.len() + 2);
-    let mut done = false;
-    for line in &lines {
-        if !done && ini_entry(line).is_some_and(|(k, _)| k == key) {
+    for (i, line) in lines.iter().enumerate() {
+        if Some(i) == last {
             out.push(format!("{key} = {value}"));
-            done = true;
-        } else {
+        } else if !is_key(line) {
             out.push((*line).to_owned());
         }
     }
-    if !done {
+    if last.is_none() {
         let header = format!("[{section}]");
         match out
             .iter()
@@ -408,18 +411,12 @@ pub(crate) fn write_ini(file: &Path, text: &str) -> Result<(), String> {
     std::fs::write(file, text).map_err(|e| e.to_string())
 }
 
-/// Keys of `settings.ini` that larp renamed (old, new), as its `RENAMED_KEYS` lists them: larp
-/// main after v1.2.6-rc.2 (build 0.36) calls `lod_scale` `object_detail_distance`. The Mode
-/// tab's sets name a key one way; a build lists it the other way when it is older or newer.
-const RENAMED: &[(&str, &str)] = &[("lod_scale", "object_detail_distance")];
-
-/// The other name of a renamed key, if it has one.
+/// The other name of a key larp renamed (larp's `RENAMED_KEYS`, as the build dumped them,
+/// `linko_share::contract`): larp main after v1.2.6-rc.2 (build 0.36) calls `lod_scale`
+/// `object_detail_distance`, and later builds renamed the texture distances. The Mode tab's sets
+/// name a key one way; a build lists it the other way when it is older or newer.
 fn other_name(key: &str) -> Option<&'static str> {
-    RENAMED.iter().find_map(|&(old, new)| match key {
-        k if k == old => Some(new),
-        k if k == new => Some(old),
-        _ => None,
-    })
+    super::linko_share::renamed_to(key).or_else(|| super::linko_share::renamed_from(key))
 }
 
 /// The row of `key` in a build's list, as (key, section): under its own name or, for a key larp
@@ -459,13 +456,25 @@ pub(crate) type F10Row = (String, String, Vec<String>, Option<String>);
 /// variable: from the list the window read, else asked of the runner now. None for a build
 /// before larp or one that cannot list them.
 pub(crate) fn larp_rows_with_values() -> Option<Vec<F10Row>> {
+    static ASKED: Mutex<Option<(String, Value)>> = Mutex::new(None);
     let cached = ITEMS.lock().unwrap().value.clone();
     let list = match cached {
         Some(list) if is_ini(&list) => list,
         _ => {
+            // Asked of the runner once for each runner (the start asks more than once).
             let exe = linko::runner_exe();
-            let text = run_runner(&exe, &["menu-items"], &[("DARNER_MENU_LANGUAGE", "en")]).ok()?;
-            serde_json::from_str::<Value>(text.trim()).ok()?
+            let key = runner_key(&exe);
+            let mut asked = ASKED.lock().unwrap();
+            match asked.as_ref() {
+                Some((k, list)) if *k == key => list.clone(),
+                _ => {
+                    let text = run_runner(&exe, &["menu-items"], &[("DARNER_MENU_LANGUAGE", "en")])
+                        .ok()?;
+                    let list = serde_json::from_str::<Value>(text.trim()).ok()?;
+                    *asked = Some((key, list.clone()));
+                    list
+                }
+            }
         }
     };
     if !is_ini(&list) {
@@ -492,6 +501,23 @@ pub(crate) fn larp_rows_with_values() -> Option<Vec<F10Row>> {
             })
             .collect(),
     )
+}
+
+/// The variables (`LARP_X`) that fix one of F10's settings or start options of a build on larp,
+/// so that neither F10 nor its file changes it: a row's own, and the start options' (the build's
+/// contract). None for a build before larp.
+pub(crate) fn larp_fixing_vars() -> Option<BTreeSet<String>> {
+    let rows = larp_rows_with_values()?;
+    let mut vars: BTreeSet<String> = rows.into_iter().filter_map(|(.., env)| env).collect();
+    vars.extend(
+        super::linko_share::contract()
+            .starts
+            .iter()
+            .filter(|s| s.store == "Menu")
+            .filter_map(|s| s.first.clone())
+            .filter(|f| f.starts_with("LARP_")),
+    );
+    Some(vars)
 }
 
 /// The value F10 writes for a switch's value of the launch table: one of the row's own values
@@ -685,6 +711,10 @@ pub(crate) fn fsr_once() -> Option<String> {
         return None;
     }
     let text = std::fs::read_to_string(&file).unwrap_or_default();
+    // An `off` the player imported is theirs, not the launcher's.
+    if imported_keys().contains("upscaler") {
+        return None;
+    }
     let (new, changed) = without_upscaler_off(&text);
     if changed && write_ini(&file, &new).is_err() {
         return None;

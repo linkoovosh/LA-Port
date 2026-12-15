@@ -41,9 +41,9 @@ impl When {
 /// One control of larp's `controls.ini`, by its key there (named by the pad button it presses).
 pub(crate) struct GameControl {
     pub id: &'static str,
-    aliases: &'static [&'static str],
+    pub aliases: &'static [&'static str],
     /// The built-in key (the Modern PC layout), as larp's `CONTROLS` has it.
-    default_text: &'static str,
+    pub default_text: &'static str,
     /// The Keys page's group.
     pub group: &'static str,
     pub when: When,
@@ -192,7 +192,7 @@ pub(crate) const GAME: &[GameControl] = &[
 ];
 
 /// larp's `CLASSIC_PRESET`: the Classic PC layout (larp's default), as it writes it.
-const CLASSIC: &[(&str, &str)] = &[
+pub(crate) const CLASSIC: &[(&str, &str)] = &[
     ("move_up", "W"),
     ("move_down", "S"),
     ("move_left", "A"),
@@ -240,7 +240,7 @@ const CLASSIC: &[(&str, &str)] = &[
 ];
 
 /// The other binding lines larp knows (`INI_ONLY_BINDINGS`): no row of their own.
-const INI_ONLY: &[&str] = &["melee", "confirm", "cancel", "pause", "map"];
+pub(crate) const INI_ONLY: &[&str] = &["melee", "confirm", "cancel", "pause", "map"];
 
 pub(crate) fn game_control(id: &str) -> Option<&'static GameControl> {
     GAME.iter().find(|c| c.id == id)
@@ -400,7 +400,7 @@ fn keys_of(text: &str) -> Vec<u16> {
 
 /// `controls.ini`'s lines as larp reads them: `key = value`, the key lowercased, comments and
 /// sections left out, a later line over an earlier one.
-fn entries(text: &str) -> BTreeMap<String, String> {
+pub(crate) fn entries(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for raw in text.trim_start_matches('\u{feff}').lines() {
         let code = raw.split([';', '#']).next().unwrap_or("").trim();
@@ -462,7 +462,7 @@ pub(crate) fn game_keys(text: &str) -> (&'static str, Vec<(&'static GameControl,
 
 /// larp's `upsert_ini_key`: `key = value` in place of its line (and of its aliases' lines), or
 /// added at the end; comments, sections and the other lines kept.
-fn upsert(text: &str, key: &str, aliases: &[&str], value: &str) -> String {
+pub(crate) fn upsert(text: &str, key: &str, aliases: &[&str], value: &str) -> String {
     let target =
         |k: &str| k.eq_ignore_ascii_case(key) || aliases.iter().any(|a| k.eq_ignore_ascii_case(a));
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };

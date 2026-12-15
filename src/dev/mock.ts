@@ -874,6 +874,7 @@ async function act(a: Action): Promise<unknown> {
         same: 5,
         skipped: [["settings.pipeline_cache_dir", "machine"], ["settings.frame_rate", "value"]],
         ignored: [],
+        kept: ["settings.future_option"],
         fixed: [],
       }
     case "forget_f10_import":

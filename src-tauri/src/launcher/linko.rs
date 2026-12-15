@@ -911,6 +911,11 @@ const PROFILE_SETTINGS: [&str; 3] = [
     "7952987A/menu_style.ini",
 ];
 
+/// Which of `settings.ini`'s keys an import set (`linko_menu::imported_keys`): it goes with that
+/// `settings.ini` only. Without it, at the new profile's first Play the build's table would put
+/// its own over the imported `default`s.
+const IMPORTED_KEYS: &str = "7952987A/linkoarts-imported.txt";
+
 /// Gives a new save profile the settings of the one played before. A profile made for "Start
 /// fresh" or from a copied save holds only the saves; without this the title would start it with
 /// its default settings (slower than the ones the build was measured with) and F10 with none of
@@ -923,18 +928,23 @@ pub(crate) fn carry_title_settings(from: &Path, to: &Path) -> Vec<PathBuf> {
     if from == to {
         return Vec::new();
     }
-    PROFILE_SETTINGS
+    let copy = |file: &str| {
+        let (source, target) = (part(from, file), part(to, file));
+        if !source.is_file() || target.exists() {
+            return None;
+        }
+        std::fs::create_dir_all(target.parent()?).ok()?;
+        std::fs::copy(&source, &target).ok()?;
+        Some(target)
+    };
+    let mut copied: Vec<PathBuf> = PROFILE_SETTINGS
         .iter()
-        .filter_map(|file| {
-            let (source, target) = (part(from, file), part(to, file));
-            if !source.is_file() || target.exists() {
-                return None;
-            }
-            std::fs::create_dir_all(target.parent()?).ok()?;
-            std::fs::copy(&source, &target).ok()?;
-            Some(target)
-        })
-        .collect()
+        .filter_map(|file| copy(file))
+        .collect();
+    if copied.iter().any(|p| p.ends_with("settings.ini")) {
+        copied.extend(copy(IMPORTED_KEYS));
+    }
+    copied
 }
 
 /// The data folder the next start of LinkoArts build plays from: the active save profile's, else
@@ -1221,18 +1231,35 @@ pub(crate) fn environment(
         "VICTORY_MENU_RESTART_FILE",
         super::linko_menu::restart_file(),
     );
-    for (name, value) in &menu.switches {
+    // A build on larp keeps its settings in F10's files: a switch an older build's F1 menu left
+    // in its file would fix one of them (F10 greys it out, an import of it does not apply).
+    let fixing = super::linko_menu::larp_fixing_vars().unwrap_or_default();
+    let (menu_switches, stale): (Vec<_>, Vec<_>) = menu.switches.iter().partition(|(name, _)| {
+        name.strip_prefix("VICTORY_")
+            .is_none_or(|rest| !fixing.contains(&format!("LARP_{rest}")))
+    });
+    if !stale.is_empty() {
+        notes.push(format!(
+            "Left out, an older build's F1 menu choice that would fix a setting of F10: {}.",
+            stale
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    for (name, value) in &menu_switches {
         if value.is_empty() {
             command.env_remove(name);
         } else {
             command.env(name, value);
         }
     }
-    if !menu.switches.is_empty() {
+    if !menu_switches.is_empty() {
         notes.push(format!(
             "Changed in the F1 menu and kept, over the build's own settings ({}): {}. The menu's RESET line takes them back.",
-            menu.switches.len(),
-            menu.switches
+            menu_switches.len(),
+            menu_switches
                 .iter()
                 .map(|(name, value)| if value.is_empty() {
                     format!("{name} unset")
@@ -3229,11 +3256,24 @@ mod tests {
         // The new profile's own F10 file is kept.
         std::fs::create_dir_all(to.join("7952987A")).unwrap();
         std::fs::write(to.join("7952987A").join("settings.ini"), "mine").unwrap();
+        let imported = IMPORTED_KEYS
+            .split('/')
+            .fold(from.clone(), |p, part| p.join(part));
+        std::fs::write(&imported, "upscaler\r\n").unwrap();
         let copied = carry_title_settings(&from, &to);
         assert_eq!(copied.len(), 2);
         assert_eq!(
             std::fs::read_to_string(to.join("7952987A").join("settings.ini")).unwrap(),
             "mine"
+        );
+        // What an import set goes with its settings.ini only: not beside the profile's own.
+        assert!(!to.join("7952987A").join("linkoarts-imported.txt").exists());
+        let fresh = root.join("fresh");
+        let copied = carry_title_settings(&from, &fresh);
+        assert_eq!(copied.len(), 4);
+        assert_eq!(
+            std::fs::read_to_string(fresh.join("7952987A").join("linkoarts-imported.txt")).unwrap(),
+            "upscaler\r\n"
         );
         assert!(to.join("7952987A").join("menu_style.ini").is_file());
         assert!(to.join("7952987A/storage/settings/settings.xml").is_file());
