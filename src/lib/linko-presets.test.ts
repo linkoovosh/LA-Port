@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import buildContract from "../../src-tauri/linkoarts/f10-build-0.48.31.json"
-import { cardOf, DETAILS, LARP_8GB, LARP_BIG, LARP_SMALL, larpFrameGeneration, larpRecommended, framegenHere, notesFor, PRESETS, presetOf, recommendedFor, suggestedDetail, suggestedPreset, withPreset, withRecommended } from "./linko-presets"
+import buildContract from "../../src-tauri/linkoarts/f10-build-0.48.33.json"
+import { cardOf, DETAILS, LARP_8GB, LARP_BIG, LARP_SMALL, larpFrameGeneration, larpRecommended, framegenHere, mvfgRisky, notesFor, PRESETS, presetOf, recommendedFor, suggestedDetail, suggestedPreset, withPreset, withRecommended } from "./linko-presets"
 import type { LinkoMode, SystemInfo } from "./types"
 
 const pc = (name: string, vram_gb: number | null, ram_gb: number | null, vendor: SystemInfo["gpus"][number]["vendor"] = "NVIDIA", over: Partial<SystemInfo> = {}): SystemInfo => ({
@@ -154,11 +154,25 @@ describe("the notes", () => {
 })
 
 describe("larp recommendation from players' logs", () => {
-  it("is MVFG for every RTX card, 3x, and 2x below 8 GB", () => {
-    for (const card of [pc("NVIDIA GeForce RTX 4070", 12, 32), pc("NVIDIA GeForce RTX 3070", 8, 32), pc("NVIDIA GeForce RTX 5060", 8, 32)]) {
+  it("is MVFG for every RTX card, 3x, and 2x below 8 GB and on an RTX 20 or 30", () => {
+    for (const card of [pc("NVIDIA GeForce RTX 4070", 12, 32), pc("NVIDIA GeForce RTX 5060", 8, 32)]) {
       expect(larpRecommended(card)).toMatchObject({ frame_generator: "mvfg", frame_generation: "3x" })
     }
-    expect(larpRecommended(pc("NVIDIA GeForce RTX 3050", 6, 16))).toMatchObject({ frame_generator: "mvfg", frame_generation: "2x" })
+    for (const card of [pc("NVIDIA GeForce RTX 3050", 6, 16), pc("NVIDIA GeForce RTX 3070", 8, 32), pc("NVIDIA GeForce RTX 2080 Ti", 11, 32), pc("NVIDIA GeForce RTX 3090", 24, 64)]) {
+      expect(larpRecommended(card)).toMatchObject({ frame_generator: "mvfg", frame_generation: "2x" })
+    }
+  })
+
+  it("warns of MVFG above 2x on an RTX 20 or 30 only", () => {
+    const rtx3070 = cardOf(pc("NVIDIA GeForce RTX 3070 Laptop GPU", 8, 32))
+    expect(mvfgRisky(rtx3070, "mvfg", "4x")).toBe(true)
+    expect(mvfgRisky(rtx3070, null, "3x")).toBe(true)
+    expect(mvfgRisky(rtx3070, "mvfg", "2x")).toBe(false)
+    expect(mvfgRisky(rtx3070, "dlss", "4x")).toBe(false)
+    expect(mvfgRisky(rtx3070, "mvfg", "off")).toBe(false)
+    expect(mvfgRisky(cardOf(pc("NVIDIA GeForce RTX 2060", 6, 16)), "mvfg", "6x")).toBe(true)
+    expect(mvfgRisky(cardOf(pc("NVIDIA GeForce RTX 4060", 8, 32)), "mvfg", "6x")).toBe(false)
+    expect(mvfgRisky(cardOf(pc("AMD Radeon RX 7800 XT", 16, 32, "AMD")), "mvfg", "6x")).toBe(false)
   })
 
   it("takes the set by the card's memory, and the lighter one for 8 GB with under 24 GB of RAM", () => {

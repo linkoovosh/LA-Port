@@ -175,7 +175,24 @@ const LARP_6X = { frame_generation: "6x", frame_generator: "mvfg" }
  */
 export function larpFrameGeneration(card: Card | null): Record<string, string> {
   const vram = card?.vram_gb ?? null
-  return { frame_generation: vram != null && vram < 7.5 ? "2x" : "3x", frame_generator: "mvfg" }
+  const two = (vram != null && vram < 7.5) || olderRtx(card)
+  return { frame_generation: two ? "2x" : "3x", frame_generator: "mvfg" }
+}
+
+/** An RTX 20 or 30: no DLSS frame generation of its own, and MVFG above 2x lost the card there. */
+function olderRtx(card: Card | null): boolean {
+  return Boolean(card?.rtx && (card.series === 20 || card.series === 30))
+}
+
+/**
+ * Whether F10's frame generation is one that lost the card on an RTX 20 or 30 (15 Dec 2026: an RTX
+ * 3070 at MVFG 4x lost it 3 minutes into the game, the same as 12 earlier reports with frame
+ * generation on such cards, an RTX 3070 at MVFG 3x 4 times in 4 minutes): more than 2x from MVFG,
+ * or from the build's own generator (null), which is MVFG on a card without DLSS frame generation.
+ */
+export function mvfgRisky(card: Card | null, generator: string | null | undefined, generation: string | null | undefined): boolean {
+  const times = Number.parseInt(generation ?? "", 10)
+  return olderRtx(card) && Number.isFinite(times) && times > 2 && (!generator || generator === "mvfg")
 }
 
 export const LARP_SMALL: Record<string, string> = {

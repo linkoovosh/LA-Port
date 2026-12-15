@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input"
 import { Select } from "@/components/ui/select"
 import { useLocale, useT } from "@/i18n"
 import { act } from "@/lib/api"
+import { withSpec } from "@/lib/compat"
+import { cardOf, mvfgRisky } from "@/lib/linko-presets"
 import { menuHelp, menuText } from "@/lib/menu-text"
 import { run, useStore } from "@/lib/store"
 import type { LinkoMenuRow, LinkoMenuValue, LinkoMenuView, LinkoNvView } from "@/lib/types"
@@ -27,6 +29,10 @@ export function F1Settings() {
   const locale = useLocale()
   const language = locale.startsWith("ru") ? "ru" : "en"
   const running = useStore((s) => Boolean(s.snap?.job.running))
+  const live = useStore((s) => Boolean(s.snap?.f10_sync?.live))
+  const detected = useStore((s) => s.snap?.system ?? null)
+  const spec = useStore((s) => s.snap?.settings)
+  const card = cardOf(withSpec(detected, spec))
   const [view, setView] = useState<LinkoMenuView | null>(null)
   const [query, setQuery] = useState("")
   const load = useCallback(async () => {
@@ -68,6 +74,9 @@ export function F1Settings() {
     return out
   }, [view, query])
   const changed = Object.values(view?.values ?? {}).filter((v) => v.from === "f1").length
+  // MVFG above 2x on an RTX 20 or 30 (lib/linko-presets.ts `mvfgRisky`).
+  const generation = view?.values?.frame_generation?.value || null
+  const risky = mvfgRisky(card, view?.values?.frame_generator?.value || null, generation)
   // A build on larp: its F10 menu and settings.ini, every change written there.
   const larp = view?.format === "larp-ini"
   return (
@@ -92,7 +101,13 @@ export function F1Settings() {
           {running && (
             <p className="flex items-start gap-2 px-1 text-secondary text-fg-2">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />
-              <span>{t("linko.mode.f1.running")}</span>
+              <span>{t(live ? "linko.mode.f1.runningLive" : "linko.mode.f1.running")}</span>
+            </p>
+          )}
+          {risky && (
+            <p className="flex items-start gap-2 px-1 text-secondary text-warn">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{t("linko.mvfg.risk", { generation: generation ?? "" })}</span>
             </p>
           )}
           <div className="flex flex-wrap items-center gap-3 px-1">

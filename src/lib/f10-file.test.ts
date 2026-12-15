@@ -23,6 +23,10 @@ it("counts what an import leaves out", () => {
     ignored: ["other.no_such_section"],
     kept: ["settings.no_such_option", "menu.newer_switch"],
     fixed: [],
+    later: [],
+    playing: false,
+    untested_now: [],
+    frames: [null, null],
   }
   expect(leftOut(plan)).toEqual({ machine: 2, invalid: 1, f10Only: 1, unknown: 1, kept: 2 })
 })

@@ -878,6 +878,11 @@ async function act(a: Action): Promise<unknown> {
         ignored: [],
         kept: ["settings.future_option"],
         fixed: [],
+        // ?playing: the game runs while the file is imported.
+        later: ["resolution", "directional_shadow_quality", "menu.prompts"],
+        playing: params.has("playing"),
+        untested_now: params.has("playing") ? ["shadow_alpha_tinted_shadows"] : [],
+        frames: ["mvfg", "3x"],
       }
     case "forget_f10_import":
     case "linko_settings_export":

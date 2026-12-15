@@ -13,7 +13,7 @@ import { act, inTauri, pickFile, saveFile } from "@/lib/api"
 import { fileName, IMPORTED_KEY, importedSet, keepImported, leftOut, readImported, type F10Plan } from "@/lib/f10-file"
 import { withSpec } from "@/lib/compat"
 import { LAYOUTS, layoutOf } from "@/lib/linko-keys"
-import { cardOf, DETAILS, framegenHere, larpRecommended, notesFor, PRESETS, type PresetId, presetOf, recommendedFor, suggestedDetail, suggestedMemory, suggestedPreset, withLarpRecommended, withPreset, withRecommended } from "@/lib/linko-presets"
+import { cardOf, DETAILS, framegenHere, larpRecommended, mvfgRisky, notesFor, PRESETS, type PresetId, presetOf, recommendedFor, suggestedDetail, suggestedMemory, suggestedPreset, withLarpRecommended, withPreset, withRecommended } from "@/lib/linko-presets"
 import type { LinkoMode, Project } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { F1Settings, NvHeap, useLarpBuild } from "./f1-settings"
@@ -357,6 +357,11 @@ function F10File({ mode }: { mode: LinkoMode }) {
   const t = useT()
   const larp = useLarpBuild()
   const running = useStore((s) => Boolean(s.snap?.job.running))
+  // A game that reads F10's files while it plays (build 0.48.33 and newer) takes an import now.
+  const live = useStore((s) => Boolean(s.snap?.f10_sync?.live))
+  const detected = useStore((s) => s.snap?.system ?? null)
+  const spec = useStore((s) => s.snap?.settings)
+  const card = cardOf(withSpec(detected, spec))
   const [pending, setPending] = useState<{ path: string; plan: F10Plan } | null>(null)
   const [busy, setBusy] = useState(false)
   if (!larp) return null
@@ -409,7 +414,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
           <p className="text-secondary text-fg-3">{t("linko.mode.file.description")}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button size="sm" disabled={running} onClick={() => void pick()}><Download />{t("linko.mode.file.import")}</Button>
+          <Button size="sm" disabled={running && !live} onClick={() => void pick()}><Download />{t("linko.mode.file.import")}</Button>
           <Button size="sm" variant="ghost" onClick={() => void save()}><Upload />{t("linko.mode.file.export")}</Button>
         </div>
       </div>
@@ -449,6 +454,15 @@ function F10File({ mode }: { mode: LinkoMode }) {
             {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
             {out.kept > 0 && <p className="text-fg-3">{t("linko.mode.file.kept", { count: out.kept, keys: plan.kept.join(", ") })}</p>}
             {plan.fixed.length > 0 && <p className="text-warn">{t("linko.mode.file.fixed", { keys: plan.fixed.join(", ") })}</p>}
+            {plan.playing && (
+              <p className="text-warn">
+                {plan.later.length > 0 ? t("linko.mode.file.playing", { count: plan.later.length, keys: plan.later.join(", ") }) : t("linko.mode.file.playingAll")}
+              </p>
+            )}
+            {plan.playing && plan.untested_now.length > 0 && (
+              <p className="text-warn">{t("linko.mode.file.untestedNow", { count: plan.untested_now.length, keys: plan.untested_now.join(", ") })}</p>
+            )}
+            {mvfgRisky(card, plan.frames[0], plan.frames[1]) && <p className="text-warn">{t("linko.mvfg.risk", { generation: plan.frames[1] ?? "" })}</p>}
             <p className="text-fg-3">{t("linko.mode.file.next")}</p>
           </div>
         )}

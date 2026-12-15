@@ -47,7 +47,7 @@ const HEAD: &str = "; LarpCity settings export (F10 menu). Share this file and i
 ; memory budgets. Unknown keys are ignored and invalid values skipped.\n";
 
 /// What the build reads from F10's files besides `[settings]`' options, as the build dumped it.
-const CONTRACT: &str = include_str!("../../linkoarts/f10-build-0.48.31.json");
+const CONTRACT: &str = include_str!("../../linkoarts/f10-build-0.48.33.json");
 
 /// A start option of F10 (larp's `settings::extra::STARTS`).
 #[derive(Debug, Deserialize)]
@@ -70,6 +70,9 @@ pub(crate) struct SettingOption {
     pub section: String,
     #[cfg_attr(not(test), allow(dead_code))]
     pub env: Option<String>,
+    /// When a change takes effect in a game that runs: `now`, `reset`, `start`.
+    #[serde(default)]
+    pub when: String,
     pub choices: Vec<(String, f64)>,
 }
 
@@ -269,6 +272,19 @@ pub(crate) struct Plan {
     /// lines («Ваши параметры»), the launcher's MFG Unlocker, the way the player plays (the mouse
     /// switch is read only with "auto").
     pub fixed: Vec<String>,
+    /// The changes a game that runs takes only at its next start (the build's `When::Reset` and
+    /// `Start`, the start options it reads at its start, keys it does not have): what an import
+    /// while playing says (the game takes the rest at once, build 0.48.33 and newer).
+    pub later: Vec<String>,
+    /// The game runs now (set by the action).
+    pub playing: bool,
+    /// Of the changes a game that runs takes at once, the build's untested options (its
+    /// `untested` page): given to the game while it plays, one of them ended it (0x7b5799, tinted
+    /// see-through shadows, 15 Dec 2026). The window says so for an import while playing.
+    pub untested_now: Vec<String>,
+    /// The frame generation the file leaves F10 with: (`frame_generator`, `frame_generation`),
+    /// `None` for the build's own. The window warns of MVFG above 2x on an RTX 20 or 30.
+    pub frames: (Option<String>, Option<String>),
     /// Every key of `[settings]` the file sets (`default` too), kept as imported.
     #[serde(skip)]
     pub imported: Vec<String>,
@@ -774,6 +790,28 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
     plan.controls.extend(options);
     plan.controls.extend(binds);
     plan.controls.extend(other);
+    plan.later = plan
+        .changes
+        .iter()
+        .filter(|c| !taken_while_playing(c))
+        .map(|c| match c.place {
+            "settings" => c.key.clone(),
+            place => format!("{place}.{}", c.key),
+        })
+        .collect();
+    plan.untested_now = plan
+        .changes
+        .iter()
+        .filter(|c| c.place == "settings" && c.section == "untested" && taken_while_playing(c))
+        .map(|c| c.key.clone())
+        .collect();
+    let frame = |key: &str| {
+        plan.changes
+            .iter()
+            .find(|c| c.place == "settings" && c.key == key)
+            .map_or_else(|| now_of(current, key), |c| c.to.clone())
+    };
+    plan.frames = (frame("frame_generator"), frame("frame_generation"));
     // The mouse's on/off is read only while the way to play is "auto": with the mouse and keys or
     // a gamepad chosen, that choice decides (larp's `controls_mode`; the launcher's table chooses
     // the mouse and keys where F10's file has none).
@@ -789,6 +827,46 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
         }
     }
     Ok(plan)
+}
+
+/// Whether a game that runs (build 0.48.33 and newer: it reads F10's files again while it plays)
+/// takes a change at once, as the build does when it reads a file again: an option of
+/// `settings.ini` as when picked in F10 (its `When`: `now` at once; `reset` and `start` at the
+/// next start); of its own file the look at once and the start options it applies while playing
+/// (`extra::live_now`); the keys and the mouse at once (`mouse::reload_controls`), the car
+/// camera's alignment at the next start (its hook is put in at the start). A key the build does
+/// not have does nothing now.
+fn taken_while_playing(c: &Change) -> bool {
+    match c.place {
+        "settings" => contract()
+            .settings
+            .iter()
+            .find(|o| o.key == c.key)
+            .is_some_and(|o| o.when == "now"),
+        "menu" => {
+            matches!(
+                c.key.as_str(),
+                "style"
+                    | "see"
+                    | "text"
+                    | "display_mode"
+                    | "ds_trigger_strength"
+                    | "ds_lightbar"
+                    | "haptics_gain"
+            ) || c.key.starts_with("panel_")
+        }
+        _ => c.key != "vehicle_auto_center" && (c.key == "profile" || contract_control(&c.key)),
+    }
+}
+
+/// Whether `key` is a line of `controls.ini` the build reads again while playing: a control's or
+/// one of the mouse's options.
+fn contract_control(key: &str) -> bool {
+    binding(key).is_some()
+        || matches!(
+            key,
+            "enabled" | "sensitivity" | "invert_y" | "wheel_invert" | "keyboard_driving"
+        )
 }
 
 /// The text of an export: F10's own head, a line on the PC it came from (`pc`), every row of the

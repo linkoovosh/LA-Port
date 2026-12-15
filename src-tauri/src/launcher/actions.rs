@@ -1527,9 +1527,17 @@ impl App {
                     controls: read(linko::larp_controls_file()),
                     fixed_vars,
                 };
-                let plan = super::linko_share::plan_with(&text, &rows, &now)?;
+                let mut plan = super::linko_share::plan_with(&text, &rows, &now)?;
+                plan.playing = self.game_running();
                 if apply {
-                    refuse_while_job(self.job_running().0)?;
+                    // While the game plays: a build that reads F10's files again takes the import
+                    // (what it takes only at its next start, the window said); an older one would
+                    // write over it. Any other job (an install, the shaders) is waited for.
+                    if plan.playing {
+                        refuse_while_playing(!super::f10_sync::live())?;
+                    } else {
+                        refuse_while_job(self.job_running().0)?;
+                    }
                     super::linko_share::apply(&plan, &text)?;
                 }
                 serde_json::to_value(&plan).map_err(|e| e.to_string())?

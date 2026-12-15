@@ -544,7 +544,7 @@ fn the_menus_values_are_written_as_the_build_reads_them() {
 #[test]
 fn the_launchers_tables_are_the_builds() {
     let c = contract();
-    assert_eq!(c.build, "0.48.31");
+    assert_eq!(c.build, "0.48.33");
     // The Keys page's controls are the build's, by key, other names and built-in key.
     for g in keymap::GAME {
         let m = c
@@ -930,4 +930,58 @@ fn the_pc_line_names_the_card_processor_and_memory() {
     assert!(line.ends_with(" and build v0.48.16."));
     let line = pc_line(&crate::system::SystemInfo::default(), None);
     assert!(line.starts_with("exported from LinkoArts Launcher "));
+}
+
+#[test]
+fn an_import_while_playing_says_what_waits_for_the_next_start() {
+    let when = |key: &str| {
+        contract()
+            .settings
+            .iter()
+            .find(|o| o.key == key)
+            .unwrap()
+            .when
+            .clone()
+    };
+    // The build's own words for when each takes effect, as it gives them in a game that runs.
+    assert_eq!(when("frame_generation"), "now");
+    assert_eq!(when("resolution"), "start");
+    let file = "[larp-settings]\nversion = 1\n[settings]\nresolution = 1080p\nframe_generation = 4x\n\
+        frame_generator = mvfg\nfuture_option = 1\n[menu]\nprompts = xbox\npanel_scale = 120\nstyle = classic\n\
+        [controls]\ncover = Q, Mouse3\nsensitivity = 2\nvehicle_auto_center = auto\n";
+    let plan = plan_with(file, &rows(), &Now::default()).unwrap();
+    let mut later = plan.later.clone();
+    later.sort();
+    assert_eq!(
+        later,
+        [
+            "controls.vehicle_auto_center",
+            "future_option",
+            "menu.prompts",
+            "resolution"
+        ]
+    );
+    assert!(plan.untested_now.is_empty(), "{:?}", plan.untested_now);
+    let tinted = plan_with(
+        "[larp-settings]\nversion = 1\n[settings]\nshadow_alpha_tinted_shadows = on\n",
+        &rows(),
+        &Now::default(),
+    )
+    .unwrap();
+    assert_eq!(tinted.untested_now, ["shadow_alpha_tinted_shadows"]);
+    // What it leaves F10's frame generation at, for the window's warning on an RTX 20 or 30.
+    assert_eq!(
+        plan.frames,
+        (Some("mvfg".to_owned()), Some("4x".to_owned()))
+    );
+    let plan = plan_with(
+        "[larp-settings]\nversion = 1\n[settings]\nreflex = on\n",
+        &rows(),
+        &Now {
+            settings: [("frame_generation".to_owned(), "3x".to_owned())].into(),
+            ..Now::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.frames, (None, Some("3x".to_owned())));
 }

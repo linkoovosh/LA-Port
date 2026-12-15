@@ -31,6 +31,10 @@ export default {
   sync: {
     done: "Synced with the game ✓",
   },
+  /** Frame generation that lost the card on RTX 20 and 30 (lib/linko-presets.ts `mvfgRisky`). */
+  mvfg: {
+    risk: "MVFG at {generation} on an RTX 20 or 30: such cards lost the GPU with frame generation above 2x (an RTX 3070 at 3x and 4x, within minutes). 2x is safer.",
+  },
   mode: {
     applies: "Every choice here applies at the next start.",
     /** F10's settings to and from a file (graphics-tab.tsx F10File, launcher/linko_share.rs). */
@@ -53,6 +57,9 @@ export default {
       kept: {"one":"{count} key this build does not have, kept in F10's files as written (a newer build reads it): {keys}.","other":"{count} keys this build does not have, kept in F10's files as written (a newer build reads them): {keys}."},
       f10Only: {"one":"{count} line of F10's menu or controls: import the file in F10 for it.","other":"{count} lines of F10's menu or controls: import the file in F10 for them."},
       next: "Written to F10's files (settings, menu, controls); applies at the next start and stays: the launcher's sets do not change these until you pick a ready-made set.",
+      playing: {"one":"The game is running: it takes the rest now, but {count} change only at its next start: {keys}.","other":"The game is running: it takes the rest now, but {count} changes only at its next start: {keys}."},
+      playingAll: "The game is running: it takes every change now.",
+      untestedNow: {"one":"{count} untested setting would go into the running game at once: {keys}. Such a change while playing has crashed the game (tinted see-through shadows): import with the game closed to be safe.","other":"{count} untested settings would go into the running game at once: {keys}. Such a change while playing has crashed the game (tinted see-through shadows): import with the game closed to be safe."},
       fixed: "Written, but set at the start by something that wins (your own lines in launch options, the MFG Unlocker in Settings, or the way you play: the mouse switch counts only with \"auto\"): {keys}.",
       apply: "Apply",
       default: "default",
@@ -75,7 +82,7 @@ export default {
       otherMaker: "another maker",
       recommended: "Recommended for your PC",
       recommendedLine: "{maker} card: the set “{preset}”, game graphics “{detail}”.",
-      recommendedLarp: "{maker}: larp's MVFG frame generation 3x (2x on cards under 8 GB), DLSS and the game's graphics set for your card's memory and the RAM, in F10's settings.ini. Measured on an RTX 4060 8 GB: about 20-23 real frames a second.",
+      recommendedLarp: "{maker}: larp's MVFG frame generation 3x (2x on cards under 8 GB and on RTX 20 and 30), DLSS and the game's graphics set for your card's memory and the RAM, in F10's settings.ini. Measured on an RTX 4060 8 GB: about 20-23 real frames a second.",
       recommendedApply: "Apply the recommendation",
       recommendedApplied: "Applied",
       suggested: "Suits your PC",
@@ -226,6 +233,7 @@ export default {
       notInstalled: "Install the build to see its F10 settings.",
       oldBuild: "This build cannot list its F10 settings for the launcher: that came with build 0.22. Update the build, or change them in the game with F10.",
       running: "The game is running: a change here applies at its next start. To change a setting marked “at once” right now, use F10 in the game.",
+      runningLive: "The game is running and takes a change made here: one marked “at once” right away, the rest at its next start.",
       restarts: "F10's “Save and restart”, “Prepare shaders” and “Clear shader cache” work through the launcher from build 0.22: the game closes and the launcher starts it again by itself, after preparing or clearing the shaders if asked.",
       search: "Find a setting",
       none: "No setting matches.",

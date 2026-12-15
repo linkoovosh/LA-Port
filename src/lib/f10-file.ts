@@ -12,6 +12,14 @@ export interface F10Plan {
   ignored: string[]
   /** Keys this build does not have (a newer build's): kept in F10's files as written. */
   kept: string[]
+  /** Changes a game that runs takes only at its next start (it takes the rest at once). */
+  later: string[]
+  /** The game runs now. */
+  playing: boolean
+  /** Untested options the game would take at once while it plays (one of them ended it: 0x7b5799). */
+  untested_now: string[]
+  /** The frame generation the file leaves F10 with: generator, generation (null: the build's own). */
+  frames: [string | null, string | null]
   /** What something else fixes at the start (the player's own lines, the launcher's MFG Unlocker, the way to play): written, but it waits. */
   fixed: string[]
 }
