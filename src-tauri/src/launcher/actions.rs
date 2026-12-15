@@ -1999,9 +1999,11 @@ impl App {
         }
     }
 
-    /// After the preset question: a standalone program starts; a game build asks for a save first.
+    /// After the preset question: a standalone program starts; a game build asks for a save first,
+    /// but LinkoArts build's start online or on the RP server (asks_for_save).
     fn continue_play(&mut self, p: &Project) -> Value {
-        if p.runs_standalone() {
+        let online = linko::is(&p.repo) && accounts::saves_profile().0.is_some();
+        if !asks_for_save(p.runs_standalone(), online) {
             let ctx = self.ctx.clone();
             self.start(&ctx, p.clone(), Kind::Play(saves::LaunchSave::Continue));
             json!({ "next": "started" })
@@ -2238,6 +2240,27 @@ struct AddonView {
     on: bool,
     /// Whether the project's history has `base`; null when that can't be told.
     fits: Option<bool>,
+}
+
+/// Whether Play asks which save to start from (Continue, Start fresh, a copy): not for a
+/// standalone program, nor for a start of LinkoArts build online or on the RP server, which plays
+/// from a data folder of its own (linko::mode_data): the question is about the single-player saves,
+/// and its «Start fresh» would move them aside for a start that does not use them (the owner's
+/// test of 0.8.23, 15 Dec 2026).
+fn asks_for_save(standalone: bool, online: bool) -> bool {
+    !standalone && !online
+}
+
+#[cfg(test)]
+mod save_question_tests {
+    use super::asks_for_save;
+
+    #[test]
+    fn only_a_single_player_start_of_a_game_build_asks_for_a_save() {
+        assert!(asks_for_save(false, false));
+        assert!(!asks_for_save(false, true), "online or RP: its own saves");
+        assert!(!asks_for_save(true, false), "a standalone program");
+    }
 }
 
 #[cfg(test)]
