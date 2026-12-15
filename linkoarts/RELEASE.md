@@ -1,5 +1,9 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.25: licences and rent priced in $ only.**
+> - F10 → Home → «Documents» and «Home»: licences and rental days showed a token mark (◆) beside their $ price, as if
+>   sold for Mur tokens too. They are paid in game $; the mark is gone.
+
 > **0.48.24: taxi, factions, homes and the phone in Home.**
 > - F10 → Home on an RP server: «Taxi» (call one and see its state and fare, or drive one: on duty, the open calls,
 >   the ride's end; also under «Job»), «Faction» (rank, duty, members online; ranks 4–5 take in, promote, demote and
@@ -474,6 +478,10 @@
 ---
 
 ## Русский
+
+> **0.48.25: лицензии и аренда только в $.**
+> - F10 → Home → «Документы» и «Жильё»: рядом с ценой в $ у лицензий и дней аренды стоял значок токенов (◆), будто их
+>   продают и за Mur-токены. Платят за них игровыми $, значок убран.
 
 > **0.48.24: такси, фракции, жильё и телефон в Home.**
 > - F10 → Home на РП-сервере: «Такси» (вызвать и видеть, где водитель и сколько на счётчике, или возить самому: выйти
