@@ -5246,6 +5246,22 @@ fn play(
         j.pid = None;
         j.stopped
     };
+    // LinkoArts build ended from outside (Windows' end of a game that stopped responding, Task
+    // Manager, another program) is no crash: it ends as a close of the game, with no crash window
+    // and no crash report, and its session report says how it ended (crash::closed_from_outside).
+    let outside = match &result {
+        Err(error) if ours && !stopped => {
+            let mut j = job.lock().unwrap();
+            let code = crash::closed_from_outside(error, &crash::tail(this_run(&j), 400));
+            if let Some(code) = &code {
+                let line = crash::outside_end(code);
+                j.log.push(format!("Ended: {line}."));
+            }
+            code
+        }
+        _ => None,
+    };
+    let result = if outside.is_some() { Ok(()) } else { result };
     if result.is_err() && !stopped && !ours {
         report_known_problems(job, p);
     }
@@ -5273,7 +5289,12 @@ fn play(
     // yes (MurCHAT), for the recommended settings of each card and for what went wrong.
     if ours && (result.is_ok() || stopped) {
         let j = job.lock().unwrap();
-        murchat::session(stopped, &l.extra, &j.run_head, &j.run_kept, this_run(&j));
+        let ended = match outside {
+            Some(code) => murchat::Ended::Outside(code),
+            None if stopped => murchat::Ended::Stopped,
+            None => murchat::Ended::Closed,
+        };
+        murchat::session(ended, &l.extra, &j.run_head, &j.run_kept, this_run(&j));
     }
     // LinkoArts build: what the crash was and what to do, shown at once (crash.rs). A Stop the
     // player pressed is no crash.

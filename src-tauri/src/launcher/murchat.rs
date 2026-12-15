@@ -1880,11 +1880,23 @@ const SESSION_LOG_MAX: usize = 60 * 1024;
 /// One line, at most this long, in a session log (larp's settings lines run to some 3 KB).
 const SESSION_LINE_MAX: usize = 4000;
 
+/// How a start that was no crash ended, for its session report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// The game closed itself.
+    Closed,
+    /// The player pressed Stop in the launcher.
+    Stopped,
+    /// Ended from outside the game, by Windows or another program, with this exit code
+    /// (crash::closed_from_outside).
+    Outside(String),
+}
+
 /// The session log's text: the end and the switches, the start's settings and card lines, the
 /// speed and memory lines spread over the whole game, every warning once, and the last lines.
 /// Each part is cut before the next would not fit; nothing is longer than [`SESSION_LOG_MAX`].
 pub(crate) fn session_text(
-    stopped: bool,
+    ended: &Ended,
     switches: &str,
     head: &[String],
     log: &[String],
@@ -1910,10 +1922,10 @@ pub(crate) fn session_text(
     // the end (a log of 11 Dec lost its last 8 minutes and its last lines that way). The last
     // lines keep their end, the others their start.
     let mut parts: Vec<(String, Vec<String>, usize)> = Vec::new();
-    let mut top = vec![if stopped {
-        "Ended: the player pressed Stop in the launcher (a start that hung or showed no window ends so too).".to_owned()
-    } else {
-        "Ended: the game closed without a crash.".to_owned()
+    let mut top = vec![match ended {
+        Ended::Stopped => "Ended: the player pressed Stop in the launcher (a start that hung or showed no window ends so too).".to_owned(),
+        Ended::Closed => "Ended: the game closed without a crash.".to_owned(),
+        Ended::Outside(code) => format!("Ended: {}.", super::crash::outside_end(code)),
     }];
     // The play time and frame-rate lines the launcher wrote at the end.
     top.extend(
@@ -2033,10 +2045,12 @@ fn played_secs(text: &str) -> Option<u64> {
 
 /// The summary of a session log: always "session " first (MurCHAT's server tells session logs
 /// from other problems by it), then Stop, the play time and the frame rate.
-fn session_summary(stopped: bool, played: &str, fps: Option<&str>) -> String {
+fn session_summary(ended: &Ended, played: &str, fps: Option<&str>) -> String {
     let mut rest = Vec::new();
-    if stopped {
-        rest.push("stopped".to_owned());
+    match ended {
+        Ended::Stopped => rest.push("stopped".to_owned()),
+        Ended::Outside(_) => rest.push("closed from outside".to_owned()),
+        Ended::Closed => {}
     }
     if !played.is_empty() {
         rest.push(played.to_owned());
@@ -2099,7 +2113,7 @@ pub(crate) fn keep_for_session(kept: &mut Vec<String>, line: &str) {
 }
 
 pub(crate) fn session(
-    stopped: bool,
+    ended: Ended,
     switches: &str,
     head: &[String],
     kept: &[String],
@@ -2109,7 +2123,7 @@ pub(crate) fn session(
         return;
     }
     let played = log.iter().find_map(|l| played_secs(l));
-    if !stopped && played.is_some_and(|s| s < SESSION_MIN_SECS) {
+    if ended != Ended::Stopped && played.is_some_and(|s| s < SESSION_MIN_SECS) {
         return;
     }
     // The kept lines the log no longer holds (its oldest dropped) come first, then the log.
@@ -2124,7 +2138,7 @@ pub(crate) fn session(
     std::thread::spawn(move || {
         let info = crate::system::known_or_detect();
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
-        let text = session_text(stopped, &switches, &head, &log, &super::mod_log::part());
+        let text = session_text(&ended, &switches, &head, &log, &super::mod_log::part());
         let log = crate::report::scrub(&text, &private);
         let fps = log
             .lines()
@@ -2137,7 +2151,7 @@ pub(crate) fn session(
             .find_map(|l| l.strip_prefix("Session playtime "))
             .map(|l| l.split(" · ").next().unwrap_or("").to_owned())
             .unwrap_or_default();
-        let summary = session_summary(stopped, &played, fps.as_deref());
+        let summary = session_summary(&ended, &played, fps.as_deref());
         let report = report_json("problem", &summary, &info, log);
         with(|l| {
             let seq = l.session_ask.as_ref().map_or(1, |(n, _)| n + 1);
@@ -2716,7 +2730,7 @@ mod tests {
         }
         log.push("Session playtime 1h 56m · 46.6 FPS average across 30 renderer readings\nFrame rate (after the first 2 min, 17 readings): average 46.4, median 44.3".into());
         let text = session_text(
-            true,
+            &Ended::Stopped,
             "VICTORY_HDR=1\nVICTORY_X=C:\\Users\\a",
             &head,
             &log,
@@ -2746,9 +2760,17 @@ mod tests {
             .collect();
         let mut long = log.clone();
         long.push("2026-12-11T11:07:00Z  INFO the very last line".into());
-        let text = session_text(false, "", &fat, &long, "");
+        let text = session_text(&Ended::Closed, "", &fat, &long, "");
         assert!(text.len() <= SESSION_LOG_MAX, "{}", text.len());
         assert!(text.contains("the very last line"));
+        assert!(text.contains("Ended: the game closed without a crash."));
+        // Closed from outside: said as such, and no crash.
+        let text = session_text(&Ended::Outside("0xcfffffff".into()), "", &head, &log, "");
+        assert!(text.contains("closed from outside (exit code 0xcfffffff"));
+        assert_eq!(
+            session_summary(&Ended::Outside("1".into()), "1h 2m", Some("46.4")),
+            "session closed from outside 1h 2m · 46.4 fps"
+        );
         assert!(text.contains("== Speed and memory over the game\n2026"));
     }
 
@@ -2876,11 +2898,11 @@ mod tests {
         assert_eq!(played_secs("Session playtime <1s · x"), Some(0));
         assert_eq!(played_secs("nothing"), None);
         assert_eq!(
-            session_summary(true, "1h 56m", Some("46.4")),
+            session_summary(&Ended::Stopped, "1h 56m", Some("46.4")),
             "session stopped 1h 56m · 46.4 fps"
         );
-        assert_eq!(session_summary(false, "", None), "session ended");
-        assert!(session_summary(false, "3m", None).starts_with("session "));
+        assert_eq!(session_summary(&Ended::Closed, "", None), "session ended");
+        assert!(session_summary(&Ended::Closed, "3m", None).starts_with("session "));
     }
 
     #[test]

@@ -361,6 +361,33 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
     }
 }
 
+/// Whether a start that ended with an error code was ended from outside the game, and not by a
+/// crash: its exit code when so. `0xcfffffff` is Windows' end of a program that stopped
+/// responding (the build's own list of error codes; also what PowerShell's `Stop-Process` gave
+/// in a test of 15 Dec 2026), `0xffffffff` a program's `TerminateProcess(-1)`, and `1` Task
+/// Manager's End task or `taskkill /F`. A `1` with the runner's own `Error:` line is the
+/// runner's stop, and any of them with a known cause in the log is that cause: both stay crashes.
+pub(crate) fn closed_from_outside(error: &str, lines: &[String]) -> Option<String> {
+    let crash = read(error, lines);
+    let code = crash.code?;
+    let outside = match code.as_str() {
+        "0xcfffffff" | "0xffffffff" => crash.kind == "unknown" && crash.detail.is_none(),
+        "1" => crash.kind == "runner" && crash.detail.is_none(),
+        _ => false,
+    };
+    outside.then_some(code)
+}
+
+/// What the end from outside was, for the log and the session report.
+pub(crate) fn outside_end(code: &str) -> String {
+    let how = match code {
+        "0xcfffffff" => "Windows ended the game after it stopped responding, or a program ended it",
+        "1" => "Task Manager's End task, taskkill /F or another program",
+        _ => "another program ended it",
+    };
+    format!("the game was closed from outside (exit code {code}: {how}); not a crash")
+}
+
 /// The mods the build loaded at the start, from its `larp::mods` lines in the start's first
 /// lines (`mod loaded mod_name=ViceHook …`, `mod left to its plugin host mod_name=ViceMon …`), in
 /// that order and each once; the plugin host itself (ViceHook) is left out.
@@ -484,6 +511,42 @@ mod tests {
 
     fn read_with(code: &str, log: &str) -> Crash {
         read(&format!("{ENDED}{code}"), &lines(log))
+    }
+
+    #[test]
+    fn a_game_closed_from_outside_is_no_crash() {
+        let quiet = "INFO larp_gpu::host: 45.0 fps, 22.2 ms/frame";
+        for code in ["0xCFFFFFFF", "0xffffffff", "1"] {
+            assert_eq!(
+                closed_from_outside(&format!("{ENDED}{code}"), &lines(quiet)).as_deref(),
+                Some(code.to_ascii_lowercase().as_str()),
+                "{code}"
+            );
+        }
+        // The runner's own stop with its reason, and a crash with its own code: crashes.
+        let error = "Error: the game's folder has no default.xex";
+        assert_eq!(
+            closed_from_outside(&format!("{ENDED}1"), &lines(error)),
+            None
+        );
+        for code in ["0xc0000005", "0x887a0005", "0x80000003", "78"] {
+            assert_eq!(
+                closed_from_outside(&format!("{ENDED}{code}"), &lines(quiet)),
+                None
+            );
+        }
+        // A known cause in the log stays that cause, whatever ended the program.
+        let lost = "ERROR larp_gpu::host: device removed: DXGI_ERROR_DEVICE_HUNG";
+        assert_eq!(
+            closed_from_outside(&format!("{ENDED}0xcfffffff"), &lines(lost)),
+            None
+        );
+        // A program Windows did not start has no exit code.
+        assert_eq!(
+            closed_from_outside("could not start \"x\": not found", &[]),
+            None
+        );
+        assert!(outside_end("0xcfffffff").contains("stopped responding"));
     }
 
     #[test]
