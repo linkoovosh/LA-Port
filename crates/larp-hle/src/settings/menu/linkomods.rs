@@ -375,6 +375,108 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) license_kinds: Vec<RpLicense>,
     pub(in crate::settings) fines: Vec<RpFine>,
     pub(in crate::settings) shown: Option<RpShown>,
+    /// LinkoArts (server-core's taxi, factions, homes and phone, 15 Dec 2026), each only where
+    /// the server has it: the taxi (`taxi = 1`, `taxi_*`, `[rp_taxi_call]`), the faction
+    /// (`faction*`, `rank*`, `on_duty`, `cuffed`, `[rp_member]`), the home (`home_*`,
+    /// `[rp_home]`), the phone (`phone = 1`, `[rp_contact]`, `[rp_sms]`, `[rp_dispatch]`).
+    pub(in crate::settings) taxi: RpTaxi,
+    pub(in crate::settings) taxi_calls: Vec<RpTaxiCall>,
+    pub(in crate::settings) faction: RpFaction,
+    pub(in crate::settings) members: Vec<RpMember>,
+    pub(in crate::settings) home: RpHomeNow,
+    pub(in crate::settings) homes: Vec<RpHome>,
+    pub(in crate::settings) phone: bool,
+    pub(in crate::settings) contacts: Vec<RpContact>,
+    pub(in crate::settings) sms: Vec<RpSms>,
+    pub(in crate::settings) dispatch: Vec<RpDispatch>,
+}
+
+/// The taxi: whether the server has it, whether this player drives one on duty, and the ride
+/// under way (`state`: waiting, accepted, riding, done, cancelled; `role`: passenger, driver).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpTaxi {
+    pub(in crate::settings) offered: bool,
+    pub(in crate::settings) duty: bool,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) other: String,
+    pub(in crate::settings) fare: Option<i64>,
+    pub(in crate::settings) message: String,
+}
+
+/// An open call, for a driver on duty (`[rp_taxi_call]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpTaxiCall {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) age_s: Option<i64>,
+}
+
+/// The character's faction (`police`, `ems`; empty: none), rank 1–5, on duty, in cuffs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpFaction {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) rank: u8,
+    pub(in crate::settings) rank_title: String,
+    pub(in crate::settings) on_duty: bool,
+    pub(in crate::settings) cuffed: bool,
+}
+
+/// A member of the faction online (`[rp_member]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpMember {
+    pub(in crate::settings) uid: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) rank: u8,
+    pub(in crate::settings) on_duty: bool,
+}
+
+/// The home rented now (`home_id` empty: none) and the most days one may rent ahead.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpHomeNow {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) left_s: Option<i64>,
+    pub(in crate::settings) days_max: Option<i64>,
+}
+
+/// A place to rent (`[rp_home]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpHome {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) price_day: i64,
+}
+
+/// A contact (`[rp_contact]`): the number (a passport's) and its name or note.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpContact {
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) note: String,
+}
+
+/// An SMS received (`[rp_sms]`, the newest last).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpSms {
+    pub(in crate::settings) from: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) at: u64,
+}
+
+/// A call to the service this player is on duty for (`[rp_dispatch]`, the newest last).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpDispatch {
+    pub(in crate::settings) service: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) at: u64,
 }
 
 /// The shift (`[rp]`'s `job_*`): which job, whether on it, the point to reach and what it pays,
@@ -883,6 +985,36 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_passport_shown";
                 continue;
             }
+            "[rp_taxi_call]" => {
+                lobby.rp.get_or_insert_with(Rp::default).taxi_calls.push(RpTaxiCall::default());
+                section = "rp_taxi_call";
+                continue;
+            }
+            "[rp_member]" => {
+                lobby.rp.get_or_insert_with(Rp::default).members.push(RpMember::default());
+                section = "rp_member";
+                continue;
+            }
+            "[rp_home]" => {
+                lobby.rp.get_or_insert_with(Rp::default).homes.push(RpHome::default());
+                section = "rp_home";
+                continue;
+            }
+            "[rp_contact]" => {
+                lobby.rp.get_or_insert_with(Rp::default).contacts.push(RpContact::default());
+                section = "rp_contact";
+                continue;
+            }
+            "[rp_sms]" => {
+                lobby.rp.get_or_insert_with(Rp::default).sms.push(RpSms::default());
+                section = "rp_sms";
+                continue;
+            }
+            "[rp_dispatch]" => {
+                lobby.rp.get_or_insert_with(Rp::default).dispatch.push(RpDispatch::default());
+                section = "rp_dispatch";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1071,6 +1203,25 @@ fn parse_lobby(text: &str) -> Lobby {
                     "job_earned" => r.job.earned = number(&v),
                     "job_deliveries" => r.job.deliveries = number(&v),
                     "job_hour_left" => r.job.hour_left = number(&v),
+                    "taxi" => r.taxi.offered = v == "1",
+                    "taxi_duty" => r.taxi.duty = v == "1",
+                    "taxi_state" => r.taxi.state = v,
+                    "taxi_id" => r.taxi.id = v,
+                    "taxi_role" => r.taxi.role = v,
+                    "taxi_other" => r.taxi.other = whole(),
+                    "taxi_fare" => r.taxi.fare = number(&v),
+                    "taxi_message" => r.taxi.message = whole(),
+                    "faction" => r.faction.id = v,
+                    "faction_title" => r.faction.title = whole(),
+                    "rank" => r.faction.rank = v.parse().unwrap_or(0),
+                    "rank_title" => r.faction.rank_title = whole(),
+                    "on_duty" => r.faction.on_duty = v == "1",
+                    "cuffed" => r.faction.cuffed = v == "1",
+                    "home_id" => r.home.id = v,
+                    "home_name" => r.home.name = whole(),
+                    "home_left_s" => r.home.left_s = number(&v),
+                    "homes_days_max" => r.home.days_max = number(&v),
+                    "phone" => r.phone = v == "1",
                     _ => {}
                 }
             }
@@ -1102,6 +1253,72 @@ fn parse_lobby(text: &str) -> Lobby {
                     "at" => f.at = v.parse().unwrap_or(0),
                     "due_s" => f.due_s = number(&v),
                     _ => {}
+                }
+            }
+            ("rp_taxi_call" | "rp_member" | "rp_home" | "rp_contact" | "rp_sms" | "rp_dispatch", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_taxi_call" => {
+                        let Some(c) = r.taxi_calls.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "name" => c.name = v,
+                            "dist_m" => c.dist_m = number(&v),
+                            "age_s" => c.age_s = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_member" => {
+                        let Some(m) = r.members.last_mut() else { continue };
+                        match k {
+                            "uid" => m.uid = v,
+                            "name" => m.name = v,
+                            "passport" => m.passport = v,
+                            "rank" => m.rank = v.parse().unwrap_or(0),
+                            "on_duty" => m.on_duty = v == "1",
+                            _ => {}
+                        }
+                    }
+                    "rp_home" => {
+                        let Some(h) = r.homes.last_mut() else { continue };
+                        match k {
+                            "id" => h.id = v,
+                            "name" => h.name = whole,
+                            "price_day" => h.price_day = number(&v).unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                    "rp_contact" => {
+                        let Some(c) = r.contacts.last_mut() else { continue };
+                        match k {
+                            "passport" => c.passport = v,
+                            "name" => c.name = v,
+                            "note" => c.note = whole,
+                            _ => {}
+                        }
+                    }
+                    "rp_sms" => {
+                        let Some(m) = r.sms.last_mut() else { continue };
+                        match k {
+                            "from" => m.from = v,
+                            "name" => m.name = v,
+                            "text" => m.text = whole,
+                            "at" => m.at = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(d) = r.dispatch.last_mut() else { continue };
+                        match k {
+                            "service" => d.service = v,
+                            "name" => d.name = v,
+                            "passport" => d.passport = v,
+                            "text" => d.text = whole,
+                            "at" => d.at = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
                 }
             }
             ("rp_passport_shown", _) => {
@@ -2122,6 +2339,32 @@ mod tests {
         assert_eq!(rp.license_kinds, vec![RpLicense { kind: "car".into(), title: "Права".into(), price: Some(400) }]);
         assert_eq!(rp.fines, vec![RpFine { id: "9".into(), amount: 250, reason: "Парковка = 2 ч".into(), by: "adm".into(), at: 7, due_s: Some(-5) }]);
         assert_eq!(rp.shown.as_ref().map(|p| (p.seq, p.name.as_str(), p.age)), Some((3, "Анна Смирнова", Some(26))));
+        // Taxi, faction, home, phone (server-core, 15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\ntaxi=1\ntaxi_duty=1\ntaxi_state=riding\ntaxi_id=4\ntaxi_role=driver\ntaxi_other=Анна С\ntaxi_fare=170\n\
+             faction=police\nfaction_title=Полиция\nrank=4\nrank_title=Лейтенант\non_duty=1\ncuffed=0\nhome_id=m2\nhome_name=Мотель = юг\nhome_left_s=3600\n\
+             homes_days_max=14\nphone=1\n[rp_taxi_call]\nid=8\nname=Пётр\ndist_m=420\nage_s=12\n[rp_member]\nuid=5\nname=Ия\npassport=222222\nrank=2\non_duty=1\n\
+             [rp_home]\nid=m2\nname=Мотель = юг\nprice_day=150\n[rp_contact]\npassport=333333\nname=Олег\nnote=брат = младший\n\
+             [rp_sms]\nfrom=333333\nname=Олег\ntext=Привет = как ты?\nat=9\n[rp_dispatch]\nservice=police\nname=Ия\npassport=222222\ntext=Помогите\nat=10\n",
+        )
+        .rp
+        .unwrap();
+        assert_eq!(
+            rp.taxi,
+            RpTaxi { offered: true, duty: true, state: "riding".into(), id: "4".into(), role: "driver".into(), other: "Анна С".into(), fare: Some(170), message: String::new() }
+        );
+        assert_eq!(rp.taxi_calls, vec![RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(12) }]);
+        assert_eq!(
+            rp.faction,
+            RpFaction { id: "police".into(), title: "Полиция".into(), rank: 4, rank_title: "Лейтенант".into(), on_duty: true, cuffed: false }
+        );
+        assert_eq!(rp.members, vec![RpMember { uid: "5".into(), name: "Ия".into(), passport: "222222".into(), rank: 2, on_duty: true }]);
+        assert_eq!(rp.home, RpHomeNow { id: "m2".into(), name: "Мотель = юг".into(), left_s: Some(3600), days_max: Some(14) });
+        assert_eq!(rp.homes, vec![RpHome { id: "m2".into(), name: "Мотель = юг".into(), price_day: 150 }]);
+        assert!(rp.phone);
+        assert_eq!(rp.contacts, vec![RpContact { passport: "333333".into(), name: "Олег".into(), note: "брат = младший".into() }]);
+        assert_eq!(rp.sms, vec![RpSms { from: "333333".into(), name: "Олег".into(), text: "Привет = как ты?".into(), at: 9 }]);
+        assert_eq!(rp.dispatch[0].text, "Помогите");
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

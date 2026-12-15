@@ -281,6 +281,24 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "paid",
         "no_license",
         "unpaid_fines",
+        // LinkoArts: taxi, factions, homes, phone (server-core, 15 Dec 2026).
+        "called",
+        "not_on_duty",
+        "taken",
+        "no_ride",
+        "no_faction",
+        "not_leader",
+        "bad_rank",
+        "refused",
+        "not_police",
+        "bad_fine",
+        "cuffed",
+        "not_medic",
+        "have_home",
+        "too_long",
+        "bad_home",
+        "no_number",
+        "bad_text",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()

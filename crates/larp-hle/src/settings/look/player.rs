@@ -107,6 +107,28 @@ pub(in crate::settings) enum Page {
     /// LinkoArts (server-core's RP, 15 Dec 2026): the shift; whom to show the passport to.
     Job,
     ShowWho,
+    /// LinkoArts (server-core's taxi, factions, homes and phone): the taxi; the faction, one of
+    /// its members, whom to take in; the homes, how many days; the phone, a contact; what is typed.
+    Taxi,
+    Faction,
+    Member,
+    InviteWho,
+    Homes,
+    HomeDays,
+    Phone,
+    Contact,
+    Write,
+}
+
+/// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
+#[derive(Debug, Clone, PartialEq)]
+enum Write {
+    /// An SMS to a number (a passport's), with the contact's name.
+    Sms { to: String, name: String },
+    /// A call to a service: `police`, `ems`, `taxi`.
+    Call { service: &'static str },
+    /// A new contact: «123456 Имя».
+    Contact,
 }
 
 /// A purchase being confirmed, then waited for.
@@ -286,6 +308,11 @@ pub(in crate::settings) struct Menu {
     /// The last passport shown to this player that was said (`[rp_passport_shown] seq`); `None`
     /// before the status was first read (the one there then was shown before this game).
     shown_seq: Option<u64>,
+    /// What the faction's member page, a home's days, the contact's page and the typing are of.
+    member: Option<linkomods::RpMember>,
+    home_pick: Option<linkomods::RpHome>,
+    contact: Option<linkomods::RpContact>,
+    write: Option<Write>,
 }
 
 /// What a row does.
@@ -323,6 +350,13 @@ enum Kind {
     /// LinkoArts: an RP order of the jobs and papers (`cmd` with its `keys`); `cost`: pressed
     /// twice when it spends money; `done`: said when the server took it.
     RpAct { cmd: &'static str, keys: Vec<(&'static str, String)>, cost: bool, done: String },
+    /// A member of the faction, a home, a contact: their page.
+    Member(linkomods::RpMember),
+    HomePick(linkomods::RpHome),
+    ContactPick(linkomods::RpContact),
+    /// Typing on [`Page::Write`], and sending what was typed.
+    WriteTo(Write),
+    WriteSend,
     Leave,
     /// Text only.
     Info,
@@ -488,6 +522,22 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                         String::new()
                     };
                     out.push(Row { icon: "building", sub: sub("rp.job.sub"), ..row(t("rp.job"), value, Kind::Go(Page::Job)) });
+                }
+                if rp.taxi.offered {
+                    let value = taxi_state_text(&rp.taxi);
+                    out.push(Row { icon: "car", sub: sub("rp.taxi.sub"), ..row(t("rp.taxi"), value, Kind::Go(Page::Taxi)) });
+                }
+                if !rp.faction.id.is_empty() {
+                    let value = if rp.faction.on_duty { t("rp.faction.on_duty").to_owned() } else { rp.faction.rank_title.clone() };
+                    let title = if rp.faction.title.is_empty() { t("rp.faction").to_owned() } else { rp.faction.title.clone() };
+                    out.push(Row { icon: "shield", sub: sub("rp.faction.sub"), ..row(title, value, Kind::Go(Page::Faction)) });
+                }
+                if !rp.homes.is_empty() || !rp.home.id.is_empty() {
+                    out.push(Row { icon: "door", sub: sub("rp.homes.sub"), ..row(t("rp.homes"), rp.home.name.clone(), Kind::Go(Page::Homes)) });
+                }
+                if rp.phone {
+                    let value = if rp.sms.is_empty() { String::new() } else { tf("rp.phone.sms_count", &[&rp.sms.len()]) };
+                    out.push(Row { icon: "chat", sub: sub("rp.phone.sub"), ..row(t("rp.phone"), value, Kind::Go(Page::Phone)) });
                 }
             }
             out.extend([
@@ -658,6 +708,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Admin | Page::AdminPlayers | Page::AdminPlayer | Page::AdminReports | Page::AdminReport => admin_rows(m, lobby),
         Page::Money | Page::GiveWho | Page::Documents | Page::ReviveWho | Page::Job | Page::ShowWho => {
             rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write => {
+            life_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -860,6 +913,9 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
     }
 }
 
+/// The most characters of an SMS or a call (the server takes 300).
+const WRITE_MOST: usize = 300;
+
 /// How near another player must be to be shown the passport (the server's `reach_m` is 5).
 const SHOW_NEAR: f32 = 5.0;
 
@@ -904,6 +960,15 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
                 t("rp.job.start"),
                 Kind::RpAct { cmd: "rp_job_start", keys: vec![("job", k.id.clone())], cost: false, done: tf("rp.job.started", &[&title]) },
             )
+        });
+    }
+    if rp.taxi.offered {
+        out.push(Row {
+            icon: "car",
+            head: head.take(),
+            sub: t("rp.taxi.driver.sub").to_owned(),
+            toggle: Some(rp.taxi.duty),
+            ..row(t("rp.taxi.driver"), "", Kind::Go(Page::Taxi))
         });
     }
     if out.is_empty() {
@@ -965,6 +1030,245 @@ fn paper_rows(rp: &Rp) -> Vec<Row> {
     out
 }
 
+/// The taxi's state in a few words, for the row on the first page.
+fn taxi_state_text(x: &linkomods::RpTaxi) -> String {
+    match x.state.as_str() {
+        "waiting" => t("rp.taxi.state.waiting").to_owned(),
+        "accepted" => t("rp.taxi.state.accepted").to_owned(),
+        "riding" => t("rp.taxi.state.riding").to_owned(),
+        _ if x.duty => t("rp.taxi.on_duty").to_owned(),
+        _ => String::new(),
+    }
+}
+
+fn act(cmd: &'static str, keys: Vec<(&'static str, String)>, cost: bool, done: String) -> Kind {
+    Kind::RpAct { cmd, keys, cost, done }
+}
+
+/// The rows of the taxi, the faction, the homes and the phone.
+fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+    let near = |cmd: &'static str, done_key: &'static str| -> Vec<Row> {
+        let mut out: Vec<Row> = rp
+            .near
+            .iter()
+            .map(|n| {
+                let far = n.dist.is_some_and(|d| d > SHOW_NEAR);
+                let dist = n.dist.map_or_else(String::new, |d| tf("rp.give.dist", &[&format!("{d:.0}")]));
+                let kind = if far { Kind::Info } else { act(cmd, vec![("uid", n.uid.clone())], false, tf(done_key, &[&n.name])) };
+                Row { icon: "user", dim: far, reason: far.then(|| t("rp.give.far").to_owned()), ..row(n.name.clone(), dist, kind) }
+            })
+            .collect();
+        if out.is_empty() {
+            out.push(Row { dim: true, ..row(t("rp.give.nobody"), "", Kind::Info) });
+        }
+        out
+    };
+    match m.page {
+        Page::Taxi => {
+            let x = &rp.taxi;
+            let mut out = Vec::new();
+            let riding = matches!(x.state.as_str(), "waiting" | "accepted" | "riding");
+            if riding && x.role == "passenger" {
+                out.push(Row { head: Some(t("rp.taxi.ride").to_owned()), ..row(t("rp.taxi.state"), taxi_state_text(x), Kind::Info) });
+                if !x.other.is_empty() {
+                    out.push(row(t("rp.taxi.driver_name"), x.other.clone(), Kind::Info));
+                }
+                if let Some(f) = x.fare {
+                    out.push(row(t("rp.taxi.fare"), format!("$ {}", grouped(f)), Kind::Info));
+                }
+                if x.state != "riding" {
+                    out.push(Row { icon: "x", rule_above: true, ..row(t("rp.taxi.cancel"), "", act("rp_taxi_cancel", Vec::new(), false, t("rp.taxi.cancelled").to_owned())) });
+                }
+            } else if riding && x.role == "driver" {
+                out.push(Row { head: Some(t("rp.taxi.ride").to_owned()), ..row(t("rp.taxi.passenger"), x.other.clone(), Kind::Info) });
+                out.push(row(t("rp.taxi.state"), taxi_state_text(x), Kind::Info));
+                if let Some(f) = x.fare {
+                    out.push(row(t("rp.taxi.fare"), format!("$ {}", grouped(f)), Kind::Info));
+                }
+                out.push(Row { icon: "check", rule_above: true, ..row(t("rp.taxi.end"), "", act("rp_taxi_end", Vec::new(), false, t("rp.taxi.ended").to_owned())) });
+            } else {
+                out.push(Row { icon: "car", sub: t("rp.taxi.call.sub").to_owned(), ..row(t("rp.taxi.call"), "", act("rp_taxi_call", Vec::new(), false, t("rp.taxi.called").to_owned())) });
+            }
+            if !x.message.is_empty() {
+                out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
+            }
+            // The driver's side: on duty or not, and the open calls.
+            out.push(Row {
+                icon: "car",
+                rule_above: true,
+                head: Some(t("rp.taxi.driver").to_owned()),
+                toggle: Some(x.duty),
+                sub: t("rp.taxi.driver.sub").to_owned(),
+                ..row(
+                    t("rp.taxi.duty"),
+                    "",
+                    act("rp_taxi_duty", vec![("on", if x.duty { "0" } else { "1" }.to_owned())], false, t(if x.duty { "rp.taxi.duty_off" } else { "rp.taxi.duty_on" }).to_owned()),
+                )
+            });
+            if x.duty && !(riding && x.role == "driver") {
+                for c in &rp.taxi_calls {
+                    let dist = c.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
+                    out.push(Row { icon: "user", ..row(c.name.clone(), dist, act("rp_taxi_accept", vec![("id", c.id.clone())], false, tf("rp.taxi.accepted", &[&c.name]))) });
+                }
+                if rp.taxi_calls.is_empty() {
+                    out.push(Row { dim: true, ..row(t("rp.taxi.no_calls"), "", Kind::Info) });
+                }
+            }
+            out
+        }
+        Page::Faction => {
+            let f = &rp.faction;
+            let rank = if f.rank_title.is_empty() { tf("rp.faction.rank", &[&f.rank]) } else { format!("{} · {}", f.rank_title, tf("rp.faction.rank", &[&f.rank])) };
+            let mut out = vec![Row { icon: "shield", ..row(t("rp.faction.my_rank"), rank, Kind::Info) }];
+            if f.cuffed {
+                out.push(Row { dim: true, value_tone: Some(BAD), ..row(t("rp.faction.cuffed"), "", Kind::Info) });
+            }
+            out.push(Row {
+                icon: "clock",
+                toggle: Some(f.on_duty),
+                sub: t("rp.faction.duty.sub").to_owned(),
+                ..row(t("rp.faction.duty"), "", act("rp_duty", vec![("on", if f.on_duty { "0" } else { "1" }.to_owned())], false, t(if f.on_duty { "rp.faction.duty_off" } else { "rp.faction.duty_on" }).to_owned()))
+            });
+            let leader = f.rank >= 4;
+            if leader {
+                out.push(Row { icon: "users", ..row(t("rp.faction.invite"), "", Kind::Go(Page::InviteWho)) });
+            }
+            let mut head = Some(t("rp.faction.online").to_owned());
+            for mb in &rp.members {
+                let value = format!("{}{}", tf("rp.faction.rank", &[&mb.rank]), if mb.on_duty { format!(" · {}", t("rp.faction.on_duty")) } else { String::new() });
+                let kind = if leader && mb.rank < f.rank { Kind::Member(mb.clone()) } else { Kind::Info };
+                out.push(Row { icon: "user", head: head.take(), ..row(mb.name.clone(), value, kind) });
+            }
+            out
+        }
+        Page::Member => {
+            let Some(mb) = &m.member else { return Vec::new() };
+            let mine = rp.faction.rank;
+            let mut out = vec![row(mb.name.clone(), tf("rp.faction.rank", &[&mb.rank]), Kind::Info)];
+            let to = |r: u8| vec![("passport", mb.passport.clone()), ("rank", r.to_string())];
+            if mb.rank + 1 < mine {
+                out.push(Row { icon: "arrow", ..row(tf("rp.faction.up", &[&(mb.rank + 1)]), "", act("rp_faction_rank", to(mb.rank + 1), false, tf("rp.faction.ranked", &[&mb.name, &(mb.rank + 1)]))) });
+            }
+            if mb.rank > 1 {
+                out.push(Row { icon: "arrow", ..row(tf("rp.faction.down", &[&(mb.rank - 1)]), "", act("rp_faction_rank", to(mb.rank - 1), false, tf("rp.faction.ranked", &[&mb.name, &(mb.rank - 1)]))) });
+            }
+            out.push(Row { icon: "logout", rule_above: true, ..row(t("rp.faction.kick"), "", act("rp_faction_kick", vec![("passport", mb.passport.clone())], true, tf("rp.faction.kicked", &[&mb.name]))) });
+            out
+        }
+        Page::InviteWho => near("rp_faction_invite", "rp.faction.invited"),
+        Page::Homes => {
+            let mut out = Vec::new();
+            if !rp.home.id.is_empty() {
+                let left = rp.home.left_s.map_or_else(String::new, |s| tf("rp.homes.left", &[&(s / 86_400), &(s % 86_400 / 3600)]));
+                out.push(Row { icon: "door", head: Some(t("rp.homes.mine").to_owned()), ..row(rp.home.name.clone(), left, Kind::Info) });
+                if let Some(h) = rp.homes.iter().find(|h| h.id == rp.home.id) {
+                    out.push(Row { icon: "clock", ..row(t("rp.homes.extend"), "", Kind::HomePick(h.clone())) });
+                }
+                out.push(Row { icon: "logout", ..row(t("rp.homes.leave"), "", act("rp_rent_end", Vec::new(), true, t("rp.homes.left_it").to_owned())) });
+            }
+            let mut head = Some(t("rp.homes.list").to_owned());
+            for h in rp.homes.iter().filter(|h| h.id != rp.home.id) {
+                let dim = !rp.home.id.is_empty();
+                out.push(Row {
+                    icon: "building",
+                    head: head.take(),
+                    dim,
+                    reason: dim.then(|| t("rp.refused.have_home").to_owned()),
+                    ..row(h.name.clone(), tf("rp.homes.per_day", &[&grouped(h.price_day)]), if dim { Kind::Info } else { Kind::HomePick(h.clone()) })
+                });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.homes.none"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::HomeDays => {
+            let Some(h) = &m.home_pick else { return Vec::new() };
+            let most = rp.home.days_max.unwrap_or(14).max(1);
+            let mut out = vec![Row { head: Some(h.name.clone()), ..row(t("rp.homes.price"), tf("rp.homes.per_day", &[&grouped(h.price_day)]), Kind::Info) }];
+            for days in [1i64, 3, 7, 14].into_iter().filter(|d| *d <= most) {
+                let total = h.price_day * days;
+                out.push(Row {
+                    icon: "clock",
+                    price: Some(total),
+                    ..row(tf("rp.homes.days", &[&days]), format!("$ {}", grouped(total)), act("rp_rent", vec![("id", h.id.clone()), ("days", days.to_string())], true, tf("rp.homes.rented", &[&h.name, &days])))
+                });
+            }
+            out
+        }
+        Page::Phone => {
+            let mut out = vec![Row { icon: "chat", ..row(t("rp.phone.number"), super::rp::passport_text(&rp.passport), Kind::Info) }];
+            for (service, key) in [("police", "rp.phone.call_police"), ("ems", "rp.phone.call_ems"), ("taxi", "rp.phone.call_taxi")] {
+                let head = (service == "police").then(|| t("rp.phone.calls").to_owned());
+                out.push(Row { icon: "alert", head, ..row(t(key), "", Kind::WriteTo(Write::Call { service })) });
+            }
+            out.push(Row { icon: "users", head: Some(t("rp.phone.contacts").to_owned()), ..row(t("rp.phone.add"), "", Kind::WriteTo(Write::Contact)) });
+            for c in &rp.contacts {
+                let name = if c.note.is_empty() { c.name.clone() } else { c.note.clone() };
+                let name = if name.is_empty() { super::rp::passport_text(&c.passport) } else { name };
+                out.push(Row { icon: "user", ..row(name, super::rp::passport_text(&c.passport), Kind::ContactPick(c.clone())) });
+            }
+            let mut head = Some(t("rp.phone.sms").to_owned());
+            for s in rp.sms.iter().rev() {
+                let who = if s.name.is_empty() { super::rp::passport_text(&s.from) } else { s.name.clone() };
+                let reply = Write::Sms { to: s.from.clone(), name: who.clone() };
+                out.push(Row { icon: "chat", head: head.take(), sub: s.text.clone(), ..row(who, "", Kind::WriteTo(reply)) });
+            }
+            let mut head = Some(t("rp.phone.dispatch").to_owned());
+            for d in rp.dispatch.iter().rev() {
+                out.push(Row { icon: "alert", head: head.take(), sub: d.text.clone(), value_tone: Some(BAD), ..row(d.name.clone(), super::rp::passport_text(&d.passport), Kind::Info) });
+            }
+            out
+        }
+        Page::Contact => {
+            let Some(c) = &m.contact else { return Vec::new() };
+            let name = if c.note.is_empty() { c.name.clone() } else { c.note.clone() };
+            vec![
+                row(name.clone(), super::rp::passport_text(&c.passport), Kind::Info),
+                Row { icon: "chat", ..row(t("rp.phone.write"), "", Kind::WriteTo(Write::Sms { to: c.passport.clone(), name: name.clone() })) },
+                Row { icon: "x", rule_above: true, ..row(t("rp.phone.remove"), "", act("rp_contact_remove", vec![("passport", c.passport.clone())], true, tf("rp.phone.removed", &[&name]))) },
+            ]
+        }
+        Page::Write => {
+            let what = match &m.write {
+                Some(Write::Sms { to, name }) => tf("rp.write.sms", &[&name, &super::rp::passport_text(to)]),
+                Some(Write::Call { service }) => t(&format!("rp.write.call_{service}")).to_owned(),
+                Some(Write::Contact) => t("rp.write.contact").to_owned(),
+                None => String::new(),
+            };
+            vec![
+                Row { dim: true, ..row(what, "", Kind::Info) },
+                Row { icon: "arrow", dim: m.search.trim().is_empty(), ..row(t("rp.write.send"), "", Kind::WriteSend) },
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What [`Kind::WriteSend`] sends: the order and its keys, and what to say when done; or why not.
+fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static str, String)>, String), String> {
+    let text = typed.trim();
+    if text.is_empty() {
+        return Err(t("rp.write.empty").to_owned());
+    }
+    // The keyboard writes small letters only: the first of the text a capital.
+    let mut chars = text.chars();
+    let text = chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default();
+    Ok(match w {
+        Write::Sms { to, name } => ("rp_sms", vec![("to", to.clone()), ("text", text)], tf("rp.write.sent", &[name])),
+        Write::Call { service } => ("rp_call", vec![("service", (*service).to_owned()), ("text", text)], t("rp.write.called").to_owned()),
+        Write::Contact => {
+            let (number, note) = text.split_once(' ').unwrap_or((&text, ""));
+            let number: String = number.chars().filter(|c| !c.is_whitespace()).collect();
+            if number.len() != 6 || !number.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(t("rp.write.bad_number").to_owned());
+            }
+            let note = note.trim().to_owned();
+            ("rp_contact_add", vec![("passport", number), ("note", note.clone())], tf("rp.phone.added", &[&note]))
+        }
+    })
+}
+
 /// The page's title.
 fn title(page: Page) -> &'static str {
     t(match page {
@@ -985,6 +1289,12 @@ fn title(page: Page) -> &'static str {
         Page::ReviveWho => "rp.revive",
         Page::Job => "rp.job",
         Page::ShowWho => "rp.show",
+        Page::Taxi => "rp.taxi",
+        Page::Faction | Page::Member => "rp.faction",
+        Page::InviteWho => "rp.faction.invite",
+        Page::Homes | Page::HomeDays => "rp.homes",
+        Page::Phone | Page::Contact => "rp.phone",
+        Page::Write => "rp.write",
     })
 }
 
@@ -1044,6 +1354,9 @@ fn back(s: &mut State) {
         Page::AdminReport => go(m, Page::AdminReports),
         Page::GiveWho => go(m, Page::Money),
         Page::ShowWho => go(m, Page::Documents),
+        Page::Member | Page::InviteWho => go(m, Page::Faction),
+        Page::HomeDays => go(m, Page::Homes),
+        Page::Contact | Page::Write => go(m, Page::Phone),
         _ => go(m, Page::Main),
     }
 }
@@ -1157,7 +1470,16 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             let again = cost && m.rp_confirm.as_ref().is_some_and(|(k, at)| at.elapsed() < PAY_AGAIN && *k == Kind::RpAct { cmd, keys: keys.clone(), cost, done: done.clone() });
             if cost && !again {
                 m.rp_confirm = Some((Kind::RpAct { cmd, keys, cost, done }, Instant::now()));
-                s.menu.note = Some(t("rp.confirm").to_owned());
+                s.menu.note = Some(
+                    t(match cmd {
+                        "rp_faction_kick" => "rp.confirm_kick",
+                        "rp_rent_end" => "rp.confirm_leave",
+                        "rp_contact_remove" => "rp.confirm_remove",
+                        "rp_rent" => "rp.confirm_rent",
+                        _ => "rp.confirm",
+                    })
+                    .to_owned(),
+                );
                 return;
             }
             m.rp_confirm = None;
@@ -1169,6 +1491,39 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 }
                 Err(e) => e,
             });
+        }
+        Kind::Member(mb) => {
+            m.member = Some(mb);
+            go(m, Page::Member);
+        }
+        Kind::HomePick(h) => {
+            m.home_pick = Some(h);
+            go(m, Page::HomeDays);
+        }
+        Kind::ContactPick(c) => {
+            m.contact = Some(c);
+            go(m, Page::Contact);
+        }
+        Kind::WriteTo(w) => {
+            m.write = Some(w);
+            go(m, Page::Write);
+        }
+        Kind::WriteSend => {
+            let Some(w) = m.write.clone() else { return };
+            match write_order(&w, &m.search) {
+                Err(why) => s.menu.note = Some(why),
+                Ok((cmd, keys, done)) => {
+                    let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                    s.menu.note = Some(match linkomods::multi_command(cmd, &pairs) {
+                        Ok(id) => {
+                            m.rp_asked = Some((id, cmd, done, Instant::now()));
+                            go(m, Page::Phone);
+                            t("rp.going").to_owned()
+                        }
+                        Err(e) => e,
+                    });
+                }
+            }
         }
         Kind::Welcome(item) => {
             welcome::act(s, item);
@@ -1833,7 +2188,8 @@ fn keys_with(s: &mut State, fresh: &[u8], lobby: &Lobby, a: &Account, typed: fn(
             }
             continue;
         }
-        let searching = matches!(m.page, Page::Transport | Page::Teleport);
+        let searching = matches!(m.page, Page::Transport | Page::Teleport | Page::Write);
+        let most = if m.page == Page::Write { WRITE_MOST } else { 30 };
         match vk {
             0x09 if m.page == Page::Transport => {
                 m.air = !m.air;
@@ -1869,7 +2225,7 @@ fn keys_with(s: &mut State, fresh: &[u8], lobby: &Lobby, a: &Account, typed: fn(
             }
             _ if searching => {
                 if let Some(c) = typed(vk)
-                    && m.search.chars().count() < 30
+                    && m.search.chars().count() < most
                 {
                     // Space only between words.
                     if c != ' ' || !m.search.is_empty() {
@@ -2432,13 +2788,19 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         y = geo.y(272.0);
     }
     // The search, the kinds and the groups (transport and teleport).
-    if matches!(v.page, Page::Transport | Page::Teleport) {
+    if matches!(v.page, Page::Transport | Page::Teleport | Page::Write) {
         let (sy0, sy1) = (y, y + geo.s(52.0));
         c.round_rect(left, sy0, right, sy1, geo.s(10.0), WHITE, 0.07);
         c.round_outline(left, sy0, right, sy1, geo.s(10.0), geo.s(2.0), FOCUS, if v.search.is_empty() { 0.3 } else { 0.75 });
         let mid = (sy0 + sy1) / 2.0;
         super::icons::draw(&mut c, "search", left + geo.s(26.0), mid, geo.s(18.0), DIM);
-        let (shown, tone) = if v.search.is_empty() { (t("player.search").to_owned(), DIM) } else { (format!("{}▏", v.search), FG) };
+        let hint = if v.page == Page::Write { t("rp.write.hint") } else { t("player.search") };
+        // A long text shows its end, where the typing is.
+        let tail: String = {
+            let n = v.search.chars().count();
+            v.search.chars().skip(n.saturating_sub(80)).collect()
+        };
+        let (shown, tone) = if v.search.is_empty() { (hint.to_owned(), DIM) } else { (format!("{tail}▏"), FG) };
         let room = right - left - geo.s(if v.search.is_empty() { 60.0 } else { 170.0 });
         let shown = c.fitted(&shown, body, room);
         c.text(left + geo.s(46.0), mid, &shown, body, tone);
@@ -3719,6 +4081,110 @@ mod tests {
         l.rp.as_mut().unwrap().shown = Some(shown(4));
         poll(&mut s, Some(&l), Instant::now());
         assert_eq!(s.menu.look.player.shown_seq, Some(4));
+    }
+
+    /// server-core's taxi, factions, homes and phone (15 Dec 2026): each row only where the
+    /// server has it; the passenger's call and the driver's duty and calls; a leader's members;
+    /// the homes and their days; the phone's calls, contacts and SMS; what is typed sent right.
+    #[test]
+    fn rp_taxi_faction_homes_and_phone() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let pages = |s: &State, l: &Lobby| list(s, l).iter().filter_map(|r| if let Kind::Go(p) = r.kind { Some(p) } else { None }).collect::<Vec<_>>();
+        for p in [Page::Taxi, Page::Faction, Page::Homes, Page::Phone] {
+            assert!(!pages(&s, &l).contains(&p), "{p:?} hidden on a server without it");
+        }
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.taxi.offered = true;
+            rp.faction = linkomods::RpFaction { id: "police".into(), title: "Полиция".into(), rank: 4, rank_title: "Лейтенант".into(), on_duty: false, cuffed: false };
+            rp.members = vec![
+                linkomods::RpMember { uid: "5".into(), name: "Ия".into(), passport: "222222".into(), rank: 2, on_duty: true },
+                linkomods::RpMember { uid: "6".into(), name: "Шеф".into(), passport: "111111".into(), rank: 5, on_duty: false },
+            ];
+            rp.homes = vec![linkomods::RpHome { id: "m2".into(), name: "Мотель".into(), price_day: 150 }];
+            rp.home.days_max = Some(7);
+            rp.phone = true;
+            rp.contacts = vec![linkomods::RpContact { passport: "333333".into(), name: "Олег".into(), note: String::new() }];
+            rp.sms = vec![linkomods::RpSms { from: "333333".into(), name: "Олег".into(), text: "Привет".into(), at: 1 }];
+        }
+        for p in [Page::Taxi, Page::Faction, Page::Homes, Page::Phone] {
+            assert!(pages(&s, &l).contains(&p), "{p:?} shown");
+        }
+        // Taxi: a passenger calls; the driver's duty row toggles.
+        go(&mut s.menu.look.player, Page::Taxi);
+        let rows_now = list(&s, &l);
+        assert!(matches!(rows_now[0].kind, Kind::RpAct { cmd: "rp_taxi_call", .. }));
+        let duty = rows_now.iter().find(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_taxi_duty", .. })).unwrap();
+        assert_eq!(duty.toggle, Some(false));
+        assert!(matches!(&duty.kind, Kind::RpAct { keys, .. } if keys == &vec![("on", "1".to_owned())]));
+        // On duty: the open calls to accept.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.taxi.duty = true;
+            rp.taxi_calls = vec![linkomods::RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(3) }];
+        }
+        assert!(list(&s, &l).iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_taxi_accept", keys, .. } if keys == &vec![("id", "8".to_owned())])));
+        // Driving a passenger: only its end.
+        {
+            let x = &mut l.rp.as_mut().unwrap().taxi;
+            x.state = "riding".into();
+            x.role = "driver".into();
+            x.other = "Пётр".into();
+        }
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_taxi_end", .. })));
+        assert!(!now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_taxi_accept", .. })));
+        // Faction: duty, invite (rank 4), a lower member's page; the chief's not.
+        go(&mut s.menu.look.player, Page::Faction);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_duty", .. })));
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::InviteWho)));
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::Member(m) if m.name == "Ия")));
+        assert!(now.iter().any(|r| r.label == "Шеф" && r.kind == Kind::Info));
+        s.menu.look.player.member = Some(l.rp.as_ref().unwrap().members[0].clone());
+        go(&mut s.menu.look.player, Page::Member);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_faction_rank", keys, .. } if keys == &vec![("passport", "222222".to_owned()), ("rank", "3".to_owned())])));
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_faction_kick", cost: true, .. })));
+        // Homes: the list, then the days (up to days_max) with their totals.
+        go(&mut s.menu.look.player, Page::Homes);
+        let now = list(&s, &l);
+        assert!(matches!(&now[0].kind, Kind::HomePick(h) if h.id == "m2"));
+        s.menu.look.player.home_pick = Some(l.rp.as_ref().unwrap().homes[0].clone());
+        go(&mut s.menu.look.player, Page::HomeDays);
+        let days: Vec<Option<i64>> = list(&s, &l).iter().skip(1).map(|r| r.price).collect();
+        assert_eq!(days, vec![Some(150), Some(450), Some(1050)], "1, 3, 7 days; not 14 past days_max");
+        // Phone: the calls, the contact, the SMS to answer.
+        go(&mut s.menu.look.player, Page::Phone);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| r.kind == Kind::WriteTo(Write::Call { service: "ems" })));
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::ContactPick(c) if c.passport == "333333")));
+        assert!(now.iter().any(|r| r.kind == Kind::WriteTo(Write::Sms { to: "333333".into(), name: "Олег".into() }) && r.sub == "Привет"));
+        // What is typed.
+        assert_eq!(write_order(&Write::Call { service: "police" }, "  "), Err(t("rp.write.empty").to_owned()));
+        let (cmd, keys, _) = write_order(&Write::Sms { to: "333333".into(), name: "Олег".into() }, "привет, где ты").unwrap();
+        assert_eq!((cmd, keys), ("rp_sms", vec![("to", "333333".to_owned()), ("text", "Привет, где ты".to_owned())]));
+        let (cmd, keys, _) = write_order(&Write::Contact, "123456 олег сосед").unwrap();
+        assert_eq!((cmd, keys), ("rp_contact_add", vec![("passport", "123456".to_owned()), ("note", "олег сосед".to_owned())]));
+        assert_eq!(write_order(&Write::Contact, "12345 олег"), Err(t("rp.write.bad_number").to_owned()));
+        // Typing on the page goes into its line; Backspace on an empty line goes back.
+        s.menu.look.player.write = Some(Write::Call { service: "ems" });
+        go(&mut s.menu.look.player, Page::Write);
+        keys_with(&mut s, b"HI", &l, &a, ascii_typed);
+        assert_eq!(s.menu.look.player.search, "hi");
+        keys_with(&mut s, &[0x08, 0x08, 0x08], &l, &a, ascii_typed);
+        assert_eq!(s.menu.look.player.page, Page::Phone);
+        // Every new page paints (the typing line too).
+        s.menu.look.player.contact = Some(l.rp.as_ref().unwrap().contacts[0].clone());
+        for page in [Page::Taxi, Page::Faction, Page::Member, Page::InviteWho, Page::Homes, Page::HomeDays, Page::Phone, Page::Contact, Page::Write] {
+            go(&mut s.menu.look.player, page);
+            s.menu.look.player.search = if page == Page::Write { "a".repeat(120) } else { String::new() };
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
     }
 
     #[test]
