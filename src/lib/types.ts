@@ -904,7 +904,6 @@ export type Action =
   | { type: "set_game_key"; control: string; key: number }
   | { type: "set_mod_key"; id: string; key: number | null }
   | { type: "set_nitro"; on?: boolean; key?: number }
-  | { type: "refresh_linko_controls"; build: string }
   | { type: "set_linko_input"; controls: "auto" | "mnk" | "pad"; prompts: "auto" | "xbox" | "playstation" | "keys" | "live" }
   | { type: "set_linko_key"; control: string; key: number | null }
   | { type: "set_linko_keys"; keys: Record<string, number> }

@@ -1034,44 +1034,6 @@ pub(crate) fn set_larp_profile(profile: &str) -> Result<(), String> {
     std::fs::write(&file, with_profile(&text, profile)).map_err(|e| e.to_string())
 }
 
-/// Whether `controls.ini` holds keys of the player's own: binding lines that no layout pick
-/// took out (F10's pick of Classic or Modern PC writes no binding line).
-fn has_own_keys(text: &str) -> bool {
-    text.trim_start_matches('\u{feff}').lines().any(|line| {
-        line.split_once('=').is_some_and(|(key, value)| {
-            let key = key.trim().to_ascii_lowercase();
-            !key.starts_with(';')
-                && !key.starts_with('#')
-                && !value.trim().is_empty()
-                && LARP_BINDINGS.contains(&key.as_str())
-        })
-    })
-}
-
-/// LinkoArts: at the first start of a new build, a key layout of the player's own goes back to
-/// Classic PC, the file kept beside it as `controls.<build>.bak.ini`; the mouse and the other
-/// options stay. `controls.ini` names pad buttons, not actions (`jump` is X, the game's melee;
-/// `sprint` is A, its jump), files made by hand or carried over from older builds crossed them,
-/// and they lived on through every update (a player of 11 Dec 2026: "the punch key jumps").
-/// The backup's path when it was done, none when the layout was a pick already.
-pub(crate) fn refresh_controls_for_build(build: &str) -> Result<Option<String>, String> {
-    let file = linko::larp_controls_file();
-    let Ok(text) = std::fs::read_to_string(&file) else {
-        return Ok(None);
-    };
-    if !has_own_keys(&text) {
-        return Ok(None);
-    }
-    let tag: String = build
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        .collect();
-    let backup = file.with_file_name(format!("controls.{tag}.bak.ini"));
-    std::fs::write(&backup, &text).map_err(|e| e.to_string())?;
-    std::fs::write(&file, with_profile(&text, "classic")).map_err(|e| e.to_string())?;
-    Ok(Some(backup.display().to_string()))
-}
-
 /// The player's answer to "gamepad or keyboard?" for a build on larp, kept where its F10 menu
 /// keeps the same start options: `controls` (`auto`, `mnk`, `pad`) and `prompts` (`auto`,
 /// `xbox`, `playstation`, `keys`, `live`: the device used last, builds 0.32 and newer; an older
@@ -1545,17 +1507,7 @@ mod tests {
     }
 
     #[test]
-    fn own_keys_are_told_from_a_layout_pick() {
-        assert!(!has_own_keys(
-            "; mine\nsensitivity = 1.5\nprofile = classic\n"
-        ));
-        assert!(!has_own_keys("profile = custom\n"));
-        assert!(!has_own_keys("; jump = SPACE\n"));
-        assert!(has_own_keys(
-            "profile = custom\nsprint = SHIFT\njump = SPACE\n"
-        ));
-        assert!(has_own_keys("\u{feff}Move_Up = E\n"));
-        // Reset to Classic PC keeps the mouse and the other options.
+    fn a_layout_pick_keeps_the_mouse_and_the_other_options() {
         let out = with_profile(
             "sensitivity = 1.5\nprofile = custom\njump = SPACE\nkeyboard_driving = 0\n",
             "classic",

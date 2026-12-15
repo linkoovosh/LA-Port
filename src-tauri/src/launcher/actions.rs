@@ -465,10 +465,6 @@ pub(crate) enum Action {
         on: Option<bool>,
         key: Option<u16>,
     },
-    /// The first start of a new build: keys of the player's own back to Classic PC, kept aside.
-    RefreshLinkoControls {
-        build: String,
-    },
     /// F10's settings from a file the player picked (`linko_share`): what it would change, and
     /// with `apply` that written into `settings.ini`.
     LinkoSettingsImport {
@@ -1510,10 +1506,6 @@ impl App {
             Action::SetNitro { on, key } => {
                 super::keymap::set_nitro(on, key)?;
                 super::keymap::view()
-            }
-            Action::RefreshLinkoControls { build } => {
-                let backup = super::linko_menu::refresh_controls_for_build(&build)?;
-                json!({ "reset": backup.is_some(), "backup": backup })
             }
             Action::ResetLinkoMenu => {
                 super::linko_menu::reset()?;
