@@ -469,6 +469,8 @@ pub(in crate::settings) struct RpService {
     pub(in crate::settings) title: String,
     pub(in crate::settings) kind: String,
     pub(in crate::settings) faction: String,
+    /// The police's department it is (its id; empty: not one), named in the application.
+    pub(in crate::settings) dept: String,
     pub(in crate::settings) place: String,
     pub(in crate::settings) station: String,
     pub(in crate::settings) area: String,
@@ -1955,6 +1957,7 @@ fn parse_lobby(text: &str) -> Lobby {
                         "title" => x.title = whole,
                         "kind" => x.kind = v,
                         "faction" => x.faction = v,
+                        "dept" => x.dept = v,
                         "place" => x.place = v,
                         "station" => x.station = whole,
                         "area" => x.area = whole,

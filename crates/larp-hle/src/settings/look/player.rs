@@ -176,8 +176,9 @@ enum Write {
     Announce,
     Chief,
     /// The application's form, a line at a time: why (`step` 0), experience (1, may be empty), time
-    /// online (2); what was typed before kept.
-    Apply { faction: String, title: String, step: u8, why: String, exp: String },
+    /// online (2); what was typed before kept. `dept`: the police's department applied to from the
+    /// catalog (empty: the faction's, or the desk's where it was filed).
+    Apply { faction: String, dept: String, title: String, step: u8, why: String, exp: String },
     /// A leader's refusal of an application, with its reason.
     Reject { id: String, name: String },
 }
@@ -616,7 +617,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.apply_at.is_empty() {
                     let title = if rp.apply_title.is_empty() { rp.apply_at.clone() } else { rp.apply_title.clone() };
                     let sent = rp.applied == rp.apply_at;
-                    let kind = if sent { Kind::Info } else { Kind::WriteTo(Write::Apply { faction: rp.apply_at.clone(), title: title.clone(), step: 0, why: String::new(), exp: String::new() }) };
+                    let kind = if sent { Kind::Info } else { Kind::WriteTo(Write::Apply { faction: rp.apply_at.clone(), dept: String::new(), title: title.clone(), step: 0, why: String::new(), exp: String::new() }) };
                     out.push(Row { icon: "shield", value_tone: Some(ACCENT_FG), dim: sent, ..row(tf("rp.apply.to", &[&title]), if sent { t("rp.apply.sent_state") } else { "" }, kind) });
                 }
                 out.push(Row {
@@ -2023,11 +2024,13 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             }
             ("rp_mayor_chief", vec![("passport", number)], t("rp.mayor.chief_set").to_owned())
         }
-        Write::Apply { faction, title, why, exp, .. } => (
-            "rp_faction_apply",
-            vec![("faction", faction.clone()), ("text", why.clone()), ("exp", exp.clone()), ("hours", text)],
-            tf("rp.apply.sent", &[title]),
-        ),
+        Write::Apply { faction, dept, title, why, exp, .. } => {
+            let mut keys = vec![("faction", faction.clone()), ("text", why.clone()), ("exp", exp.clone()), ("hours", text)];
+            if !dept.is_empty() {
+                keys.push(("dept", dept.clone()));
+            }
+            ("rp_faction_apply", keys, tf("rp.apply.sent", &[title]))
+        }
         Write::Reject { id, name } => ("rp_application_reject", vec![("id", id.clone()), ("reason", text)], tf("rp.apply.rejected", &[name])),
     })
 }
@@ -5380,7 +5383,7 @@ mod tests {
         assert!(write_order(&Write::Chief, "1234").is_err());
         assert_eq!(write_order(&Write::Program, "чистые улицы").unwrap(), ("rp_elect_nominate", vec![("program", "Чистые улицы".to_owned())], t("rp.elect.nominated").to_owned()));
         // The form's last line sends the three.
-        let apply = Write::Apply { faction: "police".into(), title: "Полиция".into(), step: 2, why: "Хочу служить".into(), exp: String::new() };
+        let apply = Write::Apply { faction: "police".into(), dept: String::new(), title: "Полиция".into(), step: 2, why: "Хочу служить".into(), exp: String::new() };
         let keys = vec![("faction", "police".to_owned()), ("text", "Хочу служить".to_owned()), ("exp", String::new()), ("hours", "3 часа".to_owned())];
         assert_eq!(write_order(&apply, "3 часа").unwrap().1, keys);
         // Typing goes back where it came from.
@@ -5459,6 +5462,7 @@ mod tests {
         let place = |id: &str, kind: &str, d: i64| linkomods::RpPlace { id: id.into(), kind: kind.into(), name: format!("Место {id}"), dist_m: Some(d), ..Default::default() };
         let service = |id: &str, faction: &str, place: &str, open: bool, duty: i64| linkomods::RpService {
             id: id.into(),
+            dept: if faction == "police" { id.into() } else { String::new() },
             title: format!("Служба {id}"),
             faction: faction.into(),
             place: place.into(),
@@ -5564,6 +5568,8 @@ mod tests {
         assert!(matches!(&w, Write::Apply { step: 2, exp, .. } if exp.is_empty()));
         let (cmd, keys, _) = write_order(&w, "4 часа").unwrap();
         assert_eq!((cmd, keys[3].clone()), ("rp_faction_apply", ("hours", "4 часа".to_owned())));
+        // From a department of the catalog: the department named.
+        assert_eq!(keys.get(4), Some(&("dept", "vcpd".to_owned())));
 
         // Applied: «Моё заявление» with the interview by the player's clock, its place marked, taken back.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();

@@ -77,10 +77,12 @@ fn apply_refusal(rp: &Rp, faction: &str) -> Option<String> {
     }
 }
 
-/// «Подать заявление» to a service's faction: its form, or dim with why not.
-fn apply_row(rp: &Rp, faction: &str, title: &str) -> Row {
-    let why = apply_refusal(rp, faction);
-    let kind = if why.is_some() { Kind::Info } else { Kind::WriteTo(Write::Apply { faction: faction.to_owned(), title: title.to_owned(), step: 0, why: String::new(), exp: String::new() }) };
+/// «Подать заявление» to a service (its faction, and the police's department it is): its form, or
+/// dim with why not.
+fn apply_row(rp: &Rp, s: &linkomods::RpService) -> Row {
+    let why = apply_refusal(rp, &s.faction);
+    let form = Write::Apply { faction: s.faction.clone(), dept: s.dept.clone(), title: s.title.clone(), step: 0, why: String::new(), exp: String::new() };
+    let kind = if why.is_some() { Kind::Info } else { Kind::WriteTo(form) };
     Row { icon: "shield", value_tone: Some(ACCENT_FG), dim: why.is_some(), reason: why, ..row(t("rp.service.apply"), "", kind) }
 }
 
@@ -166,7 +168,7 @@ pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             if let Some(s) = rp.services.iter().find(|s| s.id == c.service) {
                 out.push(Row { icon: "shield", ..row(t("rp.career.service"), s.title.clone(), Kind::ServicePick(s.clone())) });
                 if s.open && licensed {
-                    out.push(apply_row(rp, &s.faction, &s.title));
+                    out.push(apply_row(rp, s));
                 }
             }
             out
@@ -222,7 +224,7 @@ pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 out.push(Row { rule_above: true, ..mark_row(t("rp.service.mark").to_owned(), &s.id, &s.title, "service") });
             }
             if s.open {
-                out.push(apply_row(rp, &s.faction, &s.title));
+                out.push(apply_row(rp, s));
             } else {
                 out.push(Row { dim: true, ..row(t("rp.service.closed"), "", Kind::Info) });
             }
