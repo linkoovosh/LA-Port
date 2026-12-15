@@ -2364,7 +2364,7 @@
         "rp.city.work.closed": "The call is closed.",
         "rp.city.work.mine": "Your call",
         "rp.city.work.none": "No calls",
-        "rp.city.work.off": "Calls show on duty in a service",
+        "rp.city.work.off": "Calls are seen while on shift in a service",
         "rp.city.work.sub": "Calls to your service and your own call",
         "rp.city.work.taken": "The call is yours: marked on the map.",
         "rp.city.work.waiting": "Waiting for someone to take it",
