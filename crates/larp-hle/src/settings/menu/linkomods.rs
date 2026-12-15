@@ -423,6 +423,12 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) lawyer_calls: Vec<RpLawyerCall>,
     pub(in crate::settings) suspects: Vec<RpSuspect>,
     pub(in crate::settings) charge_kinds: Vec<RpCharge>,
+    /// LinkoArts (the fire service, the police's units, the park's rangers, 15 Dec 2026), each
+    /// only where the server has it: the unit on duty (`unit`, `unit_title`, `[rp_unit]`), the
+    /// 911 calls kept for this player's service (`[rp_call]`), the cars and boats of the station
+    /// the player stands at (`[rp_fleet]`), the fire near (`fire_id`, `fire_name`, `fire_hp`,
+    /// `fire_dist_m`).
+    pub(in crate::settings) service: RpDuty,
     /// LinkoArts (world-sync's places, 15 Dec 2026): a place's menu the player held E at
     /// (`open`: bank, licenses, car_shop; `open_seq` grows with each), the garage's places
     /// (`garage_slots`, `garage_used`) and the dealer's cars (`[rp_car]`, from `car_shop`).
@@ -1045,6 +1051,55 @@ pub(in crate::settings) struct RpExam {
 pub(in crate::settings) struct RpExamAnswer {
     pub(in crate::settings) id: String,
     pub(in crate::settings) text: String,
+}
+
+/// The services' part of `[rp]` (the fire service, the police's units, the rangers).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpDuty {
+    pub(in crate::settings) unit: String,
+    pub(in crate::settings) unit_title: String,
+    pub(in crate::settings) units: Vec<RpUnit>,
+    pub(in crate::settings) calls: Vec<RpCall>,
+    pub(in crate::settings) fleet: Vec<RpFleet>,
+    pub(in crate::settings) fire_id: String,
+    pub(in crate::settings) fire_name: String,
+    /// What is left of the fire near, 1–100.
+    pub(in crate::settings) fire_hp: Option<i64>,
+    pub(in crate::settings) fire_dist_m: Option<i64>,
+}
+
+/// A unit of this player's service (`[rp_unit]`): `open` to their rank, `on` the one they are in.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpUnit {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) open: bool,
+    pub(in crate::settings) on: bool,
+}
+
+/// A 911 call kept for this player's service (`[rp_call]`): `taken` by someone, `mine` by this
+/// player, `by` who took it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCall {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) age_min: Option<i64>,
+    pub(in crate::settings) taken: bool,
+    pub(in crate::settings) mine: bool,
+    pub(in crate::settings) by: String,
+}
+
+/// A car or a boat of the station the player stands at (`[rp_fleet]`): `open` to their rank and unit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpFleet {
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) model: String,
+    pub(in crate::settings) open: bool,
 }
 
 /// An application to this leader's faction (`[rp_application]`).
@@ -1944,6 +1999,24 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_application";
                 continue;
             }
+            "[rp_unit]" => {
+                lobby.rp.get_or_insert_with(Rp::default).service.units.push(RpUnit::default());
+                section = "rp_unit";
+                continue;
+            }
+            "[rp_call]" => {
+                let rp = lobby.rp.get_or_insert_with(Rp::default);
+                rp.service.calls.push(RpCall::default());
+                // The same 911 calls are the police's tablet's section too.
+                rp.tablet.rows.push(("rp_call".to_owned(), Vec::new()));
+                section = "rp_call";
+                continue;
+            }
+            "[rp_fleet]" => {
+                lobby.rp.get_or_insert_with(Rp::default).service.fleet.push(RpFleet::default());
+                section = "rp_fleet";
+                continue;
+            }
             "[rp_charge]" => {
                 lobby.rp.get_or_insert_with(Rp::default).charges.push(RpCharge::default());
                 section = "rp_charge";
@@ -2304,6 +2377,12 @@ fn parse_lobby(text: &str) -> Lobby {
                     "rank_title" => r.faction.rank_title = whole(),
                     "on_duty" => r.faction.on_duty = v == "1",
                     "cuffed" => r.faction.cuffed = v == "1",
+                    "unit" => r.service.unit = v,
+                    "unit_title" => r.service.unit_title = whole(),
+                    "fire_id" => r.service.fire_id = v,
+                    "fire_name" => r.service.fire_name = whole(),
+                    "fire_hp" => r.service.fire_hp = number(&v),
+                    "fire_dist_m" => r.service.fire_dist_m = number(&v),
                     "home_id" => r.home.id = v,
                     "home_name" => r.home.name = whole(),
                     "home_left_s" => r.home.left_s = number(&v),
@@ -2660,6 +2739,53 @@ fn parse_lobby(text: &str) -> Lobby {
             ("rp_crime", _) => {
                 if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.crime.rows.last_mut()) {
                     row.push((k.to_owned(), v));
+                }
+            }
+            ("rp_unit" | "rp_call" | "rp_fleet", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                if section == "rp_call"
+                    && let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.tablet.rows.last_mut())
+                {
+                    row.push((k.to_owned(), v.clone()));
+                }
+                let Some(sv) = lobby.rp.as_mut().map(|r| &mut r.service) else { continue };
+                match section {
+                    "rp_unit" => {
+                        let Some(u) = sv.units.last_mut() else { continue };
+                        match k {
+                            "id" => u.id = v,
+                            "title" => u.title = whole,
+                            "open" => u.open = v == "1",
+                            "on" => u.on = v == "1",
+                            _ => {}
+                        }
+                    }
+                    "rp_call" => {
+                        let Some(c) = sv.calls.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "kind" => c.kind = v,
+                            "title" => c.title = whole,
+                            "text" => c.text = whole,
+                            "name" => c.name = whole,
+                            "dist_m" => c.dist_m = number(&v),
+                            "age_min" => c.age_min = number(&v),
+                            "taken" => c.taken = v == "1",
+                            "mine" => c.mine = v == "1",
+                            "by" => c.by = whole,
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(c) = sv.fleet.last_mut() else { continue };
+                        match k {
+                            "kind" => c.kind = v,
+                            "title" => c.title = whole,
+                            "model" => c.model = v,
+                            "open" => c.open = v == "1",
+                            _ => {}
+                        }
+                    }
                 }
             }
             ("rp_car", _) => {
@@ -4519,5 +4645,42 @@ mod tests {
         assert_eq!(rp.complaint_sections[2].1, vec![("id".to_owned(), "8".to_owned())]);
         assert_eq!(rp.cars.len(), 1);
         assert_eq!(rp.answer, "1:x:ok");
+    }
+
+    /// The services' part of status.ini (the fire service, the police's units, the rangers).
+    #[test]
+    fn the_services_unit_calls_fleet_and_the_fire_near() {
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nfaction=fire\non_duty=1\nunit=rescue\nunit_title=Спасатели = вода\nfires=1\nfire_id=fire_3\nfire_name=АЗС Xero, Салтон\n\
+             fire_hp=60\nfire_dist_m=42\n[rp_unit]\nid=engine\ntitle=Расчёт\nopen=1\non=0\n[rp_unit]\nid=rescue\ntitle=Спасатели\nopen=1\non=1\n\
+             [rp_call]\nid=c12\nkind=crash\ntitle=ДТП\ntext=Две машины = в лоб\nname=Анна Смирнова\nage_min=2\ntaken=1\nmine=0\nby=Иван Петров\ndist_m=350\n\
+             [rp_fleet]\nkind=engine\ntitle=Пожарная машина\nmodel=firetruk2\nopen=1\n[rp_fleet]\nkind=fire_boat\ntitle=Катер\nmodel=dinghy\nopen=0\n",
+        )
+        .rp
+        .expect("an RP server");
+        let sv = &rp.service;
+        assert_eq!((sv.unit.as_str(), sv.unit_title.as_str()), ("rescue", "Спасатели = вода"));
+        assert_eq!((sv.fire_id.as_str(), sv.fire_name.as_str(), sv.fire_hp, sv.fire_dist_m), ("fire_3", "АЗС Xero, Салтон", Some(60), Some(42)));
+        assert_eq!(sv.units, vec![RpUnit { id: "engine".into(), title: "Расчёт".into(), open: true, on: false }, RpUnit { id: "rescue".into(), title: "Спасатели".into(), open: true, on: true }]);
+        assert_eq!(
+            sv.calls,
+            vec![RpCall {
+                id: "c12".into(),
+                kind: "crash".into(),
+                title: "ДТП".into(),
+                text: "Две машины = в лоб".into(),
+                name: "Анна Смирнова".into(),
+                dist_m: Some(350),
+                age_min: Some(2),
+                taken: true,
+                mine: false,
+                by: "Иван Петров".into()
+            }]
+        );
+        assert_eq!(sv.fleet.len(), 2);
+        assert_eq!((sv.fleet[1].kind.as_str(), sv.fleet[1].model.as_str(), sv.fleet[1].open), ("fire_boat", "dinghy", false));
+        // A server without the services: nothing of them.
+        let rp = parse_lobby("state=connected\n[rp]\npassport=1\n").rp.expect("an RP server");
+        assert_eq!(rp.service, RpDuty::default());
     }
 }

@@ -161,6 +161,9 @@ pub(in crate::settings) enum Page {
     Case,
     /// LinkoArts (the RP criminal world, 15 Dec 2026): «Криминал», its pages.
     Crime(crime::View),
+    /// LinkoArts (the fire service, the police's units, the rangers, 15 Dec 2026): the 911 calls
+    /// kept for this player's service.
+    Calls,
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
     /// LinkoArts (civil jobs, 15 Dec 2026): the experience at every job; the orders, contracts
@@ -1053,7 +1056,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Money | Page::GiveWho | Page::Documents | Page::ReviveWho | Page::Job | Page::ShowWho => {
             rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default())
         }
-        Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write => {
+        Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write | Page::Calls => {
             life_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo | Page::CarShop => {
@@ -1979,6 +1982,32 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 sub: t("rp.faction.duty.sub").to_owned(),
                 ..row(t("rp.faction.duty"), "", act("rp_duty", vec![("on", if f.on_duty { "0" } else { "1" }.to_owned())], false, t(if f.on_duty { "rp.faction.duty_off" } else { "rp.faction.duty_on" }).to_owned()))
             });
+            // The services (the fire service, the police's units, the rangers): the unit, the calls
+            // kept, the cars and boats of the station the player stands at, the fire near.
+            let sv = &rp.service;
+            let mut unit_head = Some(t("rp.service.unit").to_owned());
+            for u in &sv.units {
+                let kind = if u.open && !u.on { act("rp_unit_set", vec![("unit", u.id.clone())], false, tf("rp.service.unit_set", &[&u.title])) } else { Kind::Info };
+                out.push(Row { icon: "users", head: unit_head.take(), toggle: Some(u.on), dim: !u.open, reason: (!u.open).then(|| t("rp.service.unit_locked").to_owned()), ..row(u.title.clone(), "", kind) });
+            }
+            if !sv.calls.is_empty() || !sv.units.is_empty() {
+                out.push(Row { icon: "alert", value_tone: if sv.calls.is_empty() { None } else { Some(ACCENT_FG) }, ..row(t("rp.service.calls"), sv.calls.len().to_string(), Kind::Go(Page::Calls)) });
+            }
+            let mut fleet_head = Some(t("rp.service.fleet").to_owned());
+            for c in &sv.fleet {
+                let kind = if c.open { act("rp_fleet_take", vec![("kind", c.kind.clone())], false, tf("rp.service.fleet.taken", &[&c.title])) } else { Kind::Info };
+                out.push(Row { icon: "car", head: fleet_head.take(), dim: !c.open, reason: (!c.open).then(|| t("rp.service.fleet.locked").to_owned()), ..row(c.title.clone(), "", kind) });
+            }
+            if !sv.fire_id.is_empty() {
+                let left = sv.fire_hp.map_or_else(String::new, |hp| format!("{hp} %"));
+                out.push(Row {
+                    icon: "alert",
+                    head: Some(t("rp.service.fire").to_owned()),
+                    sub: sv.fire_name.clone(),
+                    value_tone: Some(BAD),
+                    ..row(t("rp.service.fire.douse"), left, act("rp_fire_douse", vec![("id", sv.fire_id.clone())], false, t("rp.service.fire.doused").to_owned()))
+                });
+            }
             let leader = f.rank >= 4;
             if leader {
                 out.push(Row { icon: "users", ..row(t("rp.faction.invite"), "", Kind::Go(Page::InviteWho)) });
@@ -2009,6 +2038,28 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             out
         }
         Page::InviteWho => near("rp_faction_invite", "rp.faction.invited"),
+        Page::Calls => {
+            let mut out = Vec::new();
+            for c in &rp.service.calls {
+                let mut value = c.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
+                if let Some(age) = c.age_min {
+                    if !value.is_empty() {
+                        value.push_str(" · ");
+                    }
+                    value.push_str(&tf("rp.service.call.age", &[&age]));
+                }
+                let sub = if c.taken && !c.by.is_empty() { format!("{} · {}", c.text, tf("rp.service.call.by", &[&c.by])) } else { c.text.clone() };
+                out.push(Row { icon: "alert", head: Some(c.name.clone()), sub, ..row(c.title.clone(), value, Kind::Info) });
+                if !c.mine {
+                    out.push(Row { icon: "check", ..row(t("rp.service.call.take"), "", act("rp_call_take", vec![("id", c.id.clone())], false, tf("rp.service.call.taken", &[&c.title]))) });
+                }
+                out.push(Row { icon: "x", ..row(t("rp.service.call.close"), "", act("rp_call_close", vec![("id", c.id.clone())], false, tf("rp.service.call.closed", &[&c.title]))) });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.service.calls.none"), "", Kind::Info) });
+            }
+            out
+        }
         Page::Homes => {
             let mut out = Vec::new();
             if !rp.home.id.is_empty() {
@@ -2051,7 +2102,18 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         Page::Phone => {
             let mut out = vec![Row { icon: "chat", ..row(t("rp.phone.number"), super::rp::passport_text(&rp.passport), Kind::Info) }];
             out.extend(citylife::apps(rp));
-            for (service, key) in [("police", "rp.phone.call_police"), ("ems", "rp.phone.call_ems"), ("taxi", "rp.phone.call_taxi")] {
+            // The fire service's calls say what they are about (`fire_crash`, `fire_water`: the
+            // order's `kind`); the rangers answer in the national park.
+            let services = [
+                ("police", "rp.phone.call_police"),
+                ("ems", "rp.phone.call_ems"),
+                ("fire", "rp.phone.call_fire"),
+                ("fire_crash", "rp.phone.call_fire_crash"),
+                ("fire_water", "rp.phone.call_fire_water"),
+                ("ranger", "rp.phone.call_ranger"),
+                ("taxi", "rp.phone.call_taxi"),
+            ];
+            for (service, key) in services {
                 let head = (service == "police").then(|| t("rp.phone.calls").to_owned());
                 out.push(Row { icon: "alert", head, ..row(t(key), "", Kind::WriteTo(Write::Call { service })) });
             }
@@ -3260,7 +3322,15 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_mech_call", keys, t("rp.mech.called").to_owned())
         }
         Write::Sms { to, name } => ("rp_sms", vec![("to", to.clone()), ("text", text)], tf("rp.write.sent", &[name])),
-        Write::Call { service } => ("rp_call", vec![("service", (*service).to_owned()), ("text", text)], t("rp.write.called").to_owned()),
+        Write::Call { service } => {
+            // `fire_crash`, `fire_water`: the fire service, with what the call is about.
+            let mut keys = match service.split_once('_') {
+                Some((to, kind)) => vec![("service", to.to_owned()), ("kind", kind.to_owned())],
+                None => vec![("service", (*service).to_owned())],
+            };
+            keys.push(("text", text));
+            ("rp_call", keys, t("rp.write.called").to_owned())
+        }
         Write::Contact => {
             let (number, note) = text.split_once(' ').unwrap_or((&text, ""));
             let number: String = number.chars().filter(|c| !c.is_whitespace()).collect();
@@ -3343,6 +3413,7 @@ fn title(page: Page) -> &'static str {
         Page::Mayor => "rp.mayor",
         Page::Exam => "rp.exam",
         Page::Applications => "rp.apply.list",
+        Page::Calls => "rp.service.calls",
         Page::Arrest => "rp.arrest",
         Page::Crime(view) => view.title(),
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
@@ -3480,6 +3551,7 @@ fn back(s: &mut State) {
         }
         Page::Mayor => go(m, Page::Election),
         Page::Applications => go(m, Page::Faction),
+        Page::Calls => go(m, Page::Faction),
         Page::LawyerCall => go(m, Page::Lawyer),
         Page::Case => go(m, Page::Suspects),
         Page::Crime(view) => go(m, view.back()),
@@ -8108,5 +8180,76 @@ mod tests {
         // Back: the app's page, then the phone.
         back(&mut s);
         assert_eq!(s.menu.look.player.page, Page::Phone);
+    }
+
+    /// The services (the fire service, the police's units, the rangers): the unit, the 911 calls
+    /// kept, the station's cars and boats, the fire near; the phone's calls to them.
+    #[test]
+    fn rp_services_unit_calls_fleet_and_the_fire() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.faction = linkomods::RpFaction { id: "fire".into(), title: "Пожарная служба".into(), rank: 2, on_duty: true, ..Default::default() };
+        }
+        // A server without the services: the faction's page as it was.
+        go(&mut s.menu.look.player, Page::Faction);
+        let now = list(&s, &l);
+        assert!(!now.iter().any(|r| r.kind == Kind::Go(Page::Calls)));
+        assert!(!now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_unit_set" | "rp_fleet_take" | "rp_fire_douse", .. })));
+        {
+            let sv = &mut l.rp.as_mut().unwrap().service;
+            sv.units = vec![
+                linkomods::RpUnit { id: "engine".into(), title: "Расчёт".into(), open: true, on: true },
+                linkomods::RpUnit { id: "rescue".into(), title: "Спасатели".into(), open: true, on: false },
+                linkomods::RpUnit { id: "chief".into(), title: "Штаб".into(), open: false, on: false },
+            ];
+            sv.fleet = vec![
+                linkomods::RpFleet { kind: "engine".into(), title: "Пожарная машина".into(), model: "firetruk2".into(), open: true },
+                linkomods::RpFleet { kind: "fire_boat".into(), title: "Катер".into(), model: "dinghy".into(), open: false },
+            ];
+            sv.fire_id = "fire_3".into();
+            sv.fire_name = "АЗС Xero, Салтон".into();
+            sv.fire_hp = Some(60);
+            sv.calls = vec![
+                linkomods::RpCall { id: "c12".into(), kind: "crash".into(), title: "ДТП".into(), text: "Две машины".into(), name: "Анна".into(), dist_m: Some(350), age_min: Some(2), ..Default::default() },
+                linkomods::RpCall { id: "c13".into(), kind: "water".into(), title: "Спасение на воде".into(), text: "Тону".into(), name: "Пётр".into(), taken: true, mine: true, by: "Иван Петров".into(), ..Default::default() },
+            ];
+        }
+        let now = list(&s, &l);
+        // The unit: the one on is not an order, another open one is, a closed one says why not.
+        assert!(now.iter().any(|r| r.label == "Расчёт" && r.toggle == Some(true) && r.kind == Kind::Info));
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_unit_set", keys, .. } if keys == &vec![("unit", "rescue".to_owned())])));
+        assert!(now.iter().any(|r| r.label == "Штаб" && r.dim && r.reason.as_deref() == Some(t("rp.service.unit_locked")) && r.kind == Kind::Info));
+        // The station's cars: the open one is taken, the closed one says why not.
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_fleet_take", keys, .. } if keys == &vec![("kind", "engine".to_owned())])));
+        assert!(now.iter().any(|r| r.label == "Катер" && r.dim && r.kind == Kind::Info));
+        // The fire near: what is left of it, and water on it.
+        assert!(now.iter().any(|r| r.value == "60 %" && r.sub == "АЗС Xero, Салтон" && matches!(&r.kind, Kind::RpAct { cmd: "rp_fire_douse", keys, .. } if keys == &vec![("id", "fire_3".to_owned())])));
+        // The calls: one to take or to close, one of this player's own only to close.
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Calls) && r.value == "2"));
+        go(&mut s.menu.look.player, Page::Calls);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| r.label == "ДТП" && r.head.as_deref() == Some("Анна") && r.sub == "Две машины"));
+        assert!(now.iter().any(|r| r.label == "Спасение на воде" && r.sub.contains("Иван Петров")));
+        let takes: Vec<_> = now.iter().filter_map(|r| if let Kind::RpAct { cmd: "rp_call_take", keys, .. } = &r.kind { Some(keys.clone()) } else { None }).collect();
+        assert_eq!(takes, vec![vec![("id", "c12".to_owned())]]);
+        assert_eq!(now.iter().filter(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_call_close", .. })).count(), 2);
+        assert_eq!(back_page(&mut s), Page::Faction);
+        l.rp.as_mut().unwrap().service.calls.clear();
+        go(&mut s.menu.look.player, Page::Calls);
+        assert_eq!(list(&s, &l)[0].label, t("rp.service.calls.none"));
+        // The phone: the fire service by what the call is about, the rangers.
+        let (cmd, keys, _) = write_order(&Write::Call { service: "fire_crash" }, "две машины у моста").unwrap();
+        assert_eq!((cmd, keys), ("rp_call", vec![("service", "fire".to_owned()), ("kind", "crash".to_owned()), ("text", "Две машины у моста".to_owned())]));
+        let (_, keys, _) = write_order(&Write::Call { service: "ranger" }, "заблудился").unwrap();
+        assert_eq!(keys, vec![("service", "ranger".to_owned()), ("text", "Заблудился".to_owned())]);
+        for service in ["fire", "fire_crash", "fire_water", "ranger"] {
+            assert_ne!(t(&format!("rp.phone.call_{service}")), format!("rp.phone.call_{service}"), "{service}: named");
+            assert_ne!(t(&format!("rp.write.call_{service}")), format!("rp.write.call_{service}"), "{service}: its line");
+        }
     }
 }
