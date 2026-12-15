@@ -1538,6 +1538,7 @@
     "tdr.title": "Таймаут видеокарты в Windows: {0} с",
     "setting.start_reason.tinted_shadows": "игра создаёт для неё текстуру только при запуске или сбросе кадра",
     "setting.start_reason.pass_at_start": "игра может создавать этот проход или буфер только при запуске",
-    "setting.start_reason.untested_batch": "непроверенная настройка в пакете изменений"
+    "setting.start_reason.untested_batch": "непроверенная настройка в пакете изменений",
+    "setting.start_reason.upscaler": "смена апскейлера или размера рендера на ходу роняла игру"
   }
 }

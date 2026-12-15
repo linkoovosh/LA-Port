@@ -1541,6 +1541,7 @@
         "tdr.title": "Windows GPU zaman aşımı: {0} sn",
         "setting.start_reason.tinted_shadows": "oyun bunun dokusunu yalnızca açılışta ya da kare sıfırlamasında oluşturur",
         "setting.start_reason.pass_at_start": "oyun bu geçişi ya da arabelleği yalnızca açılışta oluşturabilir",
-        "setting.start_reason.untested_batch": "test edilmemiş, başkalarıyla birlikte uygulandı"
+        "setting.start_reason.untested_batch": "test edilmemiş, başkalarıyla birlikte uygulandı",
+        "setting.start_reason.upscaler": "başka bir ölçekleyici ya da işleme boyutu için kare sıfırlaması oyunu çökertti"
     }
 }
