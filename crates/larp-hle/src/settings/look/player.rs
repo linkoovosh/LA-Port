@@ -17,7 +17,10 @@
 //! On an RP server (the online mod's `[rp]`) two sections come first: «Деньги» (cash and the bank,
 //! the money's log, «Передать наличные» to a player near by and «Перевод по номеру счёта», each
 //! typed, confirmed with the balance after it and answered by the server) and «Документы» (the
-//! passport); the top shows the character's name.
+//! passport); the top shows the character's name. Where the server has businesses (`[rp] business`)
+//! there are «Бизнесы» (the list; a business's card with its goods and the robbery; the management
+//! of one's own: its money, store and orders, upgrades, staff and journal) and «Инвентарь», and
+//! «Работа» leads to the supplies a trucker hauls to them.
 //!
 //! Every price is on its row before it is chosen; a purchase is confirmed in a window with the
 //! balance after it, waits for the server, and says plainly why it was refused (tokens not
@@ -144,6 +147,19 @@ pub(in crate::settings) enum Page {
     Case,
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
+    /// LinkoArts (RP businesses, 15 Dec 2026): the businesses, one's card with its goods, one
+    /// good; the management of one's own, the amounts of a money move, one good of its store,
+    /// its staff, its journal; the inventory; the supplies a trucker may haul.
+    Businesses,
+    Business,
+    Good,
+    BizManage,
+    BizAmount,
+    BizGood,
+    BizStaff,
+    BizLog,
+    Inventory,
+    Supply,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -161,6 +177,8 @@ enum Write {
     Announce,
     Chief,
     Apply { faction: String, title: String },
+    /// The passport's number of the one hired into the business `id` as `role` (manager, worker).
+    Hire { id: String, role: &'static str },
 }
 
 impl Write {
@@ -171,6 +189,7 @@ impl Write {
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
             Write::Apply { .. } => Page::Main,
+            Write::Hire { .. } => Page::BizStaff,
         }
     }
 }
@@ -260,6 +279,63 @@ impl Move {
             Move::Deposit => "rp.deposit",
             Move::Withdraw => "rp.withdraw",
         }
+    }
+}
+
+/// Money moved by the one who manages a business.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BizMove {
+    /// The till into the business's account.
+    Collect,
+    /// The owner's bank into the account, and back.
+    Deposit,
+    Withdraw,
+    /// The bank's loan onto the account, and its return from there.
+    Loan,
+    Repay,
+}
+
+impl BizMove {
+    /// The mod's order.
+    fn cmd(self) -> &'static str {
+        match self {
+            BizMove::Collect => "rp_biz_collect",
+            BizMove::Deposit => "rp_biz_deposit",
+            BizMove::Withdraw => "rp_biz_withdraw",
+            BizMove::Loan => "rp_biz_loan",
+            BizMove::Repay => "rp_biz_repay",
+        }
+    }
+
+    /// The text key of its title; `.about` after it names what there is to move, `.done` says
+    /// it was moved.
+    fn title(self) -> &'static str {
+        match self {
+            BizMove::Collect => "rp.biz.collect",
+            BizMove::Deposit => "rp.biz.deposit",
+            BizMove::Withdraw => "rp.biz.withdraw",
+            BizMove::Loan => "rp.biz.loan",
+            BizMove::Repay => "rp.biz.repay",
+        }
+    }
+
+    /// Pressed twice: a loan, and money taken off the account.
+    fn twice(self) -> bool {
+        matches!(self, BizMove::Withdraw | BizMove::Loan)
+    }
+
+    /// The most that can be moved now: the till; the owner's bank; the account; what the bank
+    /// still lends; the loan, as far as the account pays it.
+    fn most(self, g: &linkomods::RpBizManage, bank: Option<i64>) -> i64 {
+        let (account, loan) = (g.account.unwrap_or(0), g.loan.unwrap_or(0));
+        match self {
+            BizMove::Collect => g.till.unwrap_or(0),
+            BizMove::Deposit => bank.unwrap_or(0),
+            BizMove::Withdraw => account,
+            BizMove::Loan => g.loan_max.unwrap_or(0).saturating_sub(loan),
+            BizMove::Repay => loan.min(account),
+        }
+        .max(0)
     }
 }
 
@@ -374,6 +450,12 @@ pub(in crate::settings) struct Menu {
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
+    /// The businesses' pages: the business the card and the management are of (its id; empty: the
+    /// one whose sign the player stands at), the good a page under them is of, and the money moved
+    /// on the amounts' page.
+    biz_id: String,
+    biz_item: String,
+    biz_move: Option<BizMove>,
 }
 
 /// What a row does.
@@ -423,6 +505,11 @@ enum Kind {
     LawyerPick(linkomods::RpLawyerCall),
     SuspectPick(linkomods::RpSuspect),
     ChargeToggle(String),
+    /// A page of the businesses with what it is of: a business's id ([`Page::Business`],
+    /// [`Page::BizManage`]) or a good ([`Page::Good`], [`Page::BizGood`]).
+    BizGo(Page, String),
+    /// The amounts of a money move of the business managed.
+    BizMoney(BizMove),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -633,6 +720,15 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     let value = if rp.vehicles.is_empty() { String::new() } else { tf("rp.garage.count", &[&rp.vehicles.len()]) };
                     out.push(Row { icon: "car", sub: sub("rp.garage.sub"), ..row(t("rp.garage"), value, Kind::Go(Page::Garage)) });
                 }
+                if rp.business {
+                    let value = if rp.biz_job.shift { t("rp.biz.on_shift").to_owned() } else { rp.biz_job.name.clone() };
+                    out.push(Row { icon: "building", sub: sub("rp.biz.sub"), ..row(t("rp.biz"), value, Kind::Go(Page::Businesses)) });
+                }
+                if rp.business || !rp.items.is_empty() {
+                    let n = rp.items.iter().fold(0i64, |sum, i| sum.saturating_add(i.n.max(0)));
+                    let value = if n > 0 { tf("rp.inv.count", &[&n]) } else { String::new() };
+                    out.push(Row { icon: "wallet", sub: sub("rp.inv.sub"), ..row(t("rp.inv"), value, Kind::Go(Page::Inventory)) });
+                }
                 if !rp.places.is_empty() {
                     out.push(Row { icon: "map", sub: sub("rp.places.sub"), ..row(t("rp.places"), "", Kind::Go(Page::Places)) });
                 }
@@ -835,6 +931,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::Businesses | Page::Business | Page::Good | Page::BizManage | Page::BizAmount | Page::BizGood | Page::BizStaff | Page::BizLog | Page::Inventory | Page::Supply => {
+            biz_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -1067,6 +1166,7 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
         if let Some(left) = j.hour_left {
             out.push(Row { dim: left <= 0, ..row(t("rp.job.hour_left"), format!("$ {}", grouped(left.max(0))), Kind::Info) });
         }
+        out.extend(supply_row(rp));
         out.push(Row {
             icon: "logout",
             rule_above: true,
@@ -1100,10 +1200,17 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
     if out.is_empty() {
         out.push(Row { dim: true, ..row(t("rp.job.none"), "", Kind::Info) });
     }
+    out.extend(supply_row(rp));
     if let Some(ended) = j.earned.filter(|_| !j.active) {
         out.push(Row { dim: true, rule_above: true, ..row(t("rp.job.last"), format!("$ {}", grouped(ended)), Kind::Info) });
     }
     out
+}
+
+/// «Поставки для бизнесов» on «Работа», on a server with businesses: a trucker's hauls to them.
+fn supply_row(rp: &Rp) -> Option<Row> {
+    let value = if rp.supply_mine.is_empty() { String::new() } else { t("rp.supply.hauling").to_owned() };
+    rp.business.then(|| Row { icon: "building", sub: t("rp.supply.sub").to_owned(), value_tone: Some(ACCENT_FG), ..row(t("rp.supply"), value, Kind::Go(Page::Supply)) })
 }
 
 /// What to do next on the shift: the mod's words, or F10's by `job_step` (to the mark, the key to
@@ -1383,6 +1490,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
                 Some(Write::Apply { title, .. }) => tf("rp.write.apply", &[title]),
+                Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
                 None => String::new(),
             };
             vec![
@@ -1395,7 +1503,8 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
 }
 
 /// The order the RP map's places are listed in, by kind (the others after, as they come).
-const PLACE_KINDS: [&str; 16] = ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "dealer", "home", "shop", "bank", "jail", "spawn"];
+const PLACE_KINDS: [&str; 17] =
+    ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "dealer", "home", "shop", "business", "bank", "jail", "spawn"];
 
 /// A place's kind in words: F10's own for those it knows, else the mod's `kind_title`, else as is.
 fn place_kind(p: &linkomods::RpPlace) -> String {
@@ -1418,18 +1527,23 @@ fn days_hours(s: i64) -> String {
     tf("rp.homes.left", &[&(s / 86_400), &(s % 86_400 / 3600)])
 }
 
+/// An empty list of the server's, by the text key `none`. The lists come only when asked for
+/// (each time the page opens): until then, for [`LIST_WAIT`], an empty one is not yet the
+/// server's word and is said as loading.
+fn empty_row(m: &Menu, none: &str) -> Row {
+    let loading = m.list_asked.is_some_and(|at| at.elapsed() < LIST_WAIT);
+    Row { dim: true, ..row(t(if loading { "rp.list.loading" } else { none }), "", Kind::Info) }
+}
+
+/// «Показать на карте»: the mod marks the map at `what` (place, property, vehicle, biz) `id`.
+fn mark_row(what: &str, id: &str, name: &str) -> Row {
+    Row { icon: "pin", ..row(t("rp.mark"), "", act("rp_mark", vec![("what", what.to_owned()), ("id", id.to_owned())], false, tf("rp.mark.set", &[&name]))) }
+}
+
 /// The rows of the property, the garage, the RP map and how to play on RP.
 fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
-    // The lists come only when asked for (each time the page opens): until then an empty one is
-    // not yet the server's word.
-    let empty = |none: &str| {
-        let loading = m.list_asked.is_some_and(|at| at.elapsed() < LIST_WAIT);
-        Row { dim: true, ..row(t(if loading { "rp.list.loading" } else { none }), "", Kind::Info) }
-    };
-    let mark = |what: &str, id: &str, name: &str| Row {
-        icon: "pin",
-        ..row(t("rp.mark"), "", act("rp_mark", vec![("what", what.to_owned()), ("id", id.to_owned())], false, tf("rp.mark.set", &[&name])))
-    };
+    let empty = |none: &str| empty_row(m, none);
+    let mark = mark_row;
     match m.page {
         Page::Property => {
             let mut out = Vec::new();
@@ -1630,9 +1744,581 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 out.push(Row { icon: "pin", ..row(k.text.clone(), k.key.clone(), Kind::Info) });
             }
             let mut head = Some(t("rp.howto.tips").to_owned());
-            for key in ["rp.howto.tip_money", "rp.howto.tip_map", "rp.howto.tip_papers", "rp.howto.tip_help", "rp.howto.tip_role"] {
+            let biz = rp.business.then_some(["rp.howto.tip_biz", "rp.howto.tip_biz_own"]).into_iter().flatten();
+            for key in ["rp.howto.tip_money", "rp.howto.tip_map", "rp.howto.tip_papers"].into_iter().chain(biz).chain(["rp.howto.tip_help", "rp.howto.tip_role"]) {
                 out.push(Row { icon: "info", head: head.take(), ..row(t(key), "", Kind::Info) });
             }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The business types F10 names itself (the others: the server's `type_title`, else as is).
+const BIZ_TYPES: [&str; 8] = ["shop", "fuel", "workshop", "dealer", "bar", "gunshop", "taxi", "logistics"];
+
+/// The amounts offered for a money move of a business, in $ (and all there is).
+const BIZ_AMOUNTS: [i64; 4] = [1_000, 5_000, 20_000, 100_000];
+
+/// How many of a good are bought at once (more than one only of what goes into the inventory, and
+/// of ammunition).
+const GOODS_QTY: [i64; 3] = [1, 5, 10];
+
+/// A purchase of goods for this much or more is pressed twice.
+const GOODS_ASK_FROM: i64 = 5_000;
+
+/// How many units an order to the supplier may be for (and what fills the store).
+const ORDER_QTY: [i64; 4] = [10, 25, 50, 100];
+
+/// A wage goes down and up by this much, in $.
+const WAGE_STEP: i64 = 50;
+
+/// `$ 1 200`.
+fn usd(n: i64) -> String {
+    format!("$ {}", grouped(n))
+}
+
+/// A business's type in words.
+fn biz_type(btype: &str, title: &str) -> String {
+    if BIZ_TYPES.contains(&btype) {
+        t(&format!("rp.biz.type.{btype}")).to_owned()
+    } else if !title.is_empty() {
+        title.to_owned()
+    } else {
+        btype.to_owned()
+    }
+}
+
+/// A part in a business in words (owner, manager, worker; others as is).
+fn biz_role(role: &str) -> String {
+    if ["owner", "manager", "worker"].contains(&role) { t(&format!("rp.biz.role.{role}")).to_owned() } else { role.to_owned() }
+}
+
+/// A good's price: in $; a dealer's `car` is a percent of the list price.
+fn good_price(good: &str, price: i64) -> String {
+    if good == "car" { format!("{price} %") } else { usd(price) }
+}
+
+/// The amounts to offer of `most`: those of [`BIZ_AMOUNTS`] it covers, then all of it.
+fn amounts(most: i64) -> Vec<i64> {
+    let mut out: Vec<i64> = BIZ_AMOUNTS.into_iter().filter(|a| *a <= most).collect();
+    if most > 0 && !out.contains(&most) {
+        out.push(most);
+    }
+    out
+}
+
+/// The units to offer for an order with `room` left in the store (`None`: the store's size is
+/// not known): those of [`ORDER_QTY`] that fit, then what fills it.
+fn order_qtys(room: Option<i64>) -> Vec<i64> {
+    let mut out: Vec<i64> = ORDER_QTY.into_iter().filter(|q| room.is_none_or(|r| *q <= r)).collect();
+    if let Some(r) = room.filter(|r| *r > 0 && !out.contains(r)) {
+        out.push(r);
+    }
+    out
+}
+
+/// A robbery under way: its countdown.
+fn rob_row(rp: &Rp) -> Option<Row> {
+    let left = rp.biz_rob_left_s.map_or_else(String::new, left_text);
+    (!rp.biz_rob.is_empty()).then(|| Row { icon: "alert", value_tone: Some(BAD), sub: t("rp.biz.rob.going.sub").to_owned(), ..row(t("rp.biz.rob.going"), left, Kind::Info) })
+}
+
+/// «Смена» in a business: on and off, at its sign.
+fn shift_row(on: bool) -> Row {
+    let done = t(if on { "rp.biz.shift_off" } else { "rp.biz.shift_on" }).to_owned();
+    Row {
+        icon: "clock",
+        toggle: Some(on),
+        sub: t("rp.biz.shift.sub").to_owned(),
+        ..row(t("rp.biz.shift"), "", act("rp_biz_shift", vec![("on", if on { "0" } else { "1" }.to_owned())], false, done))
+    }
+}
+
+/// A business of the list: its type, district, owner (or the city), open or shut, how far; its
+/// price, or this player's part in it.
+fn biz_row(b: &linkomods::RpBiz) -> Row {
+    let mut sub = vec![biz_type(&b.btype, &b.type_title)];
+    if !b.area.is_empty() {
+        sub.push(b.area.clone());
+    }
+    sub.push(if !b.owned {
+        t("rp.biz.city").to_owned()
+    } else if b.owner.is_empty() {
+        t("rp.biz.owned").to_owned()
+    } else {
+        b.owner.clone()
+    });
+    if b.owned {
+        sub.push(t(if b.open { "rp.biz.open" } else { "rp.biz.closed" }).to_owned());
+    }
+    if let Some(d) = b.dist_m {
+        sub.push(tf("rp.give.dist", &[&d]));
+    }
+    let value = if b.mine.is_empty() { usd(b.price) } else { biz_role(&b.mine) };
+    Row {
+        icon: "building",
+        sub: sub.join(" · "),
+        value_tone: (!b.mine.is_empty()).then_some(ACCENT_FG),
+        ..row(b.name.clone(), value, Kind::BizGo(Page::Business, b.id.clone()))
+    }
+}
+
+/// A good of a business's card: its price; what the store holds (to order from the city once it
+/// ran out; nothing of it where the city sells) and what buying it needs.
+fn good_row(g: &linkomods::RpBizGood, owned: bool) -> Row {
+    let mut sub = Vec::new();
+    if owned && g.city {
+        sub.push(t("rp.biz.good.to_order").to_owned());
+    } else if let Some(n) = g.stock.filter(|_| owned) {
+        sub.push(tf("rp.biz.good.stock", &[&n]));
+    }
+    if ["vehicle", "weapon_license", "in_vehicle"].contains(&g.needs.as_str()) {
+        sub.push(t(&format!("rp.biz.good.needs.{}", g.needs)).to_owned());
+    }
+    let title = if g.title.is_empty() { g.good.clone() } else { g.title.clone() };
+    // A dealer's cars are bought on its own page.
+    let kind = if g.effect == "car" { Kind::Go(Page::CarShop) } else { Kind::BizGo(Page::Good, g.good.clone()) };
+    Row { icon: "wallet", sub: sub.join(" · "), ..row(title, good_price(&g.good, g.price), kind) }
+}
+
+/// The rows of the businesses: the list, a card and its goods, the management of one's own, the
+/// inventory and a trucker's supplies.
+fn biz_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+    // The status holds the last card and the last business managed the server sent: another's
+    // than the page is of is not shown.
+    let card = rp.biz_card.as_ref().filter(|c| m.biz_id.is_empty() || c.id == m.biz_id);
+    let managed = rp.biz_manage.as_ref().filter(|g| g.id == m.biz_id);
+    let of = |g: &linkomods::RpBizManage| ("id", g.id.clone());
+    match m.page {
+        Page::Businesses => {
+            let mut out: Vec<Row> = rob_row(rp).into_iter().collect();
+            let j = &rp.biz_job;
+            if !j.id.is_empty() {
+                let name = if j.name.is_empty() { j.id.clone() } else { j.name.clone() };
+                let wage = j.wage.map_or_else(String::new, |w| tf("rp.biz.wage_value", &[&grouped(w)]));
+                out.push(Row { icon: "building", head: Some(t("rp.biz.job").to_owned()), sub: wage, ..row(name.clone(), biz_role(&j.role), Kind::BizGo(Page::Business, j.id.clone())) });
+                out.push(shift_row(j.shift));
+                out.push(Row { icon: "logout", ..row(t("rp.biz.quit"), "", act("rp_biz_quit", Vec::new(), true, tf("rp.biz.quit_done", &[&name]))) });
+            }
+            for (key, mine) in [("rp.biz.mine", true), ("rp.biz.all", false)] {
+                let mut head = Some(t(key).to_owned());
+                for b in rp.biz.iter().filter(|b| b.mine.is_empty() != mine) {
+                    out.push(Row { head: head.take(), ..biz_row(b) });
+                }
+            }
+            if rp.biz.is_empty() {
+                out.push(empty_row(m, "rp.biz.none"));
+            }
+            out
+        }
+        Page::Business => {
+            // Until the card comes, what the list says of the business.
+            let listed = rp.biz.iter().find(|b| b.id == m.biz_id);
+            let from_list = |b: &linkomods::RpBiz| linkomods::RpBizCard {
+                id: b.id.clone(),
+                name: b.name.clone(),
+                btype: b.btype.clone(),
+                type_title: b.type_title.clone(),
+                owner: b.owner.clone(),
+                owned: b.owned,
+                open: b.open,
+                price: Some(b.price),
+                mine: b.mine.clone(),
+                ..Default::default()
+            };
+            let Some(c) = card.cloned().or_else(|| listed.map(from_list)) else { return vec![empty_row(m, "rp.biz.card.none")] };
+            let mut out = vec![Row { icon: "building", head: Some(c.name.clone()), ..row(t("rp.property.kind"), biz_type(&c.btype, &c.type_title), Kind::Info) }];
+            let owner = if !c.owned {
+                t("rp.biz.city").to_owned()
+            } else if c.owner.is_empty() {
+                t("rp.biz.owned").to_owned()
+            } else {
+                c.owner.clone()
+            };
+            out.push(row(t("rp.biz.owner"), owner, Kind::Info));
+            if c.owned {
+                out.push(Row { value_tone: (!c.open).then_some(BAD), ..row(t("rp.biz.state"), t(if c.open { "rp.biz.open" } else { "rp.biz.closed" }), Kind::Info) });
+            }
+            if !c.mine.is_empty() {
+                out.push(Row { value_tone: Some(ACCENT_FG), ..row(t("rp.biz.you"), biz_role(&c.mine), Kind::Info) });
+            }
+            out.push(mark_row("biz", &c.id, &c.name));
+            if let Some(price) = c.price.filter(|_| !c.owned) {
+                let sub = listed.and_then(|b| b.tax_day).map_or_else(String::new, |x| tf("rp.biz.buy.sub", &[&grouped(x)]));
+                out.push(Row { icon: "wallet", sub, ..row(t("rp.biz.buy"), usd(price), act("rp_biz_buy", vec![("id", c.id.clone())], true, tf("rp.property.bought", &[&c.name]))) });
+            }
+            if matches!(c.mine.as_str(), "owner" | "manager") {
+                out.push(Row { icon: "sliders", value_tone: Some(ACCENT_FG), ..row(t("rp.biz.manage"), "", Kind::BizGo(Page::BizManage, c.id.clone())) });
+            }
+            // The goods are the card's: none of them until it comes.
+            let mut head = Some(t("rp.biz.goods").to_owned());
+            for g in rp.biz_goods.iter().filter(|_| card.is_some()) {
+                out.push(Row { head: head.take(), ..good_row(g, c.owned) });
+            }
+            if head.is_some() {
+                let none = if matches!(c.btype.as_str(), "taxi" | "logistics") { "rp.biz.goods.share" } else { "rp.biz.goods.none" };
+                let r = if card.is_some() { Row { dim: true, ..row(t(none), "", Kind::Info) } } else { empty_row(m, none) };
+                out.push(Row { head, ..r });
+            }
+            // Robbing it: not one's own nor where one works.
+            if let Some(r) = rob_row(rp) {
+                out.push(Row { rule_above: true, ..r });
+            } else if card.is_some() && c.mine.is_empty() {
+                out.push(match c.rob_ready_s.filter(|s| *s > 0) {
+                    Some(s) => Row { icon: "alert", dim: true, rule_above: true, ..row(t("rp.biz.rob"), tf("rp.biz.rob.in", &[&left_text(s)]), Kind::Info) },
+                    None => Row {
+                        icon: "alert",
+                        rule_above: true,
+                        sub: t("rp.biz.rob.sub").to_owned(),
+                        ..row(t("rp.biz.rob"), "", act("rp_biz_rob", vec![("id", c.id.clone())], true, t("rp.biz.rob.started").to_owned()))
+                    },
+                });
+            }
+            out
+        }
+        Page::Good => {
+            let Some(c) = card else { return vec![empty_row(m, "rp.biz.card.none")] };
+            let Some(g) = rp.biz_goods.iter().find(|g| g.good == m.biz_item) else { return vec![empty_row(m, "rp.biz.goods.none")] };
+            let title = if g.title.is_empty() { g.good.clone() } else { g.title.clone() };
+            let mut out = vec![Row { head: Some(title.clone()), ..row(t("rp.biz.price"), usd(g.price), Kind::Info) }];
+            // What the owner's store holds; where the city sells there is no store.
+            let stock = if c.owned && !g.city { g.stock } else { None };
+            if c.owned && g.city {
+                out.push(Row { dim: true, ..row(t("rp.biz.good.to_order.about"), "", Kind::Info) });
+            } else if let Some(n) = stock {
+                out.push(row(t("rp.biz.good.in_stock"), n.to_string(), Kind::Info));
+            }
+            let buy = |qty: i64, vehicle: Option<&linkomods::RpVehicle>| {
+                let mut keys = vec![("id", c.id.clone()), ("good", g.good.clone()), ("qty", qty.to_string())];
+                keys.extend(vehicle.map(|v| ("vehicle", v.id.clone())));
+                act("rp_goods_buy", keys, g.price.saturating_mul(qty) >= GOODS_ASK_FROM, tf("rp.biz.good.bought", &[&title, &qty]))
+            };
+            match g.needs.as_str() {
+                "vehicle" => {
+                    // One of the player's vehicles, out of the garage.
+                    let mut head = Some(t("rp.biz.good.pick_vehicle").to_owned());
+                    for v in rp.vehicles.iter().filter(|v| v.state == "out") {
+                        out.push(Row { icon: "car", head: head.take(), sub: v.plate.clone(), ..row(v.name.clone(), usd(g.price), buy(1, Some(v))) });
+                    }
+                    if head.is_some() {
+                        out.push(Row { dim: true, head, ..row(t("rp.biz.good.no_vehicle"), "", Kind::Info) });
+                    }
+                    out.push(Row { icon: "repeat", ..row(t("rp.biz.good.vehicles_again"), "", act("rp_vehicles", Vec::new(), false, t("rp.biz.good.vehicles_done").to_owned())) });
+                }
+                "weapon_license" if !rp.licenses.iter().any(|l| l == "weapon") => out.push(Row {
+                    icon: "wallet",
+                    dim: true,
+                    rule_above: true,
+                    reason: Some(t("rp.biz.good.no_license").to_owned()),
+                    ..row(tf("rp.biz.good.buy", &[&1]), usd(g.price), Kind::Info)
+                }),
+                needs => {
+                    if needs == "in_vehicle" {
+                        out.push(Row { dim: true, ..row(t("rp.biz.good.in_vehicle"), "", Kind::Info) });
+                    }
+                    let many = matches!(g.effect.as_str(), "item" | "ammo");
+                    let mut first = true;
+                    for qty in GOODS_QTY.into_iter().filter(|q| (*q == 1 || many) && stock.is_none_or(|n| *q <= n)) {
+                        out.push(Row { icon: "wallet", rule_above: first, ..row(tf("rp.biz.good.buy", &[&qty]), usd(g.price.saturating_mul(qty)), buy(qty, None)) });
+                        first = false;
+                    }
+                    if first {
+                        out.push(Row { dim: true, rule_above: true, ..row(t("rp.biz.good.out"), "", Kind::Info) });
+                    }
+                }
+            }
+            out
+        }
+        Page::BizManage => {
+            let Some(g) = managed else { return vec![empty_row(m, "rp.biz.manage.none")] };
+            let owner = g.role == "owner";
+            let money = |n: Option<i64>| n.map_or_else(String::new, usd);
+            let mut out = vec![Row { icon: "user", head: Some(g.name.clone()), ..row(t("rp.biz.you"), biz_role(&g.role), Kind::Info) }];
+            let said = t(if g.open { "rp.biz.closed_now" } else { "rp.biz.opened_now" }).to_owned();
+            out.push(Row {
+                icon: "door",
+                toggle: Some(g.open),
+                sub: t("rp.biz.open_toggle.sub").to_owned(),
+                ..row(t("rp.biz.open_toggle"), "", act("rp_biz_open", vec![of(g), ("open", if g.open { "0" } else { "1" }.to_owned())], false, said))
+            });
+            // A taxi company's and a logistics firm's shift is the taxi's line and the trucker's haul.
+            if !matches!(g.btype.as_str(), "taxi" | "logistics") {
+                out.push(shift_row(rp.biz_job.shift));
+                if g.open && !g.staffed {
+                    out.push(Row { dim: true, ..row(t("rp.biz.unstaffed"), "", Kind::Info) });
+                }
+            }
+            // The money: the till, the account, the loan, the tax.
+            out.push(Row { icon: "wallet", head: Some(t("rp.biz.money").to_owned()), sub: t("rp.biz.till.sub").to_owned(), ..row(t("rp.biz.till"), money(g.till), Kind::Info) });
+            out.push(Row { icon: "arrow", ..row(t("rp.biz.collect"), "", Kind::BizMoney(BizMove::Collect)) });
+            out.push(Row { icon: "building", sub: t("rp.biz.account.sub").to_owned(), ..row(t("rp.biz.account"), money(g.account), Kind::Info) });
+            let owed = g.tax_due.filter(|d| *d > 0);
+            if owner {
+                out.push(Row { icon: "arrow", ..row(t("rp.biz.deposit"), "", Kind::BizMoney(BizMove::Deposit)) });
+                out.push(Row {
+                    icon: "arrow",
+                    dim: owed.is_some(),
+                    reason: owed.map(|_| t("rp.refused.tax_due").to_owned()),
+                    ..row(t("rp.biz.withdraw"), "", if owed.is_some() { Kind::Info } else { Kind::BizMoney(BizMove::Withdraw) })
+                });
+            }
+            if g.loan.is_some() || g.loan_max.is_some() {
+                let of_most = g.loan_max.map_or_else(String::new, |x| tf("rp.biz.loan.most", &[&grouped(x)]));
+                out.push(Row { icon: "card", sub: of_most, ..row(t("rp.biz.loan.now"), usd(g.loan.unwrap_or(0)), Kind::Info) });
+                if owner {
+                    out.push(Row { icon: "arrow", ..row(t("rp.biz.loan"), "", Kind::BizMoney(BizMove::Loan)) });
+                    if g.loan.is_some_and(|l| l > 0) {
+                        out.push(Row { icon: "arrow", ..row(t("rp.biz.repay"), "", Kind::BizMoney(BizMove::Repay)) });
+                    }
+                }
+            }
+            if let Some(tax) = g.tax_day {
+                let paid = match (owed, g.tax_left_s) {
+                    (Some(d), _) => tf("rp.property.debt", &[&grouped(d)]),
+                    (None, Some(s)) if s > 0 => tf("rp.property.paid_for", &[&days_hours(s)]),
+                    _ => String::new(),
+                };
+                out.push(Row { icon: "flag", sub: paid, value_tone: owed.map(|_| BAD), ..row(t("rp.property.tax_day"), usd(tax), Kind::Info) });
+            }
+            // The store: each good with its price, to its page.
+            let mut head = Some(g.cap.map_or_else(|| t("rp.biz.stock").to_owned(), |c| tf("rp.biz.stock.cap", &[&c])));
+            for s in &rp.biz_stock {
+                let mut sub = vec![tf("rp.biz.good.stock", &[&s.stock])];
+                if s.incoming > 0 {
+                    sub.push(tf("rp.biz.stock.incoming", &[&s.incoming]));
+                }
+                let title = if s.title.is_empty() { s.good.clone() } else { s.title.clone() };
+                out.push(Row { icon: "wallet", head: head.take(), sub: sub.join(" · "), ..row(title, good_price(&s.good, s.price), Kind::BizGo(Page::BizGood, s.good.clone())) });
+            }
+            let mut head = Some(t("rp.biz.orders").to_owned());
+            for o in &rp.biz_orders {
+                let mut sub = vec![match o.state.as_str() {
+                    "open" => t("rp.biz.order.open").to_owned(),
+                    "taken" if !o.by.is_empty() => tf("rp.biz.order.taken_by", &[&o.by]),
+                    "taken" => t("rp.biz.order.taken").to_owned(),
+                    "express" => t("rp.biz.order.express").to_owned(),
+                    other => other.to_owned(),
+                }];
+                sub.extend(o.cost.map(|c| tf("rp.biz.order.goods", &[&grouped(c)])));
+                sub.extend(o.fee.map(|f| tf("rp.biz.order.fee", &[&grouped(f)])));
+                sub.extend(o.age_s.map(|a| tf("rp.biz.order.age", &[&left_text(a)])));
+                out.push(Row { icon: "clock", head: head.take(), sub: sub.join(" · "), ..row(o.text.clone(), "", Kind::Info) });
+            }
+            let mut head = Some(t("rp.biz.upgrades").to_owned());
+            for u in &rp.biz_upgrades {
+                let title = if u.title.is_empty() { u.what.clone() } else { u.title.clone() };
+                let full = u.level >= u.max;
+                let value = if full { t("rp.biz.upgrade.max").to_owned() } else { money(u.cost) };
+                let kind = if full || !owner { Kind::Info } else { act("rp_biz_upgrade", vec![of(g), ("what", u.what.clone())], true, tf("rp.biz.upgrade.done", &[&title])) };
+                out.push(Row { icon: "shield", head: head.take(), dim: full, sub: tf("rp.biz.upgrade.level", &[&u.level, &u.max]), ..row(title, value, kind) });
+            }
+            out.push(Row { icon: "users", rule_above: true, sub: t("rp.biz.staff.sub").to_owned(), ..row(t("rp.biz.staff"), rp.biz_staff.len().to_string(), Kind::Go(Page::BizStaff)) });
+            let mut head = Some(t("rp.biz.stats").to_owned());
+            for (key, x) in [("rp.biz.stats.day", &g.day), ("rp.biz.stats.week", &g.week)] {
+                if *x == linkomods::RpBizStats::default() {
+                    continue;
+                }
+                let sub = tf("rp.biz.stats.sub", &[&x.sales.unwrap_or(0), &grouped(x.spent.unwrap_or(0))]);
+                out.push(Row { head: head.take(), sub, value_tone: Some(OK), ..row(t(key), usd(x.revenue.unwrap_or(0)), Kind::Info) });
+            }
+            out.push(Row { icon: "book", rule_above: true, ..row(t("rp.biz.log"), "", Kind::Go(Page::BizLog)) });
+            if owner {
+                out.push(Row {
+                    icon: "logout",
+                    sub: t("rp.biz.sell.sub").to_owned(),
+                    ..row(t("rp.biz.sell"), money(g.sell_price), act("rp_biz_sell", vec![of(g)], true, tf("rp.property.sold_it", &[&g.name])))
+                });
+            }
+            out
+        }
+        Page::BizAmount => {
+            let (Some(g), Some(mv)) = (managed, m.biz_move) else { return Vec::new() };
+            let most = mv.most(g, rp.bank);
+            let mut out = vec![Row { head: Some(t(mv.title()).to_owned()), ..row(t(&format!("{}.about", mv.title())), usd(most), Kind::Info) }];
+            for a in amounts(most) {
+                let label = if a == most { tf("rp.biz.amount.all", &[&grouped(a)]) } else { usd(a) };
+                let done = tf(&format!("{}.done", mv.title()), &[&grouped(a)]);
+                out.push(Row { icon: "wallet", ..row(label, "", act(mv.cmd(), vec![of(g), ("amount", a.to_string())], mv.twice(), done)) });
+            }
+            if most <= 0 {
+                out.push(Row { dim: true, ..row(t("rp.biz.amount.none"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::BizGood => {
+            let Some(g) = managed else { return vec![empty_row(m, "rp.biz.manage.none")] };
+            let Some(s) = rp.biz_stock.iter().find(|s| s.good == m.biz_item) else { return vec![empty_row(m, "rp.biz.goods.none")] };
+            let title = if s.title.is_empty() { s.good.clone() } else { s.title.clone() };
+            let price = |p: i64| good_price(&s.good, p);
+            let bounds = match (s.min, s.max) {
+                (Some(lo), Some(hi)) => tf("rp.biz.price.bounds", &[&price(lo), &price(hi)]),
+                _ => String::new(),
+            };
+            let mut out = vec![Row { icon: "wallet", head: Some(title.clone()), sub: bounds, ..row(t("rp.biz.price"), price(s.price), Kind::Info) }];
+            // Down and up by a twentieth of the base price, inside the bounds; and back to the base.
+            let step = (s.base.unwrap_or(s.price) / 20).max(1);
+            let inside = |p: i64| p.max(s.min.unwrap_or(1)).min(s.max.unwrap_or(i64::MAX));
+            let set = |key: &str, to: i64| Row {
+                icon: "arrow",
+                ..row(tf(key, &[&price(to)]), "", act("rp_biz_price", vec![of(g), ("good", s.good.clone()), ("price", to.to_string())], false, tf("rp.biz.price.set", &[&title, &price(to)])))
+            };
+            let (down, up) = (inside(s.price.saturating_sub(step)), inside(s.price.saturating_add(step)));
+            if down < s.price {
+                out.push(set("rp.biz.price.down", down));
+            }
+            if up > s.price {
+                out.push(set("rp.biz.price.up", up));
+            }
+            if let Some(base) = s.base.filter(|b| *b != s.price && inside(*b) == *b) {
+                out.push(set("rp.biz.price.base", base));
+            }
+            // The store, and orders to the supplier for what room it has.
+            let holds = g.cap.map_or_else(|| s.stock.to_string(), |c| tf("rp.garage.slots_value", &[&s.stock, &c]));
+            let coming = if s.incoming > 0 { tf("rp.biz.stock.incoming", &[&s.incoming]) } else { String::new() };
+            out.push(Row { icon: "building", head: Some(t("rp.biz.stock").to_owned()), sub: coming, ..row(t("rp.biz.good.in_stock"), holds, Kind::Info) });
+            if let Some(c) = s.cost {
+                out.push(row(t("rp.biz.stock.cost"), usd(c), Kind::Info));
+            }
+            let qtys = order_qtys(g.cap.map(|c| c.saturating_sub(s.stock).saturating_sub(s.incoming)));
+            for (express, key, done) in [(false, "rp.biz.order.head", "rp.biz.order.done"), (true, "rp.biz.order.express_head", "rp.biz.order.done_express")] {
+                let mut head = Some(t(key).to_owned());
+                for q in &qtys {
+                    // An express order's goods cost more, by the server's own percent: not said here.
+                    let value = s.cost.filter(|_| !express).map_or_else(String::new, |c| tf("rp.biz.order.goods", &[&grouped(c.saturating_mul(*q))]));
+                    let keys = vec![of(g), ("good", s.good.clone()), ("qty", q.to_string()), ("express", if express { "1" } else { "0" }.to_owned())];
+                    out.push(Row { icon: if express { "clock" } else { "car" }, head: head.take(), ..row(tf("rp.supply.units", &[q]), value, act("rp_biz_order", keys, false, tf(done, &[&title, q]))) });
+                }
+            }
+            if qtys.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.biz.order.full"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::BizStaff => {
+            let Some(g) = managed else { return vec![empty_row(m, "rp.biz.manage.none")] };
+            let owner = g.role == "owner";
+            let wage_text = |w: i64| tf("rp.biz.wage_value", &[&grouped(w)]);
+            // A manager hires and fires workers only.
+            let mut out = Vec::new();
+            for p in &rp.biz_staff {
+                let mut sub = vec![biz_role(&p.role)];
+                sub.extend(p.wage.map(wage_text));
+                sub.push(t(if p.on_shift { "rp.biz.on_shift" } else if p.online { "rp.biz.staff.online" } else { "rp.biz.staff.offline" }).to_owned());
+                let may = owner || p.role == "worker";
+                let kind = if may { act("rp_biz_fire", vec![of(g), ("passport", p.passport.clone())], true, tf("rp.biz.fired", &[&p.name])) } else { Kind::Info };
+                out.push(Row { icon: "user", sub: sub.join(" · "), ..row(p.name.clone(), if may { t("rp.biz.fire") } else { "" }, kind) });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.biz.staff.none"), "", Kind::Info) });
+            }
+            let hire = |role: &'static str| Kind::WriteTo(Write::Hire { id: g.id.clone(), role });
+            out.push(Row { icon: "users", head: Some(t("rp.biz.hire").to_owned()), sub: t("rp.biz.hire.sub").to_owned(), ..row(t("rp.biz.hire.worker"), "", hire("worker")) });
+            if owner {
+                out.push(Row { icon: "users", ..row(t("rp.biz.hire.manager"), "", hire("manager")) });
+                let mut head = Some(t("rp.biz.wages").to_owned());
+                for (role, wage) in [("manager", g.wage_manager), ("worker", g.wage_worker)] {
+                    let Some(w) = wage else { continue };
+                    out.push(Row { head: head.take(), ..row(biz_role(role), wage_text(w), Kind::Info) });
+                    for (key, to) in [("rp.biz.price.down", w.saturating_sub(WAGE_STEP)), ("rp.biz.price.up", w.saturating_add(WAGE_STEP))] {
+                        if to >= 0 {
+                            let keys = vec![of(g), ("role", role.to_owned()), ("wage", to.to_string())];
+                            out.push(Row { icon: "arrow", ..row(tf(key, &[&usd(to)]), "", act("rp_biz_wage", keys, false, tf("rp.biz.wage.set", &[&biz_role(role), &grouped(to)]))) });
+                        }
+                    }
+                }
+            }
+            out
+        }
+        Page::BizLog => {
+            if managed.is_none() {
+                return vec![empty_row(m, "rp.biz.manage.none")];
+            }
+            // The newest first, whichever way the mod wrote them.
+            let mut list: Vec<&linkomods::RpBizLog> = rp.biz_log.iter().collect();
+            list.sort_by_key(|l| std::cmp::Reverse(l.at));
+            let mut out: Vec<Row> = list
+                .into_iter()
+                .map(|l| {
+                    let mut sub = Vec::new();
+                    if l.at > 0 {
+                        sub.push(when(l.at));
+                    }
+                    if !l.who.is_empty() {
+                        sub.push(l.who.clone());
+                    }
+                    let (value, tone) = match l.amount {
+                        Some(a) if a < 0 => (format!("− $ {}", grouped(a.saturating_abs())), Some(BAD)),
+                        Some(a) if a > 0 => (format!("+ $ {}", grouped(a)), Some(OK)),
+                        _ => (String::new(), None),
+                    };
+                    Row { sub: sub.join(" · "), value_tone: tone, ..row(if l.text.is_empty() { l.kind.clone() } else { l.text.clone() }, value, Kind::Info) }
+                })
+                .collect();
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.biz.log.none"), "", Kind::Info) });
+            }
+            out.push(Row { icon: "repeat", rule_above: true, ..row(t("rp.biz.log.more"), "", act("rp_biz_log", vec![("id", m.biz_id.clone())], false, t("rp.biz.log.loaded").to_owned())) });
+            out
+        }
+        Page::Inventory => {
+            let mut out: Vec<Row> = rp
+                .items
+                .iter()
+                .filter(|i| i.n > 0)
+                .map(|i| {
+                    let title = if i.title.is_empty() { i.item.clone() } else { i.title.clone() };
+                    // What using one does, where F10 has the words and the server the number.
+                    let effect = match (i.effect.as_str(), i.amount) {
+                        ("heal" | "armor" | "drunk", Some(a)) => tf(&format!("rp.inv.effect.{}", i.effect), &[&a]),
+                        ("repair" | "refuel", _) => t(&format!("rp.inv.effect.{}", i.effect)).to_owned(),
+                        _ => String::new(),
+                    };
+                    Row { icon: "wallet", sub: effect, ..row(title.clone(), tf("rp.inv.count", &[&i.n]), act("rp_item_use", vec![("item", i.item.clone())], false, tf("rp.inv.used", &[&title]))) }
+                })
+                .collect();
+            if out.is_empty() {
+                out.push(empty_row(m, "rp.inv.none"));
+            }
+            if let Some(max) = rp.inventory_max {
+                out.insert(0, Row { icon: "building", ..row(t("rp.inv.max"), max.to_string(), Kind::Info) });
+            }
+            out
+        }
+        Page::Supply => {
+            let mut out = Vec::new();
+            // The one taken: the server lists it apart from the open ones.
+            let busy = !rp.supply_mine.is_empty();
+            if busy {
+                let mine = rp.supply.iter().find(|o| o.id == rp.supply_mine);
+                let name = mine.map(|o| o.name.clone()).or_else(|| (!rp.job.point.is_empty()).then(|| rp.job.point.clone())).unwrap_or_else(|| tf("rp.supply.number", &[&rp.supply_mine]));
+                let fee = mine.and_then(|o| o.fee).or(rp.job.pay).map_or_else(String::new, usd);
+                out.push(Row { icon: "car", head: Some(t("rp.supply.mine").to_owned()), sub: t("rp.supply.mine.sub").to_owned(), value_tone: Some(ACCENT_FG), ..row(name, fee, Kind::Info) });
+                out.push(Row { icon: "x", ..row(t("rp.supply.drop"), "", act("rp_supply_drop", Vec::new(), false, t("rp.supply.dropped").to_owned())) });
+            }
+            let mut head = Some(t("rp.supply.open").to_owned());
+            for o in rp.supply.iter().filter(|o| o.id != rp.supply_mine) {
+                let mut sub = Vec::new();
+                if !o.btype.is_empty() {
+                    sub.push(biz_type(&o.btype, ""));
+                }
+                sub.extend(o.units.map(|u| tf("rp.supply.units", &[&u])));
+                sub.extend(o.dist_m.map(|d| tf("rp.give.dist", &[&d])));
+                sub.extend(o.age_s.map(|a| tf("rp.supply.age", &[&left_text(a)])));
+                let kind = if busy { Kind::Info } else { act("rp_supply_take", vec![("id", o.id.clone())], false, tf("rp.supply.taken", &[&o.name])) };
+                out.push(Row {
+                    icon: "building",
+                    head: head.take(),
+                    sub: sub.join(" · "),
+                    dim: busy,
+                    reason: busy.then(|| t("rp.supply.busy").to_owned()),
+                    ..row(o.name.clone(), o.fee.map_or_else(String::new, usd), kind)
+                });
+            }
+            if head.is_some() && !busy {
+                out.push(Row { head, ..empty_row(m, "rp.supply.none") });
+            }
+            out.push(Row { dim: true, rule_above: true, ..row(t("rp.supply.about"), "", Kind::Info) });
             out
         }
         _ => Vec::new(),
@@ -1981,6 +2667,14 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_mayor_chief", vec![("passport", number)], t("rp.mayor.chief_set").to_owned())
         }
         Write::Apply { faction, title } => ("rp_faction_apply", vec![("faction", faction.clone()), ("text", text)], tf("rp.apply.sent", &[title])),
+        Write::Hire { id, role } => {
+            let number: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            if number.len() != 6 || !number.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(t("rp.write.bad_passport").to_owned());
+            }
+            let done = tf("rp.biz.hired", &[&super::rp::passport_text(&number)]);
+            ("rp_biz_hire", vec![("id", id.clone()), ("passport", number), ("role", (*role).to_owned())], done)
+        }
     })
 }
 
@@ -2022,6 +2716,12 @@ fn title(page: Page) -> &'static str {
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::CarShop => "rp.car_shop",
+        Page::Businesses => "rp.biz",
+        Page::Business | Page::Good => "rp.biz.one",
+        Page::BizManage | Page::BizAmount | Page::BizGood | Page::BizLog => "rp.biz.manage",
+        Page::BizStaff => "rp.biz.staff",
+        Page::Inventory => "rp.inv",
+        Page::Supply => "rp.supply",
     })
 }
 
@@ -2054,8 +2754,9 @@ pub(in crate::settings) fn open(s: &mut State) {
     };
 }
 
-/// The page a place's menu asks for (world-sync: `open` at a bank, the licences, a dealer), once
-/// each time `open_seq` grows; not the one already in the file when the game began.
+/// The page a place's menu asks for (world-sync: `open` at a bank, the licences, a dealer; `biz` at
+/// a business's sign, whose card the mod asked the server for), once each time `open_seq` grows;
+/// not the one already in the file when the game began.
 pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> Option<Page> {
     let rp = lobby.and_then(|l| l.rp.as_ref())?;
     let before = s.menu.look.player.open_seen.replace(rp.open_seq);
@@ -2066,6 +2767,7 @@ pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> O
         "bank" => Some(Page::Money),
         "licenses" => Some(Page::Documents),
         "car_shop" => Some(Page::CarShop),
+        "biz" => Some(Page::Business),
         _ => None,
     }
 }
@@ -2119,6 +2821,11 @@ fn back(s: &mut State) {
         Page::Case => go(m, Page::Suspects),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
+        // A card opened at the sign came from no list.
+        Page::Business if !m.biz_id.is_empty() => go(m, Page::Businesses),
+        Page::Good | Page::BizManage => go(m, Page::Business),
+        Page::BizAmount | Page::BizGood | Page::BizStaff | Page::BizLog => go(m, Page::BizManage),
+        Page::Supply => go(m, Page::Job),
         _ => go(m, Page::Main),
     }
 }
@@ -2194,6 +2901,48 @@ fn chips(m: &Menu, list: &[Perk]) -> Vec<(String, usize)> {
     out
 }
 
+/// What a page asks the server for as it opens: the order and its keys. The mod keeps the
+/// server's lists only until it greets the server again, so each is asked for every time: the
+/// money as it is now, the dealer's cars, one's cars and property, the businesses, the card of the
+/// one picked (at a sign the mod asked already), the one managed, the inventory, the supplies.
+fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    let of = || vec![("id", m.biz_id.clone())];
+    Some(match page {
+        Page::Money => ("rp_refresh", Vec::new()),
+        Page::CarShop => ("rp_car_shop", Vec::new()),
+        Page::Garage => ("rp_vehicles", Vec::new()),
+        Page::Property => ("rp_properties", Vec::new()),
+        Page::Businesses => ("rp_biz_list", Vec::new()),
+        Page::Business if !m.biz_id.is_empty() => ("rp_biz", of()),
+        Page::BizManage => ("rp_biz_manage", of()),
+        Page::Inventory => ("rp_inventory", Vec::new()),
+        Page::Supply => ("rp_supply_orders", Vec::new()),
+        _ => return None,
+    })
+}
+
+/// Hands the mod what [`page_ask`] says for `page`; from then an empty list there is loading.
+fn ask_page(m: &mut Menu, page: Page) {
+    let Some((cmd, keys)) = page_ask(m, page) else { return };
+    let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    if linkomods::multi_command(cmd, &pairs).is_ok() {
+        m.list_asked = Some(Instant::now());
+    }
+}
+
+/// What is asked for once the server took the business's order `cmd`, so the page shows what came
+/// of it (the server sends the managed business again by itself, not these): the card after a
+/// purchase there, the list once a business is sold or left, the supplies after one is taken or
+/// dropped.
+fn follow_up(m: &Menu, cmd: &str) -> Option<(&'static str, Vec<(&'static str, String)>)> {
+    Some(match cmd {
+        "rp_biz_buy" | "rp_goods_buy" => ("rp_biz", if m.biz_id.is_empty() { Vec::new() } else { vec![("id", m.biz_id.clone())] }),
+        "rp_biz_sell" | "rp_biz_quit" => ("rp_biz_list", Vec::new()),
+        "rp_supply_take" | "rp_supply_drop" => ("rp_supply_orders", Vec::new()),
+        _ => return None,
+    })
+}
+
 /// An RP order handed to the mod: what to say now, and what to wait for.
 fn rp_sent(m: &mut Menu, id: u64, cmd: &'static str, done: String) -> String {
     if cmd == "rp_mark" {
@@ -2211,19 +2960,24 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
     let m = &mut s.menu.look.player;
     match kind {
         Kind::Go(page) => {
-            go(m, page);
-            // «Деньги»: the server asked for the money as it is now; the dealer's cars, one's cars
-            // and property likewise.
-            let ask = match page {
-                Page::Money => "rp_refresh",
-                Page::CarShop => "rp_car_shop",
-                Page::Garage => "rp_vehicles",
-                Page::Property => "rp_properties",
-                _ => "",
-            };
-            if !ask.is_empty() && linkomods::multi_command(ask, &[]).is_ok() {
-                m.list_asked = Some(Instant::now());
+            // The card with no business picked is of the one whose sign the player stands at.
+            if page == Page::Business {
+                m.biz_id.clear();
             }
+            go(m, page);
+            ask_page(m, page);
+        }
+        Kind::BizGo(page, of) => {
+            match page {
+                Page::Business | Page::BizManage => m.biz_id = of,
+                _ => m.biz_item = of,
+            }
+            go(m, page);
+            ask_page(m, page);
+        }
+        Kind::BizMoney(mv) => {
+            m.biz_move = Some(mv);
+            go(m, Page::BizAmount);
         }
         Kind::GiveTo(uid, name) => {
             m.dialog = Some(Dialog::Money(MoneyAsk { kind: Move::Give(uid, name), to: String::new(), amount: String::new(), field: 1, state: MoneyState::Typing { fault: None }, before: None }));
@@ -2263,6 +3017,13 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_elect_vote" => "rp.confirm_vote",
                         "rp_vehicle_buy" => "rp.confirm_buy",
                         "rp_vehicle_sell" => "rp.confirm_sell",
+                        "rp_biz_buy" | "rp_goods_buy" => "rp.confirm_buy",
+                        "rp_biz_sell" => "rp.confirm_sell",
+                        "rp_biz_withdraw" => "rp.confirm_withdraw",
+                        "rp_biz_loan" => "rp.confirm_loan",
+                        "rp_biz_fire" => "rp.confirm_fire",
+                        "rp_biz_quit" => "rp.confirm_quit",
+                        "rp_biz_rob" => "rp.confirm_rob",
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
                         _ => "rp.confirm",
                     })
@@ -3203,6 +3964,19 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
                 Ok(()) => (true, done),
                 Err(why) => (false, why),
             };
+            if ok {
+                let m = &mut s.menu.look.player;
+                // A business sold is managed no more: its pages give way to the list.
+                if cmd == "rp_biz_sell" && matches!(m.page, Page::BizManage | Page::BizAmount | Page::BizGood | Page::BizStaff | Page::BizLog) {
+                    go(m, Page::Businesses);
+                }
+                if let Some((next, keys)) = follow_up(m, cmd) {
+                    let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                    if linkomods::multi_command(next, &pairs).is_ok() {
+                        m.list_asked = Some(Instant::now());
+                    }
+                }
+            }
             if s.menu.look.player.open {
                 s.menu.note = Some(text);
             } else if ok {
@@ -5408,6 +6182,500 @@ mod tests {
             go(&mut s.menu.look.player, page);
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
+    }
+
+    /// A server with businesses: one the city sells, one of another's, one of this player's.
+    fn biz_lobby() -> Lobby {
+        let mut l = rp_lobby();
+        let rp = l.rp.as_mut().unwrap();
+        rp.business = true;
+        rp.biz = vec![
+            linkomods::RpBiz { id: "b1".into(), name: "24/7 у пляжа".into(), btype: "shop".into(), area: "Пляж".into(), price: 500_000, tax_day: Some(1500), open: true, dist_m: Some(300), ..Default::default() },
+            linkomods::RpBiz { id: "b2".into(), name: "Бар «Якорь»".into(), btype: "bar".into(), price: 300_000, owned: true, owner: "Ольга Белова".into(), open: false, ..Default::default() },
+            linkomods::RpBiz { id: "b3".into(), name: "Мастерская".into(), btype: "workshop".into(), price: 400_000, owned: true, owner: "Иван Петров".into(), open: true, mine: "owner".into(), ..Default::default() },
+        ];
+        l
+    }
+
+    /// The row's order to the mod: its name, its keys, and whether it is pressed twice.
+    fn order(r: &Row) -> Option<(&'static str, Vec<(&'static str, String)>, bool)> {
+        if let Kind::RpAct { cmd, keys, cost, .. } = &r.kind { Some((*cmd, keys.clone(), *cost)) } else { None }
+    }
+
+    /// The rows' orders named `cmd`.
+    fn orders(list: &[Row], cmd: &str) -> Vec<(Vec<(&'static str, String)>, bool)> {
+        list.iter().filter_map(order).filter(|o| o.0 == cmd).map(|o| (o.1, o.2)).collect()
+    }
+
+    fn keys(pairs: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+        pairs.iter().map(|(k, v)| (*k, (*v).to_owned())).collect()
+    }
+
+    #[test]
+    fn rp_businesses_show_only_where_the_server_has_them_and_each_page_asks_for_its_list() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let pages = |s: &State, l: &Lobby| list(s, l).iter().filter_map(|r| if let Kind::Go(p) = r.kind { Some(p) } else { None }).collect::<Vec<_>>();
+        let tips = |s: &mut State, l: &Lobby| {
+            go(&mut s.menu.look.player, Page::HowTo);
+            let labels: Vec<String> = list(s, l).into_iter().map(|r| r.label).collect();
+            go(&mut s.menu.look.player, Page::Main);
+            labels
+        };
+        // A server without businesses: no page of theirs, no supplies on «Работа», no tip.
+        assert!(!pages(&s, &l).contains(&Page::Businesses) && !pages(&s, &l).contains(&Page::Inventory));
+        assert!(pages(&s, &l).contains(&Page::HowTo), "the control: the others are there");
+        go(&mut s.menu.look.player, Page::Job);
+        assert!(!pages(&s, &l).contains(&Page::Supply));
+        assert!(!tips(&mut s, &l).contains(&t("rp.howto.tip_biz").to_owned()));
+        // Something carried on such a server is still shown; the businesses are not.
+        l.rp.as_mut().unwrap().items = vec![linkomods::RpItem { item: "water".into(), title: "Вода".into(), n: 2, ..Default::default() }];
+        assert!(pages(&s, &l).contains(&Page::Inventory) && !pages(&s, &l).contains(&Page::Businesses));
+        // `business = 1`: all of them.
+        l.rp.as_mut().unwrap().business = true;
+        assert!(pages(&s, &l).contains(&Page::Businesses) && pages(&s, &l).contains(&Page::Inventory));
+        let inv = list(&s, &l).into_iter().find(|r| r.kind == Kind::Go(Page::Inventory)).unwrap();
+        assert_eq!(inv.value, tf("rp.inv.count", &[&2]));
+        go(&mut s.menu.look.player, Page::Job);
+        assert!(pages(&s, &l).contains(&Page::Supply));
+        let labels = tips(&mut s, &l);
+        assert!(labels.contains(&t("rp.howto.tip_biz").to_owned()) && labels.contains(&t("rp.howto.tip_biz_own").to_owned()));
+        // What each page asks the server for as it opens.
+        let m = &mut s.menu.look.player;
+        m.biz_id = "b1".into();
+        let id = keys(&[("id", "b1")]);
+        for (page, want) in [
+            (Page::Businesses, Some(("rp_biz_list", Vec::new()))),
+            (Page::Business, Some(("rp_biz", id.clone()))),
+            (Page::BizManage, Some(("rp_biz_manage", id.clone()))),
+            (Page::Inventory, Some(("rp_inventory", Vec::new()))),
+            (Page::Supply, Some(("rp_supply_orders", Vec::new()))),
+            (Page::Property, Some(("rp_properties", Vec::new()))),
+            (Page::Garage, Some(("rp_vehicles", Vec::new()))),
+            (Page::CarShop, Some(("rp_car_shop", Vec::new()))),
+            (Page::Money, Some(("rp_refresh", Vec::new()))),
+            (Page::Main, None),
+            (Page::Good, None),
+            (Page::BizStaff, None),
+        ] {
+            assert_eq!(page_ask(m, page), want, "{page:?}");
+        }
+        // At a sign the mod asked for the card already: F10 asks for none.
+        m.biz_id.clear();
+        assert_eq!(page_ask(m, Page::Business), None);
+        // An empty list asked for a moment ago is loading; then it is the server's «nothing».
+        for (page, none) in [
+            (Page::Businesses, "rp.biz.none"),
+            (Page::Business, "rp.biz.card.none"),
+            (Page::BizManage, "rp.biz.manage.none"),
+            (Page::Inventory, "rp.inv.none"),
+            (Page::Supply, "rp.supply.none"),
+        ] {
+            l.rp.as_mut().unwrap().items.clear();
+            go(&mut s.menu.look.player, page);
+            s.menu.look.player.list_asked = Some(Instant::now());
+            let r = list(&s, &l).into_iter().next().unwrap();
+            assert_eq!((r.label.as_str(), r.dim, r.kind.clone()), (t("rp.list.loading"), true, Kind::Info), "{page:?}");
+            s.menu.look.player.list_asked = None;
+            assert_eq!(list(&s, &l)[0].label, t(none), "{page:?}");
+        }
+        // The card a sign opens (`open = biz`), and the kind of place on the RP map.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.open = "biz".into();
+            rp.open_seq = 1;
+        }
+        assert_eq!(asked_page(&mut s, Some(&l)), None, "the one in the file when the game began");
+        l.rp.as_mut().unwrap().open_seq = 2;
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Business));
+        let kind = |k: &str| place_kind(&linkomods::RpPlace { kind: k.into(), ..Default::default() });
+        assert_eq!(kind("business"), t("rp.place.business"));
+        assert_eq!(PLACE_KINDS.iter().position(|k| *k == "business"), PLACE_KINDS.iter().position(|k| *k == "shop").map(|at| at + 1));
+    }
+
+    #[test]
+    fn rp_businesses_list_the_card_its_goods_and_the_robbery() {
+        let _g = crate::settings::test_globals();
+        let mut l = biz_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        // The list: mine first, then the city's; the price, or my part in it.
+        go(&mut s.menu.look.player, Page::Businesses);
+        let now = list(&s, &l);
+        let picks: Vec<&str> = now.iter().filter_map(|r| if let Kind::BizGo(Page::Business, id) = &r.kind { Some(id.as_str()) } else { None }).collect();
+        assert_eq!(picks, vec!["b3", "b1", "b2"]);
+        assert_eq!((now[0].head.as_deref(), now[0].value.as_str()), (Some(t("rp.biz.mine")), t("rp.biz.role.owner")));
+        assert_eq!((now[1].head.as_deref(), now[1].value.clone()), (Some(t("rp.biz.all")), format!("$ {}", grouped(500_000))));
+        let said = [t("rp.biz.type.shop").to_owned(), "Пляж".to_owned(), t("rp.biz.city").to_owned(), tf("rp.give.dist", &[&300])].join(" · ");
+        assert_eq!(now[1].sub, said, "the city's: no «open», it always sells");
+        assert_eq!(now[2].sub, [t("rp.biz.type.bar"), "Ольга Белова", t("rp.biz.closed")].join(" · "));
+        assert!(orders(&now, "rp_biz_shift").is_empty() && orders(&now, "rp_biz_quit").is_empty(), "no job in a business: no block of it");
+        // «Работа в бизнесе»: where, the shift's switch, quitting (twice).
+        l.rp.as_mut().unwrap().biz_job = linkomods::RpBizJob { id: "b2".into(), name: "Бар «Якорь»".into(), role: "worker".into(), wage: Some(300), shift: false };
+        let now = list(&s, &l);
+        assert_eq!((now[0].head.as_deref(), now[0].value.as_str(), now[0].sub.clone()), (Some(t("rp.biz.job")), t("rp.biz.role.worker"), tf("rp.biz.wage_value", &[&grouped(300)])));
+        assert_eq!(orders(&now, "rp_biz_shift"), vec![(keys(&[("on", "1")]), false)]);
+        assert_eq!(orders(&now, "rp_biz_quit"), vec![(Vec::new(), true)]);
+        l.rp.as_mut().unwrap().biz_job.shift = true;
+        let now = list(&s, &l);
+        assert_eq!(orders(&now, "rp_biz_shift"), vec![(keys(&[("on", "0")]), false)]);
+        assert!(now.iter().any(|r| r.toggle == Some(true)));
+        l.rp.as_mut().unwrap().biz_job = Default::default();
+        // Picked: its page, of that business. Until the card comes, what the list says of it.
+        choose(&mut s, Kind::BizGo(Page::Business, "b1".into()), &a);
+        assert_eq!((s.menu.look.player.page, s.menu.look.player.biz_id.as_str()), (Page::Business, "b1"));
+        let now = list(&s, &l);
+        assert_eq!(now[0].head.as_deref(), Some("24/7 у пляжа"));
+        assert_eq!(orders(&now, "rp_mark"), vec![(keys(&[("what", "biz"), ("id", "b1")]), false)]);
+        assert_eq!(orders(&now, "rp_biz_buy"), vec![(keys(&[("id", "b1")]), true)]);
+        assert!(orders(&now, "rp_biz_rob").is_empty(), "not before the card says when it can be robbed");
+        // Another business's card is not this one's.
+        let goods = vec![
+            linkomods::RpBizGood { good: "water".into(), title: "Вода".into(), price: 50, base: Some(50), stock: None, city: true, effect: "item".into(), needs: String::new() },
+            linkomods::RpBizGood { good: "nitro1".into(), title: "Нитро".into(), price: 8000, effect: "nitro".into(), needs: "vehicle".into(), ..Default::default() },
+            linkomods::RpBizGood { good: "pistol".into(), title: "Пистолет".into(), price: 2000, stock: Some(7), effect: "weapon".into(), needs: "weapon_license".into(), ..Default::default() },
+            linkomods::RpBizGood { good: "ammo".into(), title: "Патроны".into(), price: 2000, stock: Some(7), effect: "ammo".into(), ..Default::default() },
+            linkomods::RpBizGood { good: "car".into(), title: "Машины".into(), price: 110, effect: "car".into(), ..Default::default() },
+        ];
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.biz_card = Some(linkomods::RpBizCard { id: "b2".into(), name: "Бар «Якорь»".into(), owned: true, ..Default::default() });
+            rp.biz_goods = goods.clone();
+        }
+        assert!(!list(&s, &l).iter().any(|r| matches!(r.kind, Kind::BizGo(Page::Good, _))), "its goods are not shown under b1");
+        // This one's: the goods; the city's shop says nothing of a store.
+        l.rp.as_mut().unwrap().biz_card = Some(linkomods::RpBizCard { id: "b1".into(), name: "24/7 у пляжа".into(), btype: "shop".into(), price: Some(500_000), open: true, ..Default::default() });
+        let now = list(&s, &l);
+        let water = now.iter().find(|r| r.kind == Kind::BizGo(Page::Good, "water".into())).unwrap();
+        assert_eq!((water.value.clone(), water.sub.as_str()), (format!("$ {}", grouped(50)), ""));
+        let cars = now.iter().find(|r| r.label == "Машины").unwrap();
+        assert_eq!((cars.kind.clone(), cars.value.as_str()), (Kind::Go(Page::CarShop), "110 %"), "a dealer's cars: its own page, the price in percent");
+        assert_eq!(orders(&now, "rp_biz_buy"), vec![(keys(&[("id", "b1")]), true)]);
+        assert!(!now.iter().any(|r| matches!(r.kind, Kind::BizGo(Page::BizManage, _))));
+        // The robbery at the bottom, pressed twice; not yet: when; under way: the countdown.
+        assert_eq!(order(now.last().unwrap()), Some(("rp_biz_rob", keys(&[("id", "b1")]), true)));
+        l.rp.as_mut().unwrap().biz_card.as_mut().unwrap().rob_ready_s = Some(120);
+        let now = list(&s, &l);
+        let last = now.last().unwrap();
+        assert_eq!((last.kind.clone(), last.dim, last.value.clone()), (Kind::Info, true, tf("rp.biz.rob.in", &[&left_text(120)])));
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.biz_card.as_mut().unwrap().rob_ready_s = None;
+            rp.biz_rob = "b1".into();
+            rp.biz_rob_left_s = Some(40);
+        }
+        let now = list(&s, &l);
+        let last = now.last().unwrap();
+        assert_eq!((last.label.as_str(), last.value.clone(), last.kind.clone()), (t("rp.biz.rob.going"), left_text(40), Kind::Info));
+        assert!(orders(&now, "rp_biz_rob").is_empty());
+        go(&mut s.menu.look.player, Page::Businesses);
+        assert_eq!(list(&s, &l)[0].label, t("rp.biz.rob.going"), "and on top of the list");
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.biz_rob.clear();
+            rp.biz_rob_left_s = None;
+        }
+        // An owner's business: what the store holds, «под заказ у города» once it ran out.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.biz_card = Some(linkomods::RpBizCard { id: "b2".into(), name: "Бар «Якорь»".into(), btype: "bar".into(), owned: true, owner: "Ольга Белова".into(), open: true, ..Default::default() });
+        }
+        choose(&mut s, Kind::BizGo(Page::Business, "b2".into()), &a);
+        let now = list(&s, &l);
+        assert!(orders(&now, "rp_biz_buy").is_empty(), "it has an owner");
+        assert_eq!(now.iter().find(|r| r.label == "Вода").unwrap().sub, t("rp.biz.good.to_order"));
+        assert_eq!(now.iter().find(|r| r.label == "Патроны").unwrap().sub, tf("rp.biz.good.stock", &[&7]));
+        // A good that is carried or shot: 1, 5, 10 of what the store holds; a dear purchase twice.
+        choose(&mut s, Kind::BizGo(Page::Good, "ammo".into()), &a);
+        assert_eq!((s.menu.look.player.page, s.menu.look.player.biz_item.as_str(), s.menu.look.player.biz_id.as_str()), (Page::Good, "ammo", "b2"));
+        let buy = |qty: &str| keys(&[("id", "b2"), ("good", "ammo"), ("qty", qty)]);
+        assert_eq!(orders(&list(&s, &l), "rp_goods_buy"), vec![(buy("1"), false), (buy("5"), true)], "7 in the store: not 10; $ 10 000 asks again");
+        l.rp.as_mut().unwrap().biz_goods[3].stock = Some(0);
+        assert!(orders(&list(&s, &l), "rp_goods_buy").is_empty(), "none left");
+        // To order from the city: no store to run out of.
+        choose(&mut s, Kind::BizGo(Page::Good, "water".into()), &a);
+        assert_eq!(orders(&list(&s, &l), "rp_goods_buy").len(), 3);
+        // For a vehicle: one of mine that is out of the garage.
+        choose(&mut s, Kind::BizGo(Page::Good, "nitro1".into()), &a);
+        let now = list(&s, &l);
+        assert!(orders(&now, "rp_goods_buy").is_empty());
+        assert_eq!(orders(&now, "rp_vehicles"), vec![(Vec::new(), false)]);
+        assert!(now.iter().any(|r| r.label == t("rp.biz.good.no_vehicle")));
+        l.rp.as_mut().unwrap().vehicles = vec![
+            linkomods::RpVehicle { id: "7".into(), name: "Седан".into(), state: "garage".into(), ..Default::default() },
+            linkomods::RpVehicle { id: "9".into(), name: "Купе".into(), plate: "LA 3".into(), state: "out".into(), ..Default::default() },
+        ];
+        let now = list(&s, &l);
+        assert_eq!(orders(&now, "rp_goods_buy"), vec![(keys(&[("id", "b2"), ("good", "nitro1"), ("qty", "1"), ("vehicle", "9")]), true)]);
+        // With a weapon licence only.
+        choose(&mut s, Kind::BizGo(Page::Good, "pistol".into()), &a);
+        let now = list(&s, &l);
+        assert!(orders(&now, "rp_goods_buy").is_empty());
+        assert!(now.iter().any(|r| r.dim && r.reason.as_deref() == Some(t("rp.biz.good.no_license"))));
+        l.rp.as_mut().unwrap().licenses = vec!["car".into(), "weapon".into()];
+        assert_eq!(orders(&list(&s, &l), "rp_goods_buy"), vec![(keys(&[("id", "b2"), ("good", "pistol"), ("qty", "1")]), false)], "a weapon: one, no vehicle named");
+        // Where I own or manage: «Управление», and no robbing my own.
+        assert_eq!(back_page(&mut s), Page::Business);
+        assert_eq!(back_page(&mut s), Page::Businesses);
+        l.rp.as_mut().unwrap().biz_card = Some(linkomods::RpBizCard { id: "b3".into(), name: "Мастерская".into(), btype: "workshop".into(), owned: true, open: true, mine: "owner".into(), ..Default::default() });
+        choose(&mut s, Kind::BizGo(Page::Business, "b3".into()), &a);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| r.kind == Kind::BizGo(Page::BizManage, "b3".into())));
+        assert!(orders(&now, "rp_biz_rob").is_empty() && orders(&now, "rp_biz_buy").is_empty());
+        l.rp.as_mut().unwrap().biz_card.as_mut().unwrap().mine = "worker".into();
+        let now = list(&s, &l);
+        assert!(!now.iter().any(|r| matches!(r.kind, Kind::BizGo(Page::BizManage, _))), "a worker manages nothing");
+        assert!(orders(&now, "rp_biz_rob").is_empty(), "nor robs where they work");
+        // The card a sign opened is of no list: back to the first page.
+        choose(&mut s, Kind::Go(Page::Business), &a);
+        assert_eq!(s.menu.look.player.biz_id, "");
+        assert_eq!(list(&s, &l)[0].head.as_deref(), Some("Мастерская"), "whatever card the server sent");
+        assert_eq!(back_page(&mut s), Page::Main);
+        for page in [Page::Businesses, Page::Business, Page::Good] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn rp_a_business_is_managed_its_money_store_staff_and_journal() {
+        let _g = crate::settings::test_globals();
+        let mut l = biz_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let moves = |list: &[Row]| list.iter().filter_map(|r| if let Kind::BizMoney(mv) = r.kind { Some(mv) } else { None }).collect::<Vec<_>>();
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.biz_manage = Some(linkomods::RpBizManage {
+                id: "b3".into(),
+                name: "Мастерская".into(),
+                btype: "workshop".into(),
+                role: "owner".into(),
+                open: true,
+                sell_price: Some(260_000),
+                till: Some(3000),
+                account: Some(12_000),
+                loan: Some(5000),
+                loan_max: Some(50_000),
+                tax_day: Some(1200),
+                tax_left_s: Some(2 * 86_400),
+                cap: Some(100),
+                wage_manager: Some(450),
+                wage_worker: Some(0),
+                day: linkomods::RpBizStats { sales: Some(4), revenue: Some(900), spent: Some(300) },
+                ..Default::default()
+            });
+            rp.biz_stock = vec![linkomods::RpBizStock { good: "repair".into(), title: "Ремонт".into(), cost: Some(50), base: Some(100), min: Some(70), max: Some(150), price: 100, stock: 40, incoming: 10 }];
+            rp.biz_upgrades = vec![
+                linkomods::RpBizUpgrade { what: "security".into(), title: "Охрана".into(), level: 0, max: 2, cost: Some(15_000) },
+                linkomods::RpBizUpgrade { what: "storage".into(), title: "Склад".into(), level: 2, max: 2, cost: None },
+            ];
+            rp.biz_staff = vec![
+                linkomods::RpBizStaff { passport: "222222".into(), name: "Анна Смирнова".into(), role: "manager".into(), wage: Some(450), on_shift: true, online: true },
+                linkomods::RpBizStaff { passport: "333333".into(), name: "Пётр Иванов".into(), role: "worker".into(), wage: Some(0), on_shift: false, online: false },
+            ];
+            rp.biz_orders = vec![linkomods::RpBizOrder { id: "o1".into(), state: "taken".into(), text: "Ремонт × 10".into(), cost: Some(500), fee: Some(230), age_s: Some(90), by: "Олег".into() }];
+            rp.biz_log = vec![
+                linkomods::RpBizLog { at: 100, kind: "sale".into(), who: "Олег".into(), text: "Продажа: Ремонт".into(), amount: Some(100) },
+                linkomods::RpBizLog { at: 300, kind: "tax".into(), who: String::new(), text: "Налог".into(), amount: Some(-1200) },
+            ];
+        }
+        // Another business than the one managed: nothing of it.
+        choose(&mut s, Kind::BizGo(Page::BizManage, "b1".into()), &a);
+        let now = list(&s, &l);
+        assert_eq!((now.len(), now[0].label.as_str()), (1, t("rp.biz.manage.none")));
+        // The owner's: shut and open, the money and its moves, the store, upgrades, selling.
+        choose(&mut s, Kind::BizGo(Page::BizManage, "b3".into()), &a);
+        let now = list(&s, &l);
+        assert_eq!(orders(&now, "rp_biz_open"), vec![(keys(&[("id", "b3"), ("open", "0")]), false)]);
+        assert_eq!(moves(&now), vec![BizMove::Collect, BizMove::Deposit, BizMove::Withdraw, BizMove::Loan, BizMove::Repay]);
+        let value = |label: &str| now.iter().find(|r| r.label == label).map(|r| r.value.clone());
+        assert_eq!(value(t("rp.biz.till")), Some(format!("$ {}", grouped(3000))));
+        assert_eq!(value(t("rp.biz.account")), Some(format!("$ {}", grouped(12_000))));
+        assert_eq!(value(t("rp.biz.loan.now")), Some(format!("$ {}", grouped(5000))));
+        let tax = now.iter().find(|r| r.label == t("rp.property.tax_day")).unwrap();
+        assert_eq!((tax.value.clone(), tax.sub.clone()), (format!("$ {}", grouped(1200)), tf("rp.property.paid_for", &[&days_hours(2 * 86_400)])));
+        assert!(now.iter().any(|r| r.label == t("rp.biz.unstaffed")), "open with nobody on shift");
+        let good = now.iter().find(|r| r.kind == Kind::BizGo(Page::BizGood, "repair".into())).unwrap();
+        assert_eq!(good.sub, [tf("rp.biz.good.stock", &[&40]), tf("rp.biz.stock.incoming", &[&10])].join(" · "));
+        assert!(now.iter().any(|r| r.label == "Ремонт × 10" && r.sub.starts_with(&tf("rp.biz.order.taken_by", &[&"Олег"]))));
+        assert_eq!(orders(&now, "rp_biz_upgrade"), vec![(keys(&[("id", "b3"), ("what", "security")]), true)], "the full one is not bought");
+        let day = now.iter().find(|r| r.label == t("rp.biz.stats.day")).unwrap();
+        assert_eq!((day.value.clone(), day.sub.clone()), (format!("$ {}", grouped(900)), tf("rp.biz.stats.sub", &[&4, &grouped(300)])));
+        assert!(!now.iter().any(|r| r.label == t("rp.biz.stats.week")), "the week the server did not send");
+        assert_eq!(orders(&now, "rp_biz_sell"), vec![(keys(&[("id", "b3")]), true)]);
+        assert_eq!(now.iter().find(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_biz_sell", .. })).unwrap().value, format!("$ {}", grouped(260_000)));
+        // Tax owed: nothing is taken off the account.
+        l.rp.as_mut().unwrap().biz_manage.as_mut().unwrap().tax_due = Some(500);
+        let now = list(&s, &l);
+        assert!(!moves(&now).contains(&BizMove::Withdraw) && moves(&now).contains(&BizMove::Deposit));
+        assert!(now.iter().any(|r| r.label == t("rp.biz.withdraw") && r.dim && r.reason.as_deref() == Some(t("rp.refused.tax_due"))));
+        assert_eq!(now.iter().find(|r| r.label == t("rp.property.tax_day")).unwrap().sub, tf("rp.property.debt", &[&grouped(500)]));
+        l.rp.as_mut().unwrap().biz_manage.as_mut().unwrap().tax_due = None;
+        // The amounts of each move: the presets it covers and all of it; a loan and a
+        // withdrawal are pressed twice.
+        let amounts_of = |s: &mut State, l: &Lobby, mv: BizMove| {
+            choose(s, Kind::BizMoney(mv), &a);
+            assert_eq!(s.menu.look.player.page, Page::BizAmount);
+            let now = list(s, l);
+            let out: Vec<(String, bool)> = orders(&now, mv.cmd()).into_iter().map(|(k, twice)| (format!("{}={} {}={}", k[0].0, k[0].1, k[1].0, k[1].1), twice)).collect();
+            assert_eq!(now.iter().filter(|r| matches!(r.kind, Kind::RpAct { .. })).count(), out.len(), "{mv:?}: no other order on the page");
+            assert_eq!(back_page(s), Page::BizManage);
+            out
+        };
+        let want = |sums: &[i64], twice: bool| sums.iter().map(|x| (format!("id=b3 amount={x}"), twice)).collect::<Vec<_>>();
+        assert_eq!(BizMove::Collect.cmd(), "rp_biz_collect");
+        assert_eq!(amounts_of(&mut s, &l, BizMove::Collect), want(&[1000, 3000], false), "the till's 3 000");
+        assert_eq!((BizMove::Deposit.cmd(), amounts_of(&mut s, &l, BizMove::Deposit)), ("rp_biz_deposit", want(&[1000, 5000, 20_000, 45_000], false)), "my bank's 45 000");
+        assert_eq!((BizMove::Withdraw.cmd(), amounts_of(&mut s, &l, BizMove::Withdraw)), ("rp_biz_withdraw", want(&[1000, 5000, 12_000], true)), "the account's 12 000");
+        assert_eq!((BizMove::Loan.cmd(), amounts_of(&mut s, &l, BizMove::Loan)), ("rp_biz_loan", want(&[1000, 5000, 20_000, 45_000], true)), "50 000 less the 5 000 owed");
+        assert_eq!((BizMove::Repay.cmd(), amounts_of(&mut s, &l, BizMove::Repay)), ("rp_biz_repay", want(&[1000, 5000], false)), "the loan, the account covers it");
+        l.rp.as_mut().unwrap().biz_manage.as_mut().unwrap().till = Some(0);
+        assert!(amounts_of(&mut s, &l, BizMove::Collect).is_empty(), "an empty till");
+        // A good of the store: the price a twentieth of the base down and up inside the bounds,
+        // orders for what room the store has, by a trucker and express.
+        choose(&mut s, Kind::BizGo(Page::BizGood, "repair".into()), &a);
+        let price = |p: &str| keys(&[("id", "b3"), ("good", "repair"), ("price", p)]);
+        assert_eq!(orders(&list(&s, &l), "rp_biz_price"), vec![(price("95"), false), (price("105"), false)]);
+        let order_of = |qty: &str, express: &str| (keys(&[("id", "b3"), ("good", "repair"), ("qty", qty), ("express", express)]), false);
+        let want: Vec<_> = [("10", "0"), ("25", "0"), ("50", "0"), ("10", "1"), ("25", "1"), ("50", "1")].into_iter().map(|(q, e)| order_of(q, e)).collect();
+        assert_eq!(orders(&list(&s, &l), "rp_biz_order"), want, "room for 100 − 40 − 10");
+        {
+            let st = &mut l.rp.as_mut().unwrap().biz_stock[0];
+            st.price = 70;
+            st.stock = 83;
+        }
+        assert_eq!(orders(&list(&s, &l), "rp_biz_price"), vec![(price("75"), false), (price("100"), false)], "at the least: up, and back to the base");
+        assert_eq!(orders(&list(&s, &l), "rp_biz_order"), vec![order_of("7", "0"), order_of("7", "1")], "what fills the store");
+        l.rp.as_mut().unwrap().biz_stock[0].stock = 90;
+        let now = list(&s, &l);
+        assert!(orders(&now, "rp_biz_order").is_empty() && now.iter().any(|r| r.label == t("rp.biz.order.full")));
+        assert_eq!(back_page(&mut s), Page::BizManage);
+        // The staff: dismissed (twice), hired by the passport's number, the wages by 50.
+        choose(&mut s, Kind::Go(Page::BizStaff), &a);
+        let now = list(&s, &l);
+        let fire = |passport: &str| (keys(&[("id", "b3"), ("passport", passport)]), true);
+        assert_eq!(orders(&now, "rp_biz_fire"), vec![fire("222222"), fire("333333")]);
+        let hires: Vec<&Write> = now.iter().filter_map(|r| if let Kind::WriteTo(w) = &r.kind { Some(w) } else { None }).collect();
+        assert_eq!(hires, vec![&Write::Hire { id: "b3".into(), role: "worker" }, &Write::Hire { id: "b3".into(), role: "manager" }]);
+        let wage = |role: &str, to: &str| (keys(&[("id", "b3"), ("role", role), ("wage", to)]), false);
+        assert_eq!(orders(&now, "rp_biz_wage"), vec![wage("manager", "400"), wage("manager", "500"), wage("worker", "50")], "no wage under 0");
+        let (cmd, sent, _) = write_order(&Write::Hire { id: "b3".into(), role: "worker" }, "44 44 44").unwrap();
+        assert_eq!((cmd, sent), ("rp_biz_hire", keys(&[("id", "b3"), ("passport", "444444"), ("role", "worker")])));
+        assert_eq!(write_order(&Write::Hire { id: "b3".into(), role: "worker" }, "4444"), Err(t("rp.write.bad_passport").to_owned()));
+        assert_eq!(Write::Hire { id: "b3".into(), role: "worker" }.home(), Page::BizStaff);
+        assert_eq!(back_page(&mut s), Page::BizManage);
+        // The journal: the newest first, and the server asked for more of it.
+        choose(&mut s, Kind::Go(Page::BizLog), &a);
+        let now = list(&s, &l);
+        assert_eq!((now[0].label.as_str(), now[0].value.clone(), now[0].value_tone), ("Налог", format!("− $ {}", grouped(1200)), Some(BAD)));
+        assert_eq!((now[1].label.as_str(), now[1].value.clone(), now[1].value_tone), ("Продажа: Ремонт", format!("+ $ {}", grouped(100)), Some(OK)));
+        assert_eq!(orders(&now, "rp_biz_log"), vec![(keys(&[("id", "b3")]), false)]);
+        for page in [Page::BizManage, Page::BizGood, Page::BizStaff, Page::BizLog] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
+        choose(&mut s, Kind::BizMoney(BizMove::Loan), &a);
+        assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some());
+        // A manager: the till to the account, prices and orders, workers; not the owner's money,
+        // upgrades, wages, a manager's place, the sale.
+        l.rp.as_mut().unwrap().biz_manage.as_mut().unwrap().role = "manager".into();
+        go(&mut s.menu.look.player, Page::BizManage);
+        let now = list(&s, &l);
+        assert_eq!(moves(&now), vec![BizMove::Collect]);
+        assert!(orders(&now, "rp_biz_sell").is_empty() && orders(&now, "rp_biz_upgrade").is_empty());
+        assert_eq!(orders(&now, "rp_biz_open").len(), 1);
+        go(&mut s.menu.look.player, Page::BizStaff);
+        let now = list(&s, &l);
+        assert_eq!(orders(&now, "rp_biz_fire"), vec![fire("333333")], "workers only");
+        assert!(orders(&now, "rp_biz_wage").is_empty());
+        assert_eq!(now.iter().filter(|r| matches!(r.kind, Kind::WriteTo(_))).count(), 1);
+        // What is asked for once the server took an order; a business sold leaves its pages.
+        let m = &mut s.menu.look.player;
+        assert_eq!(follow_up(m, "rp_biz_buy"), Some(("rp_biz", keys(&[("id", "b3")]))));
+        assert_eq!(follow_up(m, "rp_goods_buy"), Some(("rp_biz", keys(&[("id", "b3")]))));
+        assert_eq!(follow_up(m, "rp_biz_sell"), Some(("rp_biz_list", Vec::new())));
+        assert_eq!(follow_up(m, "rp_biz_quit"), Some(("rp_biz_list", Vec::new())));
+        assert_eq!(follow_up(m, "rp_supply_take"), Some(("rp_supply_orders", Vec::new())));
+        assert_eq!(follow_up(m, "rp_supply_drop"), Some(("rp_supply_orders", Vec::new())));
+        assert_eq!(follow_up(m, "rp_biz_price"), None, "the server sends the managed business again by itself");
+        assert_eq!(follow_up(m, "rp_property_buy"), None);
+        let _ = rp_sent(m, 81, "rp_biz_price", "цена".into());
+        l.rp.as_mut().unwrap().answer = "81:rp_biz_price:ok".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!(s.menu.look.player.page, Page::BizStaff, "another order's ok leaves the page");
+        let _ = rp_sent(&mut s.menu.look.player, 82, "rp_biz_sell", "продано".into());
+        l.rp.as_mut().unwrap().answer = "82:rp_biz_sell:error:orders_open".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!((s.menu.look.player.page, s.menu.note.clone()), (Page::BizStaff, Some(super::super::rp::refusal("orders_open"))), "refused: still here");
+        let _ = rp_sent(&mut s.menu.look.player, 83, "rp_biz_sell", "продано".into());
+        l.rp.as_mut().unwrap().answer = "83:rp_biz_sell:ok".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!((s.menu.look.player.page, s.menu.note.as_deref()), (Page::Businesses, Some("продано")));
+    }
+
+    #[test]
+    fn rp_the_inventory_is_used_and_a_trucker_takes_supplies() {
+        let _g = crate::settings::test_globals();
+        let mut l = biz_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.inventory_max = Some(20);
+            rp.items = vec![
+                linkomods::RpItem { item: "medkit".into(), title: "Аптечка".into(), n: 2, effect: "heal".into(), amount: Some(50) },
+                linkomods::RpItem { item: "gone".into(), title: "Кончилось".into(), n: 0, ..Default::default() },
+                linkomods::RpItem { item: "kit".into(), title: String::new(), n: 1, effect: "repair".into(), amount: None },
+            ];
+            rp.supply = vec![
+                linkomods::RpSupply { id: "s1".into(), biz: "b1".into(), name: "24/7 у пляжа".into(), btype: "shop".into(), units: Some(25), fee: Some(410), dist_m: Some(1800), age_s: Some(120) },
+                linkomods::RpSupply { id: "s2".into(), biz: "b2".into(), name: "Бар «Якорь»".into(), fee: Some(300), ..Default::default() },
+            ];
+        }
+        // The inventory: how much it holds, then each thing with what using it does.
+        go(&mut s.menu.look.player, Page::Inventory);
+        let now = list(&s, &l);
+        assert_eq!((now[0].label.as_str(), now[0].value.as_str()), (t("rp.inv.max"), "20"));
+        assert_eq!((now[1].label.as_str(), now[1].value.clone(), now[1].sub.clone()), ("Аптечка", tf("rp.inv.count", &[&2]), tf("rp.inv.effect.heal", &[&50])));
+        assert_eq!((now[2].label.as_str(), now[2].sub.as_str()), ("kit", t("rp.inv.effect.repair")));
+        assert_eq!(orders(&now, "rp_item_use"), vec![(keys(&[("item", "medkit")]), false), (keys(&[("item", "kit")]), false)], "none of what ran out");
+        assert_eq!(back_page(&mut s), Page::Main);
+        // Supplies: «Работа» leads there; each open one is taken.
+        go(&mut s.menu.look.player, Page::Job);
+        let to = list(&s, &l).into_iter().find(|r| r.kind == Kind::Go(Page::Supply)).unwrap();
+        assert_eq!(to.value, "");
+        go(&mut s.menu.look.player, Page::Supply);
+        let now = list(&s, &l);
+        assert_eq!(orders(&now, "rp_supply_take"), vec![(keys(&[("id", "s1")]), false), (keys(&[("id", "s2")]), false)]);
+        assert!(orders(&now, "rp_supply_drop").is_empty());
+        let said = [t("rp.biz.type.shop").to_owned(), tf("rp.supply.units", &[&25]), tf("rp.give.dist", &[&1800]), tf("rp.supply.age", &[&left_text(120)])].join(" · ");
+        assert_eq!((now[0].value.clone(), now[0].sub.clone()), (format!("$ {}", grouped(410)), said));
+        // One taken: it is given up here; no other is taken meanwhile.
+        l.rp.as_mut().unwrap().supply_mine = "s2".into();
+        let now = list(&s, &l);
+        assert_eq!((now[0].head.as_deref(), now[0].label.as_str(), now[0].value.clone()), (Some(t("rp.supply.mine")), "Бар «Якорь»", format!("$ {}", grouped(300))));
+        assert_eq!(orders(&now, "rp_supply_drop"), vec![(Vec::new(), false)]);
+        assert!(orders(&now, "rp_supply_take").is_empty());
+        let other = now.iter().find(|r| r.label == "24/7 у пляжа").unwrap();
+        assert_eq!((other.kind.clone(), other.dim, other.reason.as_deref()), (Kind::Info, true, Some(t("rp.supply.busy"))));
+        // The server lists the open ones only: mine is still said, by its number.
+        l.rp.as_mut().unwrap().supply.clear();
+        let now = list(&s, &l);
+        assert_eq!(now[0].label, tf("rp.supply.number", &[&"s2"]));
+        assert_eq!(orders(&now, "rp_supply_drop").len(), 1);
+        assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some());
+        assert_eq!(back_page(&mut s), Page::Job);
+        let to = list(&s, &l).into_iter().find(|r| r.kind == Kind::Go(Page::Supply)).unwrap();
+        assert_eq!(to.value, t("rp.supply.hauling"));
+        go(&mut s.menu.look.player, Page::Inventory);
+        assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some());
     }
 
     /// Backspace's page: [`back`], and where it went.
