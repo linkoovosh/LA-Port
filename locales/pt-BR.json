@@ -2911,6 +2911,20 @@
         "rp.refused.wrong_station": "Esta é a delegacia de outro departamento: vá à sua.",
         "rp.refused.out_of_zone": "Esta é a zona de outro departamento.",
         "rp.refused.dept_too_far": "Vá ao estacionamento ou à doca de serviço da sua delegacia.",
-        "rp.refused.division_license": "O policial precisa passar antes na prova da academia da divisão."
+        "rp.refused.division_license": "O policial precisa passar antes na prova da academia da divisão.",
+        "look.apply.label": "Aplicar alterações",
+        "look.apply.about": "Os valores escolhidos ficam marcados como «alterado» e só valem com este botão (ou Ctrl+S). O que funciona na hora é aplicado na hora; o que precisa reiniciar é salvo e vale no próximo início do jogo.",
+        "look.apply.none": "sem alterações",
+        "look.apply.count": "alterações: {0}",
+        "look.apply.changed": "alterado",
+        "look.apply.done": "Configurações aplicadas ✓ ({0})",
+        "look.apply.later": "Vale no próximo início: {0}.",
+        "look.apply.title": "Configurações",
+        "look.apply.nothing": "Nada para aplicar: sem alterações.",
+        "look.leave.title": "Aplicar as alterações?",
+        "look.leave.text": "{0} configurações alteradas e ainda não aplicadas.",
+        "look.leave.apply": "Aplicar",
+        "look.leave.discard": "Descartar",
+        "look.leave.stay": "Ficar"
     }
 }

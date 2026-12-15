@@ -2915,6 +2915,20 @@
         "rp.refused.wrong_station": "Das ist die Wache einer anderen Behörde: geh zu deiner.",
         "rp.refused.out_of_zone": "Das ist die Zone einer anderen Behörde.",
         "rp.refused.dept_too_far": "Geh zum Dienstparkplatz oder Steg deiner Wache.",
-        "rp.refused.division_license": "Der Beamte muss zuerst den Akademietest der Abteilung bestehen."
+        "rp.refused.division_license": "Der Beamte muss zuerst den Akademietest der Abteilung bestehen.",
+        "look.apply.label": "Änderungen übernehmen",
+        "look.apply.about": "Gewählte Werte sind als «geändert» markiert und wirken erst mit diesem Knopf (oder Strg+S). Was sofort geht, gilt sofort; was einen Neustart braucht, wird gespeichert und gilt beim nächsten Spielstart.",
+        "look.apply.none": "keine Änderungen",
+        "look.apply.count": "Änderungen: {0}",
+        "look.apply.changed": "geändert",
+        "look.apply.done": "Einstellungen übernommen ✓ ({0})",
+        "look.apply.later": "Gilt beim nächsten Start: {0}.",
+        "look.apply.title": "Einstellungen",
+        "look.apply.nothing": "Nichts zu übernehmen: keine Änderungen.",
+        "look.leave.title": "Änderungen übernehmen?",
+        "look.leave.text": "{0} Einstellungen geändert und noch nicht übernommen.",
+        "look.leave.apply": "Übernehmen",
+        "look.leave.discard": "Verwerfen",
+        "look.leave.stay": "Bleiben"
     }
 }

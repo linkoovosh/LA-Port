@@ -2912,6 +2912,20 @@
         "rp.refused.wrong_station": "Questa è la stazione di un altro dipartimento: vai alla tua.",
         "rp.refused.out_of_zone": "Questa è la zona di un altro dipartimento.",
         "rp.refused.dept_too_far": "Vai al parcheggio di servizio o al molo della tua stazione.",
-        "rp.refused.division_license": "L'agente deve prima superare il test dell'accademia della divisione."
+        "rp.refused.division_license": "L'agente deve prima superare il test dell'accademia della divisione.",
+        "look.apply.label": "Applica modifiche",
+        "look.apply.about": "I valori scelti sono segnati come «modificato» e hanno effetto solo con questo pulsante (o Ctrl+S). Ciò che funziona subito si applica subito; ciò che richiede un riavvio viene salvato e si applica al prossimo avvio del gioco.",
+        "look.apply.none": "nessuna modifica",
+        "look.apply.count": "modifiche: {0}",
+        "look.apply.changed": "modificato",
+        "look.apply.done": "Impostazioni applicate ✓ ({0})",
+        "look.apply.later": "Si applica al prossimo avvio: {0}.",
+        "look.apply.title": "Impostazioni",
+        "look.apply.nothing": "Niente da applicare: nessuna modifica.",
+        "look.leave.title": "Applicare le modifiche?",
+        "look.leave.text": "{0} impostazioni modificate e non ancora applicate.",
+        "look.leave.apply": "Applica",
+        "look.leave.discard": "Annulla",
+        "look.leave.stay": "Resta"
     }
 }

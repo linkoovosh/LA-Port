@@ -21,7 +21,7 @@ use larp_game::settings::{Page, When};
 use crate::modules::gameinput::mouse;
 
 use super::State;
-use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, UP};
+use super::menu::{self, APPLY, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, UP};
 
 /// LinkoArts: the player menu of a LinkoArts server, on Home.
 pub(super) mod player;
@@ -51,6 +51,8 @@ pub(super) struct Place {
     scroll: Vec<f32>,
     /// Asking whether to reset the tab's options to their defaults.
     ask_reset: bool,
+    /// LinkoArts: leaving with options picked and not applied: «Применить / Отменить / Остаться».
+    ask_leave: bool,
     /// Choosing a value of the row from its list (Enter opened it): the
     /// value the cursor is on.
     pub(super) choosing: Option<usize>,
@@ -98,6 +100,9 @@ pub(super) enum Item {
     Recommend,
     /// Starts the game again (two presses).
     Restart,
+    /// LinkoArts: «Применить изменения»: the options picked on the tabs written and given to the
+    /// game (`menu::apply_pending`).
+    Apply,
     /// Keyboard driving.
     KeyboardDriving,
     /// LinkoArts: a mod LinkoArts Launcher switched on (`menu::linkomods`): its keys
@@ -423,9 +428,30 @@ fn tabs(s: &State) -> Vec<Tab> {
     }
     for t in &mut tabs {
         t.sections.retain(|s| !s.items.is_empty());
+        if t.sections.iter().any(|s| s.items.iter().any(|i| matches!(i, Item::Opt(_)))) {
+            t.sections[0].items.insert(0, Item::Apply);
+        }
     }
     tabs.retain(|t| !t.sections.is_empty());
     tabs
+}
+
+/// LinkoArts: leaving the menu asks first (`menu::ask_leave`).
+pub(super) fn ask_leave(s: &mut State) {
+    s.menu.look.choosing = None;
+    s.menu.look.ask_reset = false;
+    s.menu.look.ask_leave = true;
+}
+
+/// «Применить изменения»: what it says in the panel, and a notice over the game for after it.
+fn apply(s: &mut State) {
+    match menu::apply_pending(s) {
+        Some(said) => {
+            hud::push(s, hud::Kind::Ok, t("look.apply.title").to_owned(), said.clone(), std::time::Instant::now());
+            s.menu.note = Some(said);
+        }
+        None => s.menu.note = Some(t("look.apply.nothing").to_owned()),
+    }
 }
 
 fn rows(tab: &Tab) -> Vec<Item> {
@@ -441,7 +467,7 @@ fn t(key: &str) -> &str {
 /// the help lists them; none for a row whose value is not chosen here.
 fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
     match *item {
-        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(s.opts[o].wanted))),
+        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(menu::shown(s, o)))),
         Item::Style => Some((2, usize::from(menu::classic(s)))),
         Item::Text => Some((TEXTS.len(), TEXTS.iter().position(|t| t.0 == text_size(s).0).unwrap_or(0))),
         Item::Heap => {
@@ -475,11 +501,7 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
 /// The row given its value `to`, an index as [`values_of`] counts.
 fn set_to(s: &mut State, item: Item, to: usize) {
     match item {
-        Item::Opt(o) => {
-            if menu::index(s.opts[o].wanted) != to {
-                menu::change(s, o, menu::pick(to));
-            }
-        }
+        Item::Opt(o) => menu::pick_pending(s, o, menu::pick(to)),
         Item::Style => {
             if (to == 1) != menu::classic(s) {
                 menu::switch_style(s);
@@ -538,6 +560,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
             new_lobby(s);
         }
         Item::Restart
+        | Item::Apply
         | Item::Export
         | Item::Import
         | Item::Mod(_)
@@ -578,6 +601,27 @@ pub(super) fn act_on(s: &mut State, act: u32) {
     let armed = s.menu.note.as_deref() == Some(t("look.restart.again"));
     let armed_keys = s.menu.note.as_deref().is_some_and(|n| n.starts_with("Ещё раз: все клавиши") || n.starts_with("Once more: every key"));
     s.menu.note = None;
+    // LinkoArts: leaving with options not applied: apply (Enter), drop them (X), or stay (back).
+    if s.menu.look.ask_leave {
+        if act & (CONFIRM | APPLY) != 0 {
+            s.menu.look.ask_leave = false;
+            apply(s);
+            menu::close(s);
+        } else if act & RESET != 0 {
+            s.menu.look.ask_leave = false;
+            menu::discard_pending(s);
+            menu::close(s);
+        } else if act & BACK != 0 {
+            s.menu.look.ask_leave = false;
+        }
+        return;
+    }
+    if act & APPLY != 0 {
+        s.menu.look.choosing = None;
+        s.menu.look.ask_reset = false;
+        apply(s);
+        return;
+    }
     // Reset the tab? Yes or no, nothing else.
     if s.menu.look.ask_reset {
         if act & CONFIRM != 0 {
@@ -585,7 +629,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 if let Item::Opt(o) = *item
                     && s.opts[o].env.is_none()
                 {
-                    menu::change(s, o, None);
+                    menu::pick_pending(s, o, None);
                 }
             }
             s.menu.look.ask_reset = false;
@@ -643,6 +687,11 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             Some(Item::Recommend) => {
                 if act & CONFIRM != 0 {
                     super::recommend::open(s, false);
+                }
+            }
+            Some(Item::Apply) => {
+                if act & CONFIRM != 0 {
+                    apply(s);
                 }
             }
             Some(Item::Restart) => {
@@ -921,17 +970,17 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             }
             Some(&Item::Opt(o)) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
-                None if act & RESET != 0 => menu::change(s, o, None),
+                None if act & RESET != 0 => menu::pick_pending(s, o, None),
                 None => {
                     let count = s.opts[o].def.choices.len() + 1;
-                    let now = menu::index(s.opts[o].wanted);
+                    let now = menu::index(menu::shown(s, o));
                     let next = if back { (now + count - 1) % count } else { (now + 1) % count };
-                    menu::change(s, o, menu::pick(next));
+                    menu::pick_pending(s, o, menu::pick(next));
                 }
             },
             None => {}
         }
-    } else if act & BACK != 0 {
+    } else if act & BACK != 0 && !menu::ask_leave(s) {
         menu::close(s);
     }
 }
@@ -1022,6 +1071,9 @@ struct Words {
     reset_text: String,
     yes: String,
     no: String,
+    /// LinkoArts: the question's third button (X), empty for none: «Отменить» when leaving with
+    /// options not applied.
+    other: String,
 }
 
 /// LinkoArts: words as written, as LinkoArts Launcher shows them (Darner's look was capitals).
@@ -1129,6 +1181,11 @@ fn view(s: &mut State) -> View {
                     dim: false,
                     pending: false,
                 },
+                Item::Apply => {
+                    let n = menu::pending_count(s);
+                    let value = if n == 0 { t("look.apply.none").to_owned() } else { larp_core::i18n::format("look.apply.count", &[&n]) };
+                    Line::Row { label: t("look.apply.label").to_owned(), value: value.clone(), values: vec![value], control: Control::Choice, dim: n == 0, pending: n > 0 }
+                }
                 Item::Restart => Line::Row {
                     label: t("look.restart.label").to_owned(),
                     value: t("look.restart.value").to_owned(),
@@ -1530,15 +1587,21 @@ fn view(s: &mut State) -> View {
                                 .chain((0..opt.def.choices.len()).map(|i| opt.display_text(Some(i))))
                                 .collect();
                             let texts: Vec<&str> = opt.def.choices.iter().map(|c| c.text).collect();
-                            let control = match opt.wanted {
+                            let shown = menu::shown(s, o);
+                            let control = match shown {
                                 Some(i) if texts == ["off", "on"] => Control::Switch(i == 1),
                                 _ => Control::Choice,
                             };
-                            let pending = opt.wanted != opt.running && matches!(opt.when(s.live), When::Start(_));
-                            pending_any |= pending;
+                            let restart = opt.wanted != opt.running && matches!(opt.when(s.live), When::Start(_));
+                            pending_any |= restart;
+                            // LinkoArts: picked and not applied yet: said beside the value.
+                            let changed = shown != opt.wanted;
                             let values: Vec<String> = values.into_iter().enumerate().map(|(j, v)| with_size(s, opt, j.checked_sub(1), v)).collect();
-                            let value = with_size(s, opt, opt.wanted, opt.display_text(opt.wanted));
-                            Line::Row { label, value, values, control, dim: unused(s, opt), pending }
+                            let mut value = with_size(s, opt, shown, opt.display_text(shown));
+                            if changed {
+                                value = format!("{value} · {}", t("look.apply.changed"));
+                            }
+                            Line::Row { label, value, values, control, dim: unused(s, opt), pending: restart || changed }
                         }
                     }
                 }
@@ -1571,6 +1634,12 @@ fn view(s: &mut State) -> View {
         Some(Item::Recommend) => (
             t("recommend.row.label").to_owned(),
             t("recommend.row.about").to_owned(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        Some(Item::Apply) => (
+            t("look.apply.label").to_owned(),
+            t("look.apply.about").to_owned(),
             Vec::new(),
             Vec::new(),
         ),
@@ -1663,8 +1732,9 @@ fn view(s: &mut State) -> View {
                 Some(d) if !d.is_empty() => format!("{whose}: {d}"),
                 _ => whose.to_owned(),
             };
-            let mut options = vec![(with_size(s, opt, None, default_text), opt.wanted.is_none())];
-            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
+            let picked = menu::shown(s, o);
+            let mut options = vec![(with_size(s, opt, None, default_text), picked.is_none())];
+            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), picked == Some(i))));
             let mut notes = Vec::new();
             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {
                 let (w, h) = output_size(s);
@@ -1947,6 +2017,7 @@ fn view(s: &mut State) -> View {
     if tabs[tab].sections.iter().any(|s| s.title == t("look.section.untested")) {
         notes.push(format!("\t{}", t("menu.page_about.untested")));
     }
+    let leave = s.menu.look.ask_leave;
     let foot_note = match &s.menu.note {
         Some(note) => Some(note.clone()),
         None if pending_any => Some(t("look.pending_restart").to_owned()),
@@ -1971,7 +2042,7 @@ fn view(s: &mut State) -> View {
         notes,
         foot_note,
         pad: s.menu.look.pad,
-        ask_reset: s.menu.look.ask_reset,
+        ask_reset: s.menu.look.ask_reset || s.menu.look.ask_leave,
         see: menu::see(s),
         text: text_size(s).2,
         words: Words {
@@ -1983,10 +2054,11 @@ fn view(s: &mut State) -> View {
                 (upper(t("look.foot.select"), chinese), 'A'),
                 (upper(t("look.foot.back"), chinese), 'B'),
             ],
-            reset_title: upper(t("look.reset.title"), chinese),
-            reset_text: t("look.reset.text").to_owned(),
-            yes: upper(t("look.reset.yes"), chinese),
-            no: upper(t("look.reset.no"), chinese),
+            reset_title: upper(t(if leave { "look.leave.title" } else { "look.reset.title" }), chinese),
+            reset_text: if leave { larp_core::i18n::format("look.leave.text", &[&menu::pending_count(s)]) } else { t("look.reset.text").to_owned() },
+            yes: upper(t(if leave { "look.leave.apply" } else { "look.reset.yes" }), chinese),
+            no: upper(t(if leave { "look.leave.stay" } else { "look.reset.no" }), chinese),
+            other: if leave { upper(t("look.leave.discard"), chinese) } else { String::new() },
         },
     }
 }
@@ -2388,7 +2460,7 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
     if s.menu.look.player.open {
         return player::mouse(s, ev);
     }
-    let busy = s.menu.look.ask_reset;
+    let busy = s.menu.look.ask_reset || s.menu.look.ask_leave;
     match ev {
         MouseEvent::Back => {
             act_on(s, BACK);
@@ -2412,10 +2484,11 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
             s.menu.look.pad = false;
             let Some(spot) = spot_at(x, y) else { return false };
             if busy {
-                // The reset question: its two buttons only.
+                // The reset question, or leaving with options not applied: its buttons only.
                 match spot {
                     Spot::Button('A') => act_on(s, CONFIRM),
                     Spot::Button('B') => act_on(s, BACK),
+                    Spot::Button('X') => act_on(s, RESET),
                     _ => return false,
                 }
                 return true;
@@ -3291,6 +3364,12 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
         let end = right;
         right = foot_button(&mut c, geo, right, foot_mid, &v.words.no, 'B', v.pad, foot_px);
         hits.push(([right - geo.s(8.0), foot_mid - geo.s(26.0), end + geo.s(8.0), foot_mid + geo.s(26.0)], Spot::Button('B')));
+        if !v.words.other.is_empty() {
+            right -= geo.s(36.0);
+            let end = right;
+            right = foot_button(&mut c, geo, right, foot_mid, &v.words.other, 'X', v.pad, foot_px);
+            hits.push(([right - geo.s(8.0), foot_mid - geo.s(26.0), end + geo.s(8.0), foot_mid + geo.s(26.0)], Spot::Button('X')));
+        }
         right -= geo.s(36.0);
         let end = right;
         let start = foot_button(&mut c, geo, right, foot_mid, &v.words.yes, 'A', v.pad, foot_px);
@@ -3515,6 +3594,7 @@ pub(super) mod tests {
                 reset_text: "text".into(),
                 yes: "YES".into(),
                 no: "NO".into(),
+                other: String::new(),
             },
         }
     }
@@ -3623,6 +3703,7 @@ pub(super) mod tests {
             reset_text: "Все настройки вкладки вернутся к значениям по умолчанию.".into(),
             yes: "Да".into(),
             no: "Нет".into(),
+            other: String::new(),
         };
         let tabs: Vec<String> =
             ["Экран", "Linkomods", "Управление", "Интерфейс", "Память", "Апскейлинг", "Кадры", "Качество"].map(String::from).to_vec();
@@ -3799,6 +3880,7 @@ pub(super) mod tests {
             reset_text: String::new(),
             yes: String::new(),
             no: String::new(),
+            other: String::new(),
         };
         for (name, edit, picked_item, preview) in [
             ("f10-server-novyi", "free", Item::Editor, false),

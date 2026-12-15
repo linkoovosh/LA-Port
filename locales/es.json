@@ -2913,6 +2913,20 @@
         "rp.refused.wrong_station": "Esta es la comisaría de otro departamento: ve a la tuya.",
         "rp.refused.out_of_zone": "Esta es la zona de otro departamento.",
         "rp.refused.dept_too_far": "Ve al aparcamiento de servicio o al muelle de tu comisaría.",
-        "rp.refused.division_license": "El agente debe aprobar antes el examen de la academia de la división."
+        "rp.refused.division_license": "El agente debe aprobar antes el examen de la academia de la división.",
+        "look.apply.label": "Aplicar cambios",
+        "look.apply.about": "Los valores elegidos se marcan como «cambiado» y solo surten efecto con este botón (o Ctrl+S). Lo que funciona al momento se aplica al momento; lo que necesita reiniciar se guarda y se aplica al próximo inicio del juego.",
+        "look.apply.none": "sin cambios",
+        "look.apply.count": "cambios: {0}",
+        "look.apply.changed": "cambiado",
+        "look.apply.done": "Ajustes aplicados ✓ ({0})",
+        "look.apply.later": "Se aplica en el próximo inicio: {0}.",
+        "look.apply.title": "Ajustes",
+        "look.apply.nothing": "Nada que aplicar: no hay cambios.",
+        "look.leave.title": "¿Aplicar los cambios?",
+        "look.leave.text": "{0} ajustes cambiados y aún sin aplicar.",
+        "look.leave.apply": "Aplicar",
+        "look.leave.discard": "Descartar",
+        "look.leave.stay": "Quedarse"
     }
 }

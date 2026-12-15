@@ -31,6 +31,8 @@ pub const FIRST_PERSON: u32 = 0x200;
 pub const RESET: u32 = 0x400;
 /// Every option of the tab back to its default, asked first (Y on a pad, F).
 pub const RESET_ALL: u32 = 0x800;
+/// LinkoArts: «Применить изменения» (Ctrl+S): the options picked in the new look applied.
+pub const APPLY: u32 = 0x1000;
 
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -205,6 +207,13 @@ pub(super) struct Menu {
     pub(super) review: Option<super::recommend::Review>,
     /// The first start's question waits for the title's first poll of its input.
     pub(super) prompt_due: bool,
+    /// LinkoArts: the options picked in the new look and not applied yet: option, its pick. The
+    /// file and the title get them at «Применить изменения» ([`apply_pending`]).
+    pub(super) pending: std::collections::BTreeMap<usize, Pick>,
+    /// LinkoArts: `settings.ini`, `menu_style.ini` and `controls.ini` as last seen (when written,
+    /// how long), and when they were looked at ([`watch`]).
+    files: [Option<(std::time::SystemTime, u64)>; 3],
+    files_at: Option<Instant>,
 }
 
 /// The menu's own file as it stands: read once, then as changed.
@@ -396,6 +405,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         return false;
     };
     let now = Instant::now();
+    watch(s, now);
     s.menu.last_pad_buttons = pad_buttons;
     let before = s.menu.last_vks.clone();
     s.menu.last_vks.clear();
@@ -745,7 +755,11 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
             s.menu.swallow = None;
             show(s);
         } else if !open_requested {
-            close(s);
+            if ask_leave(s) {
+                show(s);
+            } else {
+                close(s);
+            }
         }
         return true;
     }
@@ -1203,8 +1217,21 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
         Ok(()) => format!("written to {}", s.path.display()),
         Err(e) => format!("not written to {} ({e})", s.path.display()),
     };
+    let when = give(s, o, to);
+    println!(
+        "settings       menu: {} {} -> {}, {when}; {saved}",
+        def.key,
+        was,
+        s.opts[o].text(to)
+    );
+}
+
+/// Option `o`, whose file value is `to` now, given to the title: at once, at its frame reset or
+/// at the next start, as the option takes effect; what says which.
+fn give(s: &mut State, o: usize, to: Pick) -> String {
+    let def = s.opts[o].def;
     let opt = &mut s.opts[o];
-    let when = match opt.when(s.live) {
+    match opt.when(s.live) {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
             super::ours(def.target, to.map(|i| def.choices[i].value));
@@ -1226,13 +1253,136 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
             .to_owned()
         }
         When::Start(why) => format!("at the next start ({why})"),
-    };
-    println!(
-        "settings       menu: {} {} -> {}, {when}; {saved}",
-        def.key,
-        was,
-        opt.text(to)
-    );
+    }
+}
+
+/// LinkoArts: how often the settings files are looked at for another program's write.
+const WATCH_EVERY: Duration = Duration::from_millis(1500);
+
+/// A file's time of writing and length, if it is there.
+fn stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// LinkoArts: about every [`WATCH_EVERY`], `settings.ini`, `menu_style.ini` and `controls.ini`
+/// looked at; one written since (by LinkoArts Launcher while the game runs, or by the menu
+/// itself, which reads back as it was) is read again: the options take effect as they do when
+/// picked (or at the next start, as the menu says), the menu's style at once, the keys at once.
+/// Nothing is written in answer, so the launcher and the game never write over each other in turn.
+pub(super) fn watch(s: &mut State, now: Instant) {
+    if s.menu.files_at.is_some_and(|at| now.saturating_duration_since(at) < WATCH_EVERY) {
+        return;
+    }
+    s.menu.files_at = Some(now);
+    // The controls' store is locked after the settings' state (as every key edit from the menu does).
+    let paths = [s.path.clone(), super::menu_path(&s.path), mouse::controls_path()];
+    for (i, path) in paths.iter().enumerate() {
+        let seen = stamp(path);
+        let before = std::mem::replace(&mut s.menu.files[i], seen);
+        // The first look only notes them: the start read them already.
+        if before.is_none() || before == seen || seen.is_none() {
+            continue;
+        }
+        match i {
+            0 => reload_settings(s),
+            1 => s.menu.values = None,
+            _ => {
+                if mouse::reload_controls() {
+                    println!("settings       controls.ini changed by another program, its keys taken");
+                }
+            }
+        }
+        if s.menu.open {
+            show(s);
+        }
+    }
+}
+
+/// LinkoArts: `settings.ini` read again ([`watch`]): each option whose value it changed takes
+/// effect as when picked ([`give`]); a pick not applied yet that the file now has is dropped.
+fn reload_settings(s: &mut State) {
+    let Ok(text) = super::read_text(&s.path) else { return };
+    let file = file::File::parse(&text);
+    let mut now: Vec<Pick> = vec![None; s.opts.len()];
+    for e in file.entries() {
+        if super::LAYER_KEYS.contains(&e.key) {
+            continue;
+        }
+        if let Some(o) = s.opts.iter().position(|o| o.def.key == e.key) {
+            now[o] = super::parse(s.opts[o].def, e.value).unwrap_or(s.opts[o].wanted);
+        }
+    }
+    s.file = file;
+    for (o, to) in now.into_iter().enumerate() {
+        if to == s.opts[o].wanted {
+            continue;
+        }
+        let was = s.opts[o].text(s.opts[o].wanted);
+        s.opts[o].wanted = to;
+        if s.menu.pending.get(&o) == Some(&to) {
+            s.menu.pending.remove(&o);
+        }
+        let when = give(s, o, to);
+        println!("settings       {}: {} {} -> {}, by another program, {when}", s.path.display(), s.opts[o].def.key, was, s.opts[o].text(to));
+    }
+}
+
+/// The pick option `o` shows: the one picked and not applied yet, else the file's.
+pub(super) fn shown(s: &State, o: usize) -> Pick {
+    s.menu.pending.get(&o).copied().unwrap_or(s.opts[o].wanted)
+}
+
+/// Option `o` picked as `to` in the new look: held until «Применить изменения»; picking the file's
+/// value again takes the change back.
+pub(super) fn pick_pending(s: &mut State, o: usize, to: Pick) {
+    if to == s.opts[o].wanted {
+        s.menu.pending.remove(&o);
+    } else {
+        s.menu.pending.insert(o, to);
+    }
+}
+
+/// The options picked and not applied yet: what «Применить изменения» shows on itself.
+pub(super) fn pending_count(s: &State) -> usize {
+    s.menu.pending.len()
+}
+
+/// «Применить изменения»: every option picked is written to the file and given to the title
+/// ([`change`]); what says how it went, with the options that take effect only at the next start
+/// named. `None` when nothing was picked.
+pub(super) fn apply_pending(s: &mut State) -> Option<String> {
+    let picked = std::mem::take(&mut s.menu.pending);
+    if picked.is_empty() {
+        return None;
+    }
+    let mut later = Vec::new();
+    for (&o, &to) in &picked {
+        change(s, o, to);
+        if matches!(s.opts[o].when(s.live), When::Start(_)) {
+            later.push(setting_label(s.opts[o].def).to_owned());
+        }
+    }
+    let mut said = larp_core::i18n::format("look.apply.done", &[&picked.len()]);
+    if !later.is_empty() {
+        said = format!("{said} {}", larp_core::i18n::format("look.apply.later", &[&later.join(", ")]));
+    }
+    Some(said)
+}
+
+/// The options picked and not applied are dropped.
+pub(super) fn discard_pending(s: &mut State) {
+    s.menu.pending.clear();
+}
+
+/// Leaving the new look with options picked and not applied: it asks «Применить / Отменить /
+/// Остаться» instead ([`super::look`]); whether it did.
+pub(super) fn ask_leave(s: &mut State) -> bool {
+    if s.menu.pending.is_empty() || classic(s) {
+        return false;
+    }
+    super::look::ask_leave(s);
+    true
 }
 
 /// Words / characters of `text` in lines of at most `width` display columns.
@@ -1939,5 +2089,86 @@ mod dialog_cap_tests {
             assert!(!s.menu.open, "a held key opened the menu: {action:#x}");
             assert!(s.menu.dialog_release.is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::super::{Opt, State};
+    use super::*;
+    use larp_game::settings::SETTINGS;
+
+    /// A state whose settings file is in a scratch folder of its own.
+    fn scratch(name: &str) -> (State, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("larp-apply-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let s = State {
+            path: dir.join("settings.ini"),
+            file: file::File::parse(&file::default_text()),
+            opts: SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, queued: None, title: None, env: None }).collect(),
+            menu: Menu::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        };
+        (s, dir)
+    }
+
+    fn gamma() -> usize {
+        SETTINGS.iter().position(|d| d.key == "gamma").expect("the gamma option")
+    }
+
+    #[test]
+    fn a_pick_waits_for_apply_and_picking_the_files_value_takes_it_back() {
+        let _g = super::super::test_globals();
+        let (mut s, dir) = scratch("wait");
+        let g = gamma();
+        let choice = SETTINGS[g].choices[0].text;
+        pick_pending(&mut s, g, Some(0));
+        assert_eq!((s.opts[g].wanted, shown(&s, g), pending_count(&s)), (None, Some(0), 1));
+        assert!(!s.path.exists(), "nothing written before «Применить»");
+        pick_pending(&mut s, g, None);
+        assert_eq!(pending_count(&s), 0, "the file's value again: no change");
+        assert_eq!(apply_pending(&mut s), None, "nothing to apply");
+        pick_pending(&mut s, g, Some(0));
+        let said = apply_pending(&mut s).expect("applied");
+        let saved = std::fs::read_to_string(&s.path).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((s.opts[g].wanted, pending_count(&s)), (Some(0), 0));
+        assert!(saved.contains(&format!("gamma = {choice}")), "{saved}");
+        assert!(said.contains('1'), "the count of what was applied: {said}");
+    }
+
+    #[test]
+    fn leaving_with_picks_not_applied_asks_and_x_drops_them() {
+        let _g = super::super::test_globals();
+        let (mut s, dir) = scratch("leave");
+        let g = gamma();
+        s.menu.open = true;
+        assert!(!ask_leave(&mut s), "nothing picked: it just closes");
+        pick_pending(&mut s, g, Some(0));
+        assert!(ask_leave(&mut s));
+        super::super::look::act_on(&mut s, BACK);
+        assert!(s.menu.open && pending_count(&s) == 1, "back: stays, the pick kept");
+        assert!(ask_leave(&mut s));
+        super::super::look::act_on(&mut s, RESET);
+        let written = s.path.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!s.menu.open && pending_count(&s) == 0 && s.opts[g].wanted.is_none(), "X: dropped, closed");
+        assert!(!written);
+    }
+
+    #[test]
+    fn another_programs_write_of_the_settings_file_is_taken() {
+        let _g = super::super::test_globals();
+        let (mut s, dir) = scratch("reload");
+        let g = gamma();
+        let choice = SETTINGS[g].choices[0].text;
+        pick_pending(&mut s, g, Some(0));
+        std::fs::write(&s.path, format!("[settings]\ngamma = {choice}\n")).expect("written");
+        reload_settings(&mut s);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(s.opts[g].wanted, Some(0), "the launcher's value is the file's now");
+        assert_eq!(pending_count(&s), 0, "the same pick waits no more");
     }
 }

@@ -2912,6 +2912,20 @@
         "rp.refused.wrong_station": "Burası başka bir departmanın karakolu: kendi karakolunuza gidin.",
         "rp.refused.out_of_zone": "Burası başka bir departmanın bölgesi.",
         "rp.refused.dept_too_far": "Karakolunuzun hizmet otoparkına ya da iskelesine gidin.",
-        "rp.refused.division_license": "Memur önce birimin akademi sınavını geçmeli."
+        "rp.refused.division_license": "Memur önce birimin akademi sınavını geçmeli.",
+        "look.apply.label": "Değişiklikleri uygula",
+        "look.apply.about": "Seçtiğiniz değerler «değişti» olarak işaretlenir ve yalnızca bu düğmeyle (ya da Ctrl+S) geçerli olur. Hemen çalışan hemen uygulanır; yeniden başlatma gerektiren kaydedilir ve oyunun bir sonraki açılışında uygulanır.",
+        "look.apply.none": "değişiklik yok",
+        "look.apply.count": "değişiklik: {0}",
+        "look.apply.changed": "değişti",
+        "look.apply.done": "Ayarlar uygulandı ✓ ({0})",
+        "look.apply.later": "Bir sonraki açılışta uygulanacak: {0}.",
+        "look.apply.title": "Ayarlar",
+        "look.apply.nothing": "Uygulanacak bir şey yok: değişiklik yok.",
+        "look.leave.title": "Değişiklikler uygulansın mı?",
+        "look.leave.text": "Değişen ve henüz uygulanmamış ayar: {0}.",
+        "look.leave.apply": "Uygula",
+        "look.leave.discard": "Vazgeç",
+        "look.leave.stay": "Kal"
     }
 }

@@ -1359,27 +1359,200 @@ fn sync_atomics(s: &LiveStore) {
     STORE_INIT.store(true, Ordering::Release);
 }
 
+/// The live controls from `loaded` (the `controls.ini` read, and its text; none: the defaults).
+/// `repair`: a layout of the player's own gets its crossed jump / melee pair put right, at the
+/// start only ([`repair_crossed_pair`]).
+fn live_store(loaded: Option<(PathBuf, String)>, repair: bool) -> LiveStore {
+    let mut sens = std::env::var("LARP_MOUSE_SENS")
+        .or_else(|_| std::env::var("DARNER_MOUSE_SENS"))
+        .ok()
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.05)
+        .unwrap_or(1.0);
+    let mut invert_y = std::env::var("LARP_MOUSE_INVERT_Y")
+        .or_else(|_| std::env::var("DARNER_MOUSE_INVERT_Y"))
+        .is_ok_and(|v| v.trim() == "1");
+    let mut wheel_inv = std::env::var("LARP_WHEEL_SCROLL_INVERT")
+        .or_else(|_| std::env::var("DARNER_WHEEL_SCROLL_INVERT"))
+        .is_ok_and(|v| v.trim() == "1");
+    let mut auto_center = default_vehicle_auto_center();
+    let mut enabled = controls_mode() != ControlsMode::Pad;
+
+    let (mut custom, mut raw_text, loaded_path) = match loaded {
+        Some((path, text)) => (parse_ini_text(&text), text, Some(path)),
+        None => (HashMap::new(), String::new(), None),
+    };
+    if let Some(v) = custom
+        .get("sensitivity")
+        .or_else(|| custom.get("mouse_sensitivity"))
+        .and_then(|s| s.parse::<f32>().ok())
+    {
+        if v.is_finite() && v >= 0.01 {
+            sens = v;
+        }
+    }
+    if let Some(v) = custom.get("invert_y") {
+        invert_y = v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
+    }
+    if let Some(v) = custom.get("wheel_invert") {
+        wheel_inv = v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
+    }
+    if let Some(v) = custom.get("vehicle_auto_center")
+        && let Some(mode) = AutoCenterMode::parse(v)
+    {
+        auto_center = mode;
+    }
+    if controls_mode() == ControlsMode::Auto
+        && let Some(v) = custom.get("enabled")
+    {
+        enabled = !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off"));
+    }
+    let profile = load_profile(&mut raw_text, &mut custom);
+    // LinkoArts: a layout of the player's own is kept; only its crossed jump / melee pair is
+    // put right, once (the file saved), unless they put it back by hand from a backup.
+    if repair
+        && profile == Profile::Custom
+        && let Some(path) = loaded_path.as_deref()
+        && !restored_from_backup(path, &custom)
+        && let Some(repair) = repair_crossed_pair(&mut raw_text, &mut custom)
+    {
+        match save_atomic(path, &raw_text, true) {
+            Ok(()) => tracing::info!(path = %path.display(), melee = %repair.melee, "controls.ini: the crossed jump / melee pair put right"),
+            Err(e) => tracing::warn!(path = %path.display(), error = %e, "controls.ini: the crossed jump / melee pair put right for this run, not saved"),
+        }
+        *REPAIRED.lock().unwrap_or_else(|e| e.into_inner()) = Some(repair);
+        REPAIR_PENDING.store(true, Ordering::Release);
+    }
+    let on_off =|v: &str| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
+    let keyboard_driving = if let Some(v) = custom.get("keyboard_driving") {
+        on_off(v)
+    } else if let Ok(v) = std::env::var("LARP_KEYBOARD_DRIVING") {
+        v.trim() == "1"
+    } else {
+        // Preserve the resolved option if the user later changes profile or rebinds a key.
+        let on = profile == Profile::Classic;
+        let value = if on { "1" } else { "0" };
+        custom.insert("keyboard_driving".to_owned(), value.to_owned());
+        raw_text = upsert_ini_key(&raw_text, "keyboard_driving", &[], value);
+        on
+    };
+    let env_f32 = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+    };
+    let lmb_melee = custom
+        .get("lmb_melee")
+        .map(|v| on_off(v))
+        .unwrap_or_else(|| std::env::var("LARP_LMB_MELEE").is_ok_and(|v| on_off(v.trim())));
+    let ads_sens = custom
+        .get("ads_sensitivity")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .or_else(|| env_f32("LARP_ADS_SENS"))
+        .unwrap_or(1.0)
+        .clamp(0.1, 2.0);
+    let walk_scale = custom
+        .get("walk_scale")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .or_else(|| env_f32("LARP_WALK_SCALE"))
+        .unwrap_or(DEFAULT_WALK_SCALE)
+        .clamp(0.1, 0.95);
+    let flight_mouse = custom
+        .get("flight_mouse")
+        .map(|v| on_off(v))
+        .unwrap_or_else(|| std::env::var("LARP_FLIGHT_MOUSE").is_ok_and(|v| on_off(v.trim())));
+    let wheel_radial_panels = custom
+        .get("wheel_radial_panels")
+        .map(|v| on_off(v))
+        .unwrap_or_else(|| {
+            std::env::var("LARP_WHEEL_RADIAL_PANELS").is_ok_and(|v| on_off(v.trim()))
+        });
+    let drag_range = custom
+        .get("stick_drag_range")
+        .and_then(|v| v.parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .or_else(|| env_f32("LARP_STICK_DRAG_RANGE"))
+        .unwrap_or(DEFAULT_DRAG_RANGE)
+        .clamp(50.0, 5000.0);
+    // #4559: on by default; `wheel_phone_back = 0` keeps Ctrl a lean key at the wheel.
+    let wheel_phone_back = custom.get("wheel_phone_back").is_none_or(|v| on_off(v));
+    FLIGHT_MOUSE.store(flight_mouse, Ordering::Relaxed);
+    WHEEL_RADIAL_PANELS.store(wheel_radial_panels, Ordering::Relaxed);
+    WHEEL_PHONE_BACK.store(wheel_phone_back, Ordering::Relaxed);
+    DRAG_RANGE_BITS.store(drag_range.to_bits(), Ordering::Relaxed);
+    LMB_MELEE.store(lmb_melee, Ordering::Relaxed);
+    ADS_SENS_BITS.store(ads_sens.to_bits(), Ordering::Relaxed);
+    WALK_SCALE_BITS.store(walk_scale.to_bits(), Ordering::Relaxed);
+
+    let bindings = Arc::new(build_bindings(&custom));
+    if lmb_melee || ads_sens != 1.0 || !bindings.walk_vks.is_empty() {
+        tracing::info!(
+            lmb_melee,
+            ads_sensitivity = ads_sens,
+            walk_keys = ?bindings.walk_vks.iter().map(|&vk| vk_name(vk)).collect::<Vec<_>>(),
+            walk_scale,
+            "mouse & keyboard extras on"
+        );
+    }
+    if bindings.flight.any() || !bindings.left_drag_vks.is_empty() || !bindings.right_drag_vks.is_empty() {
+        let names = |vks: &[u8]| vks.iter().map(|&vk| vk_name(vk)).collect::<Vec<_>>();
+        tracing::info!(
+            left_stick_drag = ?names(&bindings.left_drag_vks),
+            right_stick_drag = ?names(&bindings.right_drag_vks),
+            stick_drag_range = drag_range,
+            flight_keys = bindings.flight.any(),
+            flight_mouse,
+            "mouse & keyboard: puzzle drag / pilot-seat flight keys"
+        );
+    }
+    tracing::info!(
+        sensitivity = sens,
+        invert_y,
+        wheel_invert = wheel_inv,
+        binds = bindings.buttons.len(),
+        profile = profile.as_str(),
+        "mouse & keyboard config ready"
+    );
+
+    let live = LiveStore {
+        loaded_from_disk: loaded_path.is_some(),
+        path: loaded_path.unwrap_or_else(default_controls_save_path),
+        raw_text,
+        entries: custom,
+        bindings,
+        sens,
+        invert_y,
+        wheel_invert: wheel_inv,
+        vehicle_auto_center: auto_center,
+        keyboard_driving,
+        enabled,
+        profile,
+    };
+    live
+}
+
+/// LinkoArts: `controls.ini` written by another program while the game runs (LinkoArts
+/// Launcher's layout page): read again and taken at once, as at the start but with nothing put
+/// right. Whether it changed what the game had.
+pub(crate) fn reload_controls() -> bool {
+    let path = controls_path();
+    let Some(text) = read_controls(&path) else { return false };
+    let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
+    if text == guard.raw_text {
+        return false;
+    }
+    *guard = live_store(Some((path, text)), false);
+    sync_atomics(&guard);
+    tracing::info!(path = %guard.path.display(), "controls.ini changed by another program, read again");
+    true
+}
+
 fn store() -> &'static Mutex<LiveStore> {
     static STORE: OnceLock<Mutex<LiveStore>> = OnceLock::new();
     STORE.get_or_init(|| {
-        let mut sens = std::env::var("LARP_MOUSE_SENS")
-            .or_else(|_| std::env::var("DARNER_MOUSE_SENS"))
-            .ok()
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite() && *v > 0.05)
-            .unwrap_or(1.0);
-        let mut invert_y = std::env::var("LARP_MOUSE_INVERT_Y")
-            .or_else(|_| std::env::var("DARNER_MOUSE_INVERT_Y"))
-            .is_ok_and(|v| v.trim() == "1");
-        let mut wheel_inv = std::env::var("LARP_WHEEL_SCROLL_INVERT")
-            .or_else(|_| std::env::var("DARNER_WHEEL_SCROLL_INVERT"))
-            .is_ok_and(|v| v.trim() == "1");
-        let mut auto_center = default_vehicle_auto_center();
-        let mut enabled = controls_mode() != ControlsMode::Pad;
-
-        let mut custom: HashMap<String, String> = HashMap::new();
-        let mut raw_text = String::new();
-        let mut loaded_path: Option<PathBuf> = None;
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Some(explicit) = larp_core::config::env_path("LARP_CONTROLS_INI") {
             candidates.push(explicit);
@@ -1398,171 +1571,20 @@ fn store() -> &'static Mutex<LiveStore> {
         }
         let candidates = controls_candidates(candidates, &crate::runtime::title().settings_file());
         let (found, tried) = first_controls(&candidates);
-        if let Some((path, text)) = found {
-            custom = parse_ini_text(&text);
-            raw_text = text;
+        if let Some((path, text)) = &found {
             tracing::info!(
                 path = %path.display(),
-                entries = custom.len(),
+                entries = parse_ini_text(text).len(),
                 "loaded custom controls.ini"
             );
-            loaded_path = Some(path);
-        }
-        if loaded_path.is_none() {
+        } else {
             tracing::warn!(
                 searched = %tried.join("; "),
                 "no controls.ini found (default keybinds in use). To customise keys, copy controls.example.ini to controls.ini in your Larp folder (next to options.ini), or set LARP_CONTROLS_INI to its full path"
             );
         }
 
-        if let Some(v) = custom
-            .get("sensitivity")
-            .or_else(|| custom.get("mouse_sensitivity"))
-            .and_then(|s| s.parse::<f32>().ok())
-        {
-            if v.is_finite() && v >= 0.01 {
-                sens = v;
-            }
-        }
-        if let Some(v) = custom.get("invert_y") {
-            invert_y = v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
-        }
-        if let Some(v) = custom.get("wheel_invert") {
-            wheel_inv = v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
-        }
-        if let Some(v) = custom.get("vehicle_auto_center")
-            && let Some(mode) = AutoCenterMode::parse(v)
-        {
-            auto_center = mode;
-        }
-        if controls_mode() == ControlsMode::Auto
-            && let Some(v) = custom.get("enabled")
-        {
-            enabled = !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off"));
-        }
-        let profile = load_profile(&mut raw_text, &mut custom);
-        // LinkoArts: a layout of the player's own is kept; only its crossed jump / melee pair is
-        // put right, once (the file saved), unless they put it back by hand from a backup.
-        if profile == Profile::Custom
-            && let Some(path) = loaded_path.as_deref()
-            && !restored_from_backup(path, &custom)
-            && let Some(repair) = repair_crossed_pair(&mut raw_text, &mut custom)
-        {
-            match save_atomic(path, &raw_text, true) {
-                Ok(()) => tracing::info!(path = %path.display(), melee = %repair.melee, "controls.ini: the crossed jump / melee pair put right"),
-                Err(e) => tracing::warn!(path = %path.display(), error = %e, "controls.ini: the crossed jump / melee pair put right for this run, not saved"),
-            }
-            *REPAIRED.lock().unwrap_or_else(|e| e.into_inner()) = Some(repair);
-            REPAIR_PENDING.store(true, Ordering::Release);
-        }
-        let on_off =|v: &str| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
-        let keyboard_driving = if let Some(v) = custom.get("keyboard_driving") {
-            on_off(v)
-        } else if let Ok(v) = std::env::var("LARP_KEYBOARD_DRIVING") {
-            v.trim() == "1"
-        } else {
-            // Preserve the resolved option if the user later changes profile or rebinds a key.
-            let on = profile == Profile::Classic;
-            let value = if on { "1" } else { "0" };
-            custom.insert("keyboard_driving".to_owned(), value.to_owned());
-            raw_text = upsert_ini_key(&raw_text, "keyboard_driving", &[], value);
-            on
-        };
-        let env_f32 = |name: &str| {
-            std::env::var(name)
-                .ok()
-                .and_then(|v| v.trim().parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-        };
-        let lmb_melee = custom
-            .get("lmb_melee")
-            .map(|v| on_off(v))
-            .unwrap_or_else(|| std::env::var("LARP_LMB_MELEE").is_ok_and(|v| on_off(v.trim())));
-        let ads_sens = custom
-            .get("ads_sensitivity")
-            .and_then(|v| v.parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .or_else(|| env_f32("LARP_ADS_SENS"))
-            .unwrap_or(1.0)
-            .clamp(0.1, 2.0);
-        let walk_scale = custom
-            .get("walk_scale")
-            .and_then(|v| v.parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .or_else(|| env_f32("LARP_WALK_SCALE"))
-            .unwrap_or(DEFAULT_WALK_SCALE)
-            .clamp(0.1, 0.95);
-        let flight_mouse = custom
-            .get("flight_mouse")
-            .map(|v| on_off(v))
-            .unwrap_or_else(|| std::env::var("LARP_FLIGHT_MOUSE").is_ok_and(|v| on_off(v.trim())));
-        let wheel_radial_panels = custom
-            .get("wheel_radial_panels")
-            .map(|v| on_off(v))
-            .unwrap_or_else(|| {
-                std::env::var("LARP_WHEEL_RADIAL_PANELS").is_ok_and(|v| on_off(v.trim()))
-            });
-        let drag_range = custom
-            .get("stick_drag_range")
-            .and_then(|v| v.parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .or_else(|| env_f32("LARP_STICK_DRAG_RANGE"))
-            .unwrap_or(DEFAULT_DRAG_RANGE)
-            .clamp(50.0, 5000.0);
-        // #4559: on by default; `wheel_phone_back = 0` keeps Ctrl a lean key at the wheel.
-        let wheel_phone_back = custom.get("wheel_phone_back").is_none_or(|v| on_off(v));
-        FLIGHT_MOUSE.store(flight_mouse, Ordering::Relaxed);
-        WHEEL_RADIAL_PANELS.store(wheel_radial_panels, Ordering::Relaxed);
-        WHEEL_PHONE_BACK.store(wheel_phone_back, Ordering::Relaxed);
-        DRAG_RANGE_BITS.store(drag_range.to_bits(), Ordering::Relaxed);
-        LMB_MELEE.store(lmb_melee, Ordering::Relaxed);
-        ADS_SENS_BITS.store(ads_sens.to_bits(), Ordering::Relaxed);
-        WALK_SCALE_BITS.store(walk_scale.to_bits(), Ordering::Relaxed);
-
-        let bindings = Arc::new(build_bindings(&custom));
-        if lmb_melee || ads_sens != 1.0 || !bindings.walk_vks.is_empty() {
-            tracing::info!(
-                lmb_melee,
-                ads_sensitivity = ads_sens,
-                walk_keys = ?bindings.walk_vks.iter().map(|&vk| vk_name(vk)).collect::<Vec<_>>(),
-                walk_scale,
-                "mouse & keyboard extras on"
-            );
-        }
-        if bindings.flight.any() || !bindings.left_drag_vks.is_empty() || !bindings.right_drag_vks.is_empty() {
-            let names = |vks: &[u8]| vks.iter().map(|&vk| vk_name(vk)).collect::<Vec<_>>();
-            tracing::info!(
-                left_stick_drag = ?names(&bindings.left_drag_vks),
-                right_stick_drag = ?names(&bindings.right_drag_vks),
-                stick_drag_range = drag_range,
-                flight_keys = bindings.flight.any(),
-                flight_mouse,
-                "mouse & keyboard: puzzle drag / pilot-seat flight keys"
-            );
-        }
-        tracing::info!(
-            sensitivity = sens,
-            invert_y,
-            wheel_invert = wheel_inv,
-            binds = bindings.buttons.len(),
-            profile = profile.as_str(),
-            "mouse & keyboard config ready"
-        );
-
-        let live = LiveStore {
-            loaded_from_disk: loaded_path.is_some(),
-            path: loaded_path.unwrap_or_else(default_controls_save_path),
-            raw_text,
-            entries: custom,
-            bindings,
-            sens,
-            invert_y,
-            wheel_invert: wheel_inv,
-            vehicle_auto_center: auto_center,
-            keyboard_driving,
-            enabled,
-            profile,
-        };
+        let live = live_store(found, true);
         sync_atomics(&live);
         Mutex::new(live)
     })

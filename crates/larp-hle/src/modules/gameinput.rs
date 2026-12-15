@@ -686,6 +686,11 @@ fn menu_poll_state(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> (u32, 
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
+    // LinkoArts: Ctrl+S applies the options picked in the menu («Применить изменения»).
+    let down = |vk: u8| keys.iter().any(|k| k.virtual_key == vk);
+    if (down(0x11) || down(0xA2) || down(0xA3)) && down(0x53) {
+        held |= menu::APPLY;
+    }
     for pad in pads.iter().flatten() {
         // Controller toggle for the F10 settings menu (Issue #32):
         // View + Menu (Back+Start / Create+Options) or LB + RB + View.
