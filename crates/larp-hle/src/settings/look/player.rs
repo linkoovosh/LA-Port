@@ -37,6 +37,9 @@ use super::super::welcome;
 use super::greet::tokens_text;
 use super::*;
 
+/// LinkoArts: the RP state on Home: the city, the court, the documents (15 Dec 2026).
+mod gov;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -144,6 +147,19 @@ pub(in crate::settings) enum Page {
     Case,
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
+    /// LinkoArts (the RP state, 15 Dec 2026; `gov`): the city, its treasury's log, the laws and
+    /// bills, one article being changed, the mayor's and deputies' panel; the court, one case, the
+    /// judge's decision, a claim / a charge / a warrant being written; the city hall's papers.
+    City,
+    CityBudget,
+    CityLaws,
+    CityLaw,
+    CityRule,
+    Court,
+    CourtCase,
+    CourtVerdict,
+    CourtForm,
+    Papers,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -161,6 +177,8 @@ enum Write {
     Announce,
     Chief,
     Apply { faction: String, title: String },
+    /// What is typed for the city, the court and the papers (`gov`).
+    Gov(gov::Field),
 }
 
 impl Write {
@@ -171,6 +189,7 @@ impl Write {
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
             Write::Apply { .. } => Page::Main,
+            Write::Gov(f) => gov::home(f),
         }
     }
 }
@@ -374,6 +393,8 @@ pub(in crate::settings) struct Menu {
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
+    /// What the city's, the court's and the papers' pages keep (`gov`).
+    gov: gov::Draft,
 }
 
 /// What a row does.
@@ -423,6 +444,8 @@ enum Kind {
     LawyerPick(linkomods::RpLawyerCall),
     SuspectPick(linkomods::RpSuspect),
     ChargeToggle(String),
+    /// A row of the city's, the court's and the papers' pages (`gov`).
+    Gov(gov::Do),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -653,6 +676,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.suspects.is_empty() {
                     out.push(Row { icon: "shield", sub: sub("rp.case.sub"), ..row(t("rp.case.list"), tf("rp.case.count", &[&rp.suspects.len()]), Kind::Go(Page::Suspects)) });
                 }
+                out.extend(gov::main_rows(rp));
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -835,6 +859,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::City | Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::Court | Page::CourtCase | Page::CourtVerdict | Page::CourtForm | Page::Papers => {
+            gov::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -1383,6 +1410,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
                 Some(Write::Apply { title, .. }) => tf("rp.write.apply", &[title]),
+                Some(Write::Gov(f)) => gov::write_what(f, rp),
                 None => String::new(),
             };
             vec![
@@ -1981,6 +2009,8 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_mayor_chief", vec![("passport", number)], t("rp.mayor.chief_set").to_owned())
         }
         Write::Apply { faction, title } => ("rp_faction_apply", vec![("faction", faction.clone()), ("text", text)], tf("rp.apply.sent", &[title])),
+        // Kept in the draft or sent by `gov::typed`.
+        Write::Gov(_) => return Err(String::new()),
     })
 }
 
@@ -2022,6 +2052,7 @@ fn title(page: Page) -> &'static str {
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::CarShop => "rp.car_shop",
+        Page::City | Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::Court | Page::CourtCase | Page::CourtVerdict | Page::CourtForm | Page::Papers => gov::title(page),
     })
 }
 
@@ -2119,6 +2150,7 @@ fn back(s: &mut State) {
         Page::Case => go(m, Page::Suspects),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
+        Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::CourtCase | Page::CourtVerdict | Page::CourtForm => gov::back(m),
         _ => go(m, Page::Main),
     }
 }
@@ -2219,7 +2251,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Page::CarShop => "rp_car_shop",
                 Page::Garage => "rp_vehicles",
                 Page::Property => "rp_properties",
-                _ => "",
+                _ => gov::ask(page),
             };
             if !ask.is_empty() && linkomods::multi_command(ask, &[]).is_ok() {
                 m.list_asked = Some(Instant::now());
@@ -2264,7 +2296,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_vehicle_buy" => "rp.confirm_buy",
                         "rp_vehicle_sell" => "rp.confirm_sell",
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
-                        _ => "rp.confirm",
+                        _ => gov::confirm(cmd).unwrap_or("rp.confirm"),
                     })
                     .to_owned(),
                 );
@@ -2321,8 +2353,12 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.write = Some(w);
             go(m, Page::Write);
         }
+        Kind::Gov(d) => gov::choose(s, d),
         Kind::WriteSend => {
             let Some(w) = m.write.clone() else { return };
+            if let Write::Gov(f) = w {
+                return gov::typed(s, f);
+            }
             match write_order(&w, &m.search) {
                 Err(why) => s.menu.note = Some(why),
                 Ok((cmd, keys, done)) => {
