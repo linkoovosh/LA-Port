@@ -29,6 +29,8 @@
 //! accounts) Home is left alone. A small «Home — меню» sits in the bottom left corner while the
 //! game is on such a server ([`hint`]); it also says what came of a purchase once the menu is shut.
 
+mod crime;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -142,6 +144,8 @@ pub(in crate::settings) enum Page {
     LawyerCall,
     Suspects,
     Case,
+    /// LinkoArts (the RP criminal world, 15 Dec 2026): «Криминал», its pages.
+    Crime(crime::View),
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
 }
@@ -155,6 +159,8 @@ enum Write {
     Call { service: &'static str },
     /// A new contact: «123456 Имя».
     Contact,
+    /// «Криминал»: a new gang's name and tag, an amount, how many of a thing, a line of the talks.
+    Crime(crime::Ask),
     /// The program to stand for mayor with; the mayor's announcement; the chief of police's
     /// number; an application to a faction.
     Program,
@@ -168,6 +174,7 @@ impl Write {
     fn home(&self) -> Page {
         match self {
             Write::Sms { .. } | Write::Call { .. } | Write::Contact => Page::Phone,
+            Write::Crime(a) => a.home(),
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
             Write::Apply { .. } => Page::Main,
@@ -650,6 +657,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     let open = rp.lawyer_calls.len();
                     out.push(Row { icon: "book", sub: sub("rp.lawyer.sub"), ..row(t("rp.lawyer"), if open > 0 { tf("rp.lawyer.calls_count", &[&open]) } else { String::new() }, Kind::Go(Page::Lawyer)) });
                 }
+                out.extend(crime::main_row(rp));
                 if !rp.suspects.is_empty() {
                     out.push(Row { icon: "shield", sub: sub("rp.case.sub"), ..row(t("rp.case.list"), tf("rp.case.count", &[&rp.suspects.len()]), Kind::Go(Page::Suspects)) });
                 }
@@ -833,6 +841,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo | Page::CarShop => {
             city_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
+        Page::Crime(view) => crime::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
@@ -1379,6 +1388,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Sms { to, name }) => tf("rp.write.sms", &[&name, &super::rp::passport_text(to)]),
                 Some(Write::Call { service }) => t(&format!("rp.write.call_{service}")).to_owned(),
                 Some(Write::Contact) => t("rp.write.contact").to_owned(),
+                Some(Write::Crime(a)) => a.prompt(),
                 Some(Write::Program) => rp.election.fee.map_or_else(|| t("rp.write.program").to_owned(), |f| tf("rp.write.program_fee", &[&grouped(f)])),
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
@@ -1971,6 +1981,7 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             let note = note.trim().to_owned();
             ("rp_contact_add", vec![("passport", number), ("note", note.clone())], tf("rp.phone.added", &[&note]))
         }
+        Write::Crime(a) => return a.order(text),
         Write::Program => ("rp_elect_nominate", vec![("program", text)], t("rp.elect.nominated").to_owned()),
         Write::Announce => ("rp_mayor_announce", vec![("text", text)], t("rp.mayor.announced").to_owned()),
         Write::Chief => {
@@ -2019,6 +2030,7 @@ fn title(page: Page) -> &'static str {
         Page::Exam => "rp.exam",
         Page::Applications => "rp.apply.list",
         Page::Arrest => "rp.arrest",
+        Page::Crime(view) => view.title(),
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::CarShop => "rp.car_shop",
@@ -2064,6 +2076,7 @@ pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> O
     }
     match rp.open.as_str() {
         "bank" => Some(Page::Money),
+        what if what.starts_with("crime") => Some(Page::Crime(crime::View::opened(what, rp))),
         "licenses" => Some(Page::Documents),
         "car_shop" => Some(Page::CarShop),
         _ => None,
@@ -2117,6 +2130,7 @@ fn back(s: &mut State) {
         Page::Applications => go(m, Page::Faction),
         Page::LawyerCall => go(m, Page::Lawyer),
         Page::Case => go(m, Page::Suspects),
+        Page::Crime(view) => go(m, view.back()),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
         _ => go(m, Page::Main),
@@ -2212,6 +2226,9 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
     match kind {
         Kind::Go(page) => {
             go(m, page);
+            if let Page::Crime(view) = page {
+                crime::entered(view);
+            }
             // «Деньги»: the server asked for the money as it is now; the dealer's cars, one's cars
             // and property likewise.
             let ask = match page {
@@ -2263,6 +2280,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_elect_vote" => "rp.confirm_vote",
                         "rp_vehicle_buy" => "rp.confirm_buy",
                         "rp_vehicle_sell" => "rp.confirm_sell",
+                        "rp_gang_kick" | "rp_gang_rank" | "rp_gang_leave" | "rp_gang_disband" | "rp_war_declare" | "rp_heist_surrender" | "rp_wanted_clear" => crime::confirm(cmd),
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
                         _ => "rp.confirm",
                     })
