@@ -796,7 +796,9 @@ fn a_profile_without_a_base_of_its_own_starts_from_the_shared_one() {
 
 /// The base the package ships (`linkoarts/online-base`, `runner\online-base`
 /// in the ZIP): a profile made from it opens, and the title reads its story
-/// slot and its player whole. It holds no game settings (the player's own
+/// slot and its player whole.
+/// Base 2 (15 Dec 2026, world-sync): the money of the online start made
+/// nothing: $1 cash and $1 stashed (the title keeps no less), no bank. It holds no game settings (the player's own
 /// come in), and opening the profile leaves the base as it is.
 #[cfg(test)]
 #[test]
@@ -809,12 +811,12 @@ fn the_shipped_online_base_opens_as_a_profile_the_title_reads() {
     let online = dir.join(runtime::saves_folder(Some("online")));
 
     let put = seed_profile(Some(&shipped), &online).unwrap();
-    assert!(put.contains("shared base 1 put in (8 files)"), "{put}");
+    assert!(put.contains("shared base 2 put in (8 files)"), "{put}");
     let net = Provider::open(&online, Some(CONFIG)).unwrap();
     let mut names: Vec<String> = containers(&net.root).into_iter().map(|(name, _)| name).collect();
     names.sort();
     assert_eq!(names, ["Player", "SARC0015"]);
-    for (slot, size) in [("SARC0015", 324_976), ("Player", 2012)] {
+    for (slot, size) in [("SARC0015", 325_216), ("Player", 2012)] {
         let blobs = read(&net.container(slot), None).unwrap();
         let got: Vec<(&str, usize)> = blobs.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
         assert_eq!(got, [("Save Game Data", size), ("Save Game Header", 296)], "{slot}");
@@ -1256,6 +1258,51 @@ fn seed_profile(base: Option<&Path>, profile: &Path) -> Option<String> {
     }
 }
 
+/// LinkoArts: the single-player saves beside a profile's `saves` (`<data>/<title>/saves-<profile>`):
+/// `<data>/<title>/saves`, or, where that is not there and the data folder is a mode's own
+/// (launcher 0.8.20: `<data>-<profile>` beside single player's `<data>`), single player's
+/// `<data>/<title>/saves`. Where the player's game settings are carried from.
+fn single_player_saves(saves: &Path, profile: &str) -> PathBuf {
+    let beside = saves.with_file_name(runtime::saves_folder(None));
+    if beside.is_dir() {
+        return beside;
+    }
+    let mode = (|| {
+        let title = saves.parent()?;
+        let data = title.parent()?;
+        let single = data.file_name()?.to_str()?.strip_suffix(&format!("-{profile}"))?;
+        Some(data.with_file_name(single).join(title.file_name()?).join(runtime::saves_folder(None)))
+    })();
+    mode.filter(|p| p.is_dir()).unwrap_or(beside)
+}
+
+#[cfg(test)]
+#[test]
+fn a_modes_own_data_folder_takes_settings_from_single_players() {
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let root = std::env::temp_dir().join(format!("larp-modes-{}-{unique}", std::process::id()));
+    let usual = runtime::saves_folder(None);
+    let online = runtime::saves_folder(Some("online"));
+    // Launcher 0.8.20: online plays from data-coolfox-online, single player from data-coolfox.
+    let single = root.join("data-coolfox").join("7952987A").join(&usual);
+    let saves = root.join("data-coolfox-online").join("7952987A").join(&online);
+    std::fs::create_dir_all(&single).unwrap();
+    std::fs::create_dir_all(&saves).unwrap();
+    assert_eq!(single_player_saves(&saves, "online"), single);
+    // Single player's saves beside it (launcher 0.8.19 and older): those.
+    let beside = saves.with_file_name(&usual);
+    std::fs::create_dir_all(&beside).unwrap();
+    assert_eq!(single_player_saves(&saves, "online"), beside);
+    // Neither: the one beside, which carries nothing.
+    std::fs::remove_dir_all(&beside).unwrap();
+    std::fs::remove_dir_all(&single).unwrap();
+    assert_eq!(single_player_saves(&saves, "online"), beside);
+    // Another profile's name is not stripped.
+    std::fs::create_dir_all(&single).unwrap();
+    assert_eq!(single_player_saves(&saves, "rp"), beside);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// The title's settings container (language, audio, controls): not progress.
 const SETTINGS: &str = "SettingsProfileSettings";
 
@@ -1340,7 +1387,7 @@ extern "system" fn initialize_async(
             // The player's own language, audio and controls, once: settings
             // are not progress (the story, money and weapons are the base's).
             std::fs::create_dir_all(&saves).ok();
-            let usual = saves.with_file_name(runtime::saves_folder(None));
+            let usual = single_player_saves(&saves, &profile);
             let settings = carry_settings(&usual, &saves);
             tracing::info!(
                 profile,
