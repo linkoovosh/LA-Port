@@ -1,5 +1,9 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.29: car dealers and the jail on the RP map.**
+> - «RP map» names car dealers and the jail in your language (they showed as `dealer` and `jail`); a delivery handed in
+>   too fast says why.
+
 > **0.48.28: a place's menu opens Home, the car dealer, the convoy.**
 > - Holding E at a bank, the licence office or a car dealer opens Home on that page («Money», «Papers», «Car dealer»).
 > - «Car dealer»: cars by group for $ (second press), sell your own; a full garage buys none. «Garage» says how many
@@ -502,6 +506,10 @@
 ---
 
 ## Русский
+
+> **0.48.29: автосалоны и тюрьма на карте РП.**
+> - «Карта РП» подписывает автосалоны и тюрьму по-русски (раньше было `dealer` и `jail`); если заказ сдан слишком
+>   быстро, F10 говорит почему.
 
 > **0.48.28: меню мест открывает Home, автосалон, конвой.**
 > - Зажатая E у банка, пункта лицензий или автосалона открывает Home на нужной странице («Деньги», «Документы»,
