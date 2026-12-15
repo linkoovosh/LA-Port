@@ -530,8 +530,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta {
         key: "radio_wheel",
         aliases: &[],
-        label: "Radio / vehicle menu (in vehicle)",
-        about: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle, except while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
+        label: "Character swap (at the wheel)",
+        about: "At the wheel (keyboard_driving): D-pad Left, which swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
         default_text: "none",
     },
     ControlMeta {
@@ -1441,7 +1441,21 @@ fn store() -> &'static Mutex<LiveStore> {
             enabled = !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off"));
         }
         let profile = load_profile(&mut raw_text, &mut custom);
-        let on_off = |v: &str| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
+        // LinkoArts: a layout of the player's own is kept; only its crossed jump / melee pair is
+        // put right, once (the file saved), unless they put it back by hand from a backup.
+        if profile == Profile::Custom
+            && let Some(path) = loaded_path.as_deref()
+            && !restored_from_backup(path, &custom)
+            && let Some(repair) = repair_crossed_pair(&mut raw_text, &mut custom)
+        {
+            match save_atomic(path, &raw_text, true) {
+                Ok(()) => tracing::info!(path = %path.display(), melee = %repair.melee, "controls.ini: the crossed jump / melee pair put right"),
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "controls.ini: the crossed jump / melee pair put right for this run, not saved"),
+            }
+            *REPAIRED.lock().unwrap_or_else(|e| e.into_inner()) = Some(repair);
+            REPAIR_PENDING.store(true, Ordering::Release);
+        }
+        let on_off =|v: &str| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
         let keyboard_driving = if let Some(v) = custom.get("keyboard_driving") {
             on_off(v)
         } else if let Ok(v) = std::env::var("LARP_KEYBOARD_DRIVING") {
@@ -2033,7 +2047,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
     ("handbrake", "SPACE"),
     ("right_stick_mouse", "ALT"),
     ("horn", "G"),
-    // Q in a vehicle -> D-pad Left (radio on foot; indicator / vehicle menu at the wheel).
+    // Q at the wheel -> D-pad Left, the character swap there (the radio on foot and as a passenger).
     ("radio_wheel", "Q"),
     ("headlights", "H"),
     // Added after the profile shipped (see `PRESET_ADDITIONS`): vehicle radio/headlights, puzzle drag
@@ -2225,6 +2239,136 @@ fn load_profile(raw_text: &mut String, entries: &mut HashMap<String, String>) ->
         }
     }
     profile
+}
+
+/// LinkoArts: the one pair [`repair_crossed_pair`] put right in a layout of the player's own,
+/// said once in the game (`settings::look::hud`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Repair {
+    /// The key melee (X) went to: `B`, `MOUSE3`, or empty when both were taken.
+    pub(crate) melee: String,
+}
+
+static REPAIRED: Mutex<Option<Repair>> = Mutex::new(None);
+static REPAIR_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// The repair this start made to `controls.ini`, once: none after the first call that takes it.
+pub(crate) fn take_repair() -> Option<Repair> {
+    if !REPAIR_PENDING.swap(false, Ordering::AcqRel) {
+        return None;
+    }
+    REPAIRED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+fn is_shift(vk: u8) -> bool {
+    matches!(vk, 0x10 | 0xA0 | 0xA1)
+}
+
+/// The binding names of control `key` (its own and its aliases).
+fn names_of(key: &str) -> Vec<&'static str> {
+    CONTROLS.iter().find(|m| m.key == key).map_or_else(Vec::new, |m| m.binding_names().collect())
+}
+
+/// Whether `vk` is bound by any binding but `except`'s, by the file or by a built-in default
+/// the file leaves in place.
+fn vk_bound_elsewhere(entries: &HashMap<String, String>, vk: u8, except: &[&str]) -> bool {
+    let in_file = binding_key_names()
+        .into_iter()
+        .filter(|name| !except.contains(name))
+        .filter_map(|name| configured_keys(entries, [name]))
+        .any(|keys| keys.contains(&vk));
+    let by_default = CONTROLS.iter().filter(|m| !except.contains(&m.key)).any(|m| {
+        configured_keys(entries, m.binding_names()).is_none()
+            && m.default_text.split(',').filter_map(|part| parse_vk(part.trim())).any(|d| d == vk)
+    });
+    in_file || by_default
+}
+
+/// LinkoArts: a layout of the player's own whose `sprint` (A, the game's jump) is Shift alone
+/// and `jump` (X, its melee) Space alone. `controls.ini` names pad buttons, not actions; files
+/// written with the names read as actions punched on Space and jumped on Shift ("the punch key
+/// jumps", 11 Dec 2026). Only that pair is put right, as Classic PC has it: Space is A (jump),
+/// Shift joins LS (run) beside its own keys, and melee goes to the first of B and Mouse3 that
+/// nothing else uses (none, when both are taken). Every other line stays as it was.
+fn repair_crossed_pair(raw_text: &mut String, entries: &mut HashMap<String, String>) -> Option<Repair> {
+    let sprint = names_of("sprint");
+    let jump = names_of("jump");
+    let crouch = names_of("crouch");
+    let a = configured_keys(entries, sprint.iter().copied())?;
+    let x = configured_keys(entries, jump.iter().copied())?;
+    if a.is_empty() || !a.iter().all(|&vk| is_shift(vk)) || x.is_empty() || !x.iter().all(|&vk| vk == 0x20) {
+        return None;
+    }
+    // Shift runs beside what LS had (Ctrl when the file left it at the built-in key).
+    let kept = configured_keys(entries, crouch.iter().copied()).unwrap_or_else(|| vec![0x11]);
+    let mut ls: Vec<String> = a.iter().map(|&vk| vk_ini_name(vk)).collect();
+    ls.extend(kept.iter().filter(|vk| !a.contains(vk)).map(|&vk| vk_ini_name(vk)));
+    let melee = [("B", b'B'), ("MOUSE3", 0x04)]
+        .into_iter()
+        .find(|&(_, vk)| !vk_bound_elsewhere(entries, vk, &["jump", "x", "melee"]))
+        .map_or(String::new(), |(name, _)| name.to_owned());
+    let aliases = |names: &[&'static str], key: &str| -> Vec<&'static str> {
+        names.iter().copied().filter(|n| *n != key).collect()
+    };
+    let mut set = |key: &str, aliases: &[&'static str], value: &str| {
+        for alias in aliases {
+            entries.remove(*alias);
+        }
+        entries.insert(key.to_owned(), value.to_owned());
+        *raw_text = upsert_ini_key(raw_text, key, aliases, value);
+    };
+    set("sprint", &aliases(&sprint, "sprint"), "SPACE");
+    set("crouch", &aliases(&crouch, "crouch"), &ls.join(", "));
+    set("jump", &aliases(&jump, "jump"), if melee.is_empty() { "none" } else { &melee });
+    Some(Repair { melee })
+}
+
+/// The name `controls.ini` takes for `vk` (what [`parse_vk`] reads back).
+fn vk_ini_name(vk: u8) -> String {
+    match vk {
+        0x10 => "SHIFT".to_owned(),
+        0xA0 => "LSHIFT".to_owned(),
+        0xA1 => "RSHIFT".to_owned(),
+        0x11 => "CTRL".to_owned(),
+        0xA2 => "LCTRL".to_owned(),
+        0xA3 => "RCTRL".to_owned(),
+        0x20 => "SPACE".to_owned(),
+        0x04 => "MOUSE3".to_owned(),
+        0x05 => "MOUSE4".to_owned(),
+        0x06 => "MOUSE5".to_owned(),
+        vk if vk.is_ascii_alphanumeric() => (vk as char).to_string(),
+        vk => format!("0x{vk:02X}"),
+    }
+}
+
+/// LinkoArts: the bindings of a `controls.ini` (its binding lines, as parsed).
+fn binding_entries(entries: &HashMap<String, String>) -> Vec<(String, String)> {
+    let names = binding_key_names();
+    let mut out: Vec<(String, String)> = entries
+        .iter()
+        .filter(|(k, _)| names.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.to_ascii_uppercase().replace(' ', "")))
+        .collect();
+    out.sort();
+    out
+}
+
+/// LinkoArts: the player put back by hand a layout an older launcher took away at a build's
+/// first start (`controls.<build>.bak.ini` beside `path`, the same bindings): theirs as it is.
+fn restored_from_backup(path: &Path, entries: &HashMap<String, String>) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let own = binding_entries(entries);
+    list.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        name.starts_with("controls.")
+            && name.ends_with(".bak.ini")
+            && read_controls(&e.path()).is_some_and(|text| binding_entries(&parse_ini_text(&text)) == own)
+    })
 }
 
 fn set_profile_entry(s: &mut LiveStore, p: Profile) {
@@ -3812,7 +3956,7 @@ fn eval_buttons_held(
         if any_bound_vk_held(keys, mb, &cfg.horn_vks) {
             buttons |= LEFT_STICK;
         }
-        // D-pad Left is radio on foot and the indicator / vehicle menu at the wheel.
+        // D-pad Left is the character swap at the wheel (the radio on foot and as a passenger).
         if any_bound_vk_held(keys, mb, &cfg.radio_vks) {
             buttons |= LEFT;
         }
@@ -6052,6 +6196,81 @@ mod tests {
         assert_eq!(stock.get("radio_wheel").map(String::as_str), Some("Q"));
         assert_eq!(stock.get("headlights").map(String::as_str), Some("H"));
         assert_eq!(build_bindings(&stock), build_bindings(&preset_entries(Profile::Classic)));
+    }
+
+    /// LinkoArts: `controls.ini` names pad buttons, and a layout of the player's own written with
+    /// them read as actions punched on Space (`jump`, X) and jumped on Shift (`sprint`, A). Only
+    /// that pair is put right, to what Classic PC has (Space `sprint`, Shift on `crouch`, melee
+    /// on B); every other line, and the profile, stay.
+    #[test]
+    fn only_the_crossed_jump_and_melee_pair_of_an_own_layout_is_put_right() {
+        let mut text = "# mine\nsensitivity = 1.7\nprofile = custom\nsprint = SHIFT\njump = SPACE\ncover = Q\nenter_vehicle = F\nheadlights = none\n".to_owned();
+        let mut entries = parse_ini_text(&text);
+        assert_eq!(infer_profile(&entries), Profile::Custom);
+        let repair = repair_crossed_pair(&mut text, &mut entries).expect("the crossed pair");
+        assert_eq!(repair.melee, "B");
+        assert_eq!(entries, parse_ini_text(&text), "the file says what is in use");
+        let b = build_bindings(&entries);
+        let bits = |vk: u8| b.buttons.iter().filter(|&&(k, _)| k == vk).fold(0, |all, &(_, bit)| all | bit);
+        assert_eq!(bits(0x20), A, "Space jumps");
+        assert_eq!(bits(0x10), LEFT_STICK, "Shift runs");
+        assert_eq!(bits(0x11), LEFT_STICK, "Ctrl, LS's own key, still runs");
+        assert_eq!(bits(b'B'), X, "B is melee");
+        for line in ["# mine", "sensitivity = 1.7", "profile = custom", "cover = Q", "enter_vehicle = F", "headlights = none"] {
+            assert!(text.lines().any(|l| l == line), "{line} kept:\n{text}");
+        }
+        assert_eq!(infer_profile(&entries), Profile::Custom, "still the player's own");
+        // Put right once: the next start finds nothing to do.
+        assert_eq!(repair_crossed_pair(&mut text, &mut entries), None);
+    }
+
+    #[test]
+    fn melee_takes_a_key_nothing_else_uses() {
+        // B is the horn here: melee goes to the middle button.
+        let mut text = "sprint = SHIFT\njump = SPACE\nhorn = B\n".to_owned();
+        let mut entries = parse_ini_text(&text);
+        assert_eq!(repair_crossed_pair(&mut text, &mut entries).map(|r| r.melee), Some("MOUSE3".to_owned()));
+        assert_eq!(build_bindings(&entries).horn_vks, vec![b'B']);
+        // Both taken: melee is left without a key rather than taking one away.
+        let mut text = "sprint = LSHIFT\nx = SPACE\nhorn = B\ncover = Q, MOUSE3\ncrouch = C\nlook_behind = V\n".to_owned();
+        let mut entries = parse_ini_text(&text);
+        assert_eq!(repair_crossed_pair(&mut text, &mut entries).map(|r| r.melee), Some(String::new()));
+        assert!(!entries.contains_key("x"), "the alias gives way to the name");
+        assert_eq!(entries.get("jump").map(String::as_str), Some("none"));
+        assert_eq!(entries.get("crouch").map(String::as_str), Some("LSHIFT, C"));
+    }
+
+    #[test]
+    fn an_own_layout_without_the_crossed_pair_is_not_touched() {
+        for own in [
+            "sprint = SPACE\njump = B\n",
+            "sprint = SHIFT, ENTER\njump = SPACE\n",
+            "sprint = SHIFT\njump = SPACE, MOUSE3\n",
+            "jump = SPACE\n",
+            "sprint = SHIFT\n",
+            "sprint = CTRL\njump = E\n",
+        ] {
+            let mut text = own.to_owned();
+            let mut entries = parse_ini_text(&text);
+            assert_eq!(repair_crossed_pair(&mut text, &mut entries), None, "{own}");
+            assert_eq!(text, own);
+        }
+    }
+
+    /// A layout a launcher took away at a build's first start (kept as `controls.<build>.bak.ini`)
+    /// and the player put back by hand is theirs as it is.
+    #[test]
+    fn a_layout_put_back_from_a_backup_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("larp-controls-bak-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ini = dir.join("controls.ini");
+        let own = parse_ini_text("sprint = SHIFT\njump = SPACE\nsensitivity = 2\n");
+        assert!(!restored_from_backup(&ini, &own), "no backup");
+        std::fs::write(dir.join("controls.0.48.19.bak.ini"), "; kept\njump = space\nsprint = SHIFT\nsensitivity = 1\n").unwrap();
+        assert!(restored_from_backup(&ini, &own), "the same keys as the backup's");
+        let other = parse_ini_text("sprint = SHIFT\njump = SPACE\ncover = E\n");
+        assert!(!restored_from_backup(&ini, &other), "keys of the player's own made since");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
