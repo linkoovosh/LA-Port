@@ -428,6 +428,8 @@ pub(in crate::settings) struct Rp {
     /// (`garage_slots`, `garage_used`) and the dealer's cars (`[rp_car]`, from `car_shop`).
     pub(in crate::settings) open: String,
     pub(in crate::settings) open_seq: u64,
+    /// LinkoArts (the police's tools, 15 Dec 2026): the tablet of the police on duty.
+    pub(in crate::settings) tablet: RpTablet,
     pub(in crate::settings) garage_slots: Option<i64>,
     pub(in crate::settings) garage_used: Option<i64>,
     pub(in crate::settings) cars: Vec<RpCar>,
@@ -1030,6 +1032,46 @@ pub(in crate::settings) struct RpLawyerCall {
     pub(in crate::settings) bail: Option<i64>,
     pub(in crate::settings) dist_m: Option<i64>,
     pub(in crate::settings) mine: bool,
+}
+
+/// The tablet of the police on duty, as the RP server sends it and the online mod writes it: the
+/// keys of `[rp]` that are the tablet's ([`RpTablet::is_key`]: `tablet`, `police_rank`,
+/// `police_lead`, `anpr*`, `calls_open`, `raid*`, `plate*`, `person_*`, `bodycam*`, `kit*`, `radio`,
+/// `siren`, `spot`) and its sections in the file's order ([`RpTablet::SECTIONS`]), each a row of
+/// keys. Read by name (`look::player::police`): a key the server adds needs nothing here.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpTablet {
+    pub(in crate::settings) keys: Vec<(String, String)>,
+    pub(in crate::settings) rows: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl RpTablet {
+    pub(in crate::settings) const SECTIONS: [&'static str; 11] = ["rp_wanted", "rp_call", "rp_warrant", "rp_stolen", "rp_intruder", "rp_raid_found", "rp_bodycam", "rp_person_case", "rp_person_fine", "rp_person_vehicle", "rp_person_property"];
+
+    /// Whether `[rp]`'s key `k` is the tablet's.
+    pub(in crate::settings) fn is_key(k: &str) -> bool {
+        const EXACT: [&str; 7] = ["tablet", "police_rank", "police_lead", "calls_open", "radio", "siren", "spot"];
+        const STARTS: [&str; 6] = ["anpr", "raid", "plate", "person_", "bodycam", "kit"];
+        EXACT.contains(&k) || STARTS.iter().any(|p| k.starts_with(p))
+    }
+
+    /// The key's value, empty when the server sent none.
+    pub(in crate::settings) fn key(&self, k: &str) -> &str {
+        self.keys.iter().rev().find(|(name, _)| name == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    pub(in crate::settings) fn flag(&self, k: &str) -> bool {
+        self.key(k) == "1"
+    }
+
+    pub(in crate::settings) fn num(&self, k: &str) -> Option<i64> {
+        self.key(k).parse().ok()
+    }
+
+    /// The rows of the section `name` (`rp_call`), in the file's order.
+    pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
+        self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
+    }
 }
 
 /// A suspect, for the police on duty (`[rp_suspect]`): wanted stars and why, held already.
@@ -1959,6 +2001,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_city";
                 continue;
             }
+            _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpTablet::SECTIONS.contains(&name)) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).tablet.rows.push((name, Vec::new()));
+                section = "rp_tablet";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -2253,6 +2301,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "inventory_max" => r.inventory_max = number(&v),
                     "supply_mine" => r.supply_mine = v,
                     _ if RpCity::is_key(k) => r.city.keys.push((k.to_owned(), whole())),
+                    _ if RpTablet::is_key(k) => r.tablet.keys.push((k.to_owned(), v)),
                     _ => {}
                 }
             }
@@ -2260,6 +2309,11 @@ fn parse_lobby(text: &str) -> Lobby {
                 let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
                 if let Some(row) = lobby.rp.as_mut().and_then(|r| r.city.rows.last_mut()) {
                     row.kv.push((k.to_owned(), whole));
+                }
+            }
+            ("rp_tablet", _) => {
+                if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.tablet.rows.last_mut()) {
+                    row.push((k.to_owned(), v));
                 }
             }
             ("rp_job_kind", _) => {
@@ -4061,6 +4115,20 @@ mod tests {
         assert_eq!((rp.mech_calls[0].dist_m, rp.mech_calls[0].fee, rp.mech_calls[0].text.as_str(), rp.mech_calls[0].npc), (Some(310), Some(250), "Заглохла = у моста", false));
         let m = rp.mech.unwrap();
         assert_eq!((m.state.as_str(), m.role.as_str(), m.mechanic.as_str(), m.fee, m.rate), ("done", "client", "Олег", Some(300), true));
+        // The police's tablet (15 Dec 2026): its keys and sections by name; the other keys as they were.
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\ntablet=1\npolice_lead=0\ncalls_open=2\nplate=LE00007\nperson_name=Пётр = Иванов\npolice_chief=Олег\nbail=5\n\
+             [rp_call]\nid=3\ntext=Ограбление = банк\nmine=1\n[rp_suspect]\nuid=12\n[rp_call]\nid=4\n[rp_person_property]\nid=bert_house\n",
+        )
+        .rp
+        .unwrap();
+        let tb = &rp.tablet;
+        assert!(tb.flag("tablet") && !tb.flag("police_lead") && tb.num("calls_open") == Some(2));
+        assert_eq!((tb.key("plate"), tb.key("person_name"), tb.key("police_chief"), tb.key("bail")), ("LE00007", "Пётр = Иванов", "", ""));
+        let calls: Vec<&[(String, String)]> = tb.section("rp_call").collect();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], [("id".to_owned(), "3".to_owned()), ("text".to_owned(), "Ограбление = банк".to_owned()), ("mine".to_owned(), "1".to_owned())]);
+        assert_eq!((tb.section("rp_person_property").count(), rp.suspects.len(), rp.election.police_chief.as_str()), (1, 1, "Олег"));
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

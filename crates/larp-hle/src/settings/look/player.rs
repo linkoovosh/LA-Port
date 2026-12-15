@@ -47,6 +47,8 @@ mod newcomer;
 /// The phone's apps of the city's life (rp-city-life).
 mod citylife;
 
+mod police;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -199,6 +201,8 @@ pub(in crate::settings) enum Page {
     Work,
     WorkCall,
     Nav,
+    /// LinkoArts (the police's tools, 15 Dec 2026): the tablet of the police on duty, its pages.
+    Police(police::View),
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -228,6 +232,8 @@ enum Write {
     Hire { id: String, role: &'static str },
     /// The city's life: an ad, a news item, a loan's or savings' amount ([`citylife`]).
     City(citylife::CityWrite),
+    /// The police's tablet: a plate, a passport, a notice's or a warrant's reason, the radio.
+    Police(police::Ask),
 }
 
 impl Write {
@@ -242,6 +248,7 @@ impl Write {
             Write::Hire { .. } => Page::BizStaff,
             Write::Reject { .. } => Page::Applications,
             Write::City(c) => c.home(),
+            Write::Police(a) => a.home(),
         }
     }
 }
@@ -844,6 +851,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 }
                 out.extend(services);
                 out.extend(careers_later);
+                if rp.tablet.flag("tablet") {
+                    out.push(Row { icon: "shield", sub: sub("rp.tablet.sub"), ..row(t("rp.tablet"), police::main_value(&rp.tablet), Kind::Go(Page::Police(police::View::Home))) });
+                }
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -1043,6 +1053,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::News | Page::NewsItem | Page::AdCat | Page::NewsDesk | Page::AdOne | Page::Bank | Page::Loan | Page::Savings | Page::Work | Page::WorkCall | Page::Nav => {
             citylife::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
+        Page::Police(view) => police::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
     }
 }
 
@@ -2057,6 +2068,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
                 Some(Write::City(c)) => c.what(),
+                Some(Write::Police(a)) => a.prompt(),
                 None => String::new(),
             };
             // The form's first lines go on to the next («Далее»); experience may be left empty, and a
@@ -3253,6 +3265,7 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_biz_hire", vec![("id", id.clone()), ("passport", number), ("role", (*role).to_owned())], done)
         }
         Write::City(c) => return citylife::write_order(c, &text),
+        Write::Police(a) => return a.order(text),
     })
 }
 
@@ -3299,6 +3312,7 @@ fn title(page: Page) -> &'static str {
         Page::Arrest => "rp.arrest",
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
+        Page::Police(_) => "rp.tablet",
         Page::CarShop => "rp.car_shop",
         Page::Progress => "rp.work",
         Page::Orders => "rp.orders",
@@ -3366,6 +3380,7 @@ pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> O
         "licenses" => Some(Page::Documents),
         "car_shop" => Some(Page::CarShop),
         "biz" => Some(Page::Business),
+        "police" => Some(Page::Police(police::View::Home)),
         _ => None,
     }
 }
@@ -3451,6 +3466,7 @@ fn back(s: &mut State) {
         Page::AdOne => go(m, Page::NewsDesk),
         Page::Loan | Page::Savings => go(m, Page::Bank),
         Page::WorkCall => go(m, Page::Work),
+        Page::Police(view) => go(m, view.back()),
         _ => go(m, Page::Main),
     }
 }
@@ -3549,6 +3565,7 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::BizManage => ("rp_biz_manage", of()),
         Page::Inventory => ("rp_inventory", Vec::new()),
         Page::Supply => ("rp_supply_orders", Vec::new()),
+        Page::Police(police::View::Journal) => ("rp_bodycam_log", Vec::new()),
         _ => match citylife::asks(page) {
             "" => return None,
             ask => (ask, Vec::new()),
@@ -7264,6 +7281,9 @@ mod tests {
         l.rp.as_mut().unwrap().open_seq = 6;
         l.rp.as_mut().unwrap().open = "bank".into();
         assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Money));
+        l.rp.as_mut().unwrap().open_seq = 60;
+        l.rp.as_mut().unwrap().open = "police".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Police(police::View::Home)), "the tablet's key in the mod");
         l.rp.as_mut().unwrap().open_seq = 7;
         l.rp.as_mut().unwrap().open = "casino".into();
         assert_eq!(asked_page(&mut s, Some(&l)), None, "a menu F10 does not have");
