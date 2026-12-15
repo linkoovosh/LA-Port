@@ -14,7 +14,6 @@
 //!   (`rp_case_handover`).
 
 use super::*;
-use super::super::super::menu::linkomods::RpDept;
 
 /// The department's pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -275,6 +274,7 @@ pub(super) fn rows(v: View, rp: &Rp, pick: Option<&Pick>) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::super::menu::linkomods::RpDept;
     use super::*;
 
     fn dept(keys: &[(&str, &str)], rows: &[(&str, &[(&str, &str)])]) -> Rp {
