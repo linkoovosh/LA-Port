@@ -130,6 +130,8 @@ fn press(s: &mut State, b: Button, a: &Account) {
             }
             Err(e) => s.menu.note = Some(e),
         },
+        // An RP newcomer: «Кем быть» in Home next, the greeting's «Позже» being its end.
+        Button::Later if super::player::careers_after_greeting(s) => {}
         Button::Later | Button::Close => super::super::menu::close(s),
         Button::Yes | Button::Editor => match welcome::start_editor() {
             Ok(()) => super::super::menu::close(s),

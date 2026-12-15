@@ -431,6 +431,72 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) garage_slots: Option<i64>,
     pub(in crate::settings) garage_used: Option<i64>,
     pub(in crate::settings) cars: Vec<RpCar>,
+    /// LinkoArts (a newcomer's «Кем быть», the catalog of services and the application with an
+    /// interview, 15 Dec 2026): the paths (`[rp_career]`), the services (`[rp_service]`), this
+    /// player's own application and the last decision on it (`applied_*`, `interview_*`,
+    /// `apply_result*`).
+    pub(in crate::settings) careers: Vec<RpCareer>,
+    pub(in crate::settings) services: Vec<RpService>,
+    pub(in crate::settings) my_apply: RpMyApply,
+}
+
+/// A path of «Кем быть» (`[rp_career]`): what one does, pays and needs, the first step and the
+/// place to mark for it (`place_kind`: the nearest of that kind; else `place`), the step once the
+/// licence `exam` is held (`then*`), its service of the catalog, whether one may join yet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCareer {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) what: String,
+    pub(in crate::settings) pay: String,
+    pub(in crate::settings) needs: String,
+    pub(in crate::settings) first: String,
+    pub(in crate::settings) place_kind: String,
+    pub(in crate::settings) place: String,
+    pub(in crate::settings) then: String,
+    pub(in crate::settings) then_kind: String,
+    pub(in crate::settings) then_place: String,
+    pub(in crate::settings) exam: String,
+    pub(in crate::settings) service: String,
+    pub(in crate::settings) open: bool,
+}
+
+/// A service of the catalog (`[rp_service]`): its faction, its station (a place's id and name;
+/// none: `place` empty), what it needs, the rank one enters at, who is on duty and online.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpService {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) faction: String,
+    pub(in crate::settings) place: String,
+    pub(in crate::settings) station: String,
+    pub(in crate::settings) area: String,
+    pub(in crate::settings) about: String,
+    pub(in crate::settings) exam: String,
+    pub(in crate::settings) needs: String,
+    pub(in crate::settings) rank: String,
+    pub(in crate::settings) on_duty: Option<i64>,
+    pub(in crate::settings) members: Option<i64>,
+    pub(in crate::settings) open: bool,
+    pub(in crate::settings) dist_m: Option<i64>,
+}
+
+/// This player's open application (`applied` in [`Rp`] is its faction): its title, `state` open or
+/// interview, the interview (unix s, the place's id and name, who set it); and, for a day, the last
+/// decision (`result` accepted or rejected, its faction's title, the reason, when).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpMyApply {
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) interview_at: Option<u64>,
+    pub(in crate::settings) interview_place: String,
+    pub(in crate::settings) interview_place_name: String,
+    pub(in crate::settings) interview_by: String,
+    pub(in crate::settings) result: String,
+    pub(in crate::settings) result_title: String,
+    pub(in crate::settings) result_reason: String,
+    pub(in crate::settings) result_at: Option<u64>,
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -500,6 +566,16 @@ pub(in crate::settings) struct RpApplication {
     pub(in crate::settings) passport: String,
     pub(in crate::settings) text: String,
     pub(in crate::settings) at: u64,
+    /// The form's experience and time online, where it was filed (`place`, `catalog`), `state` open
+    /// or interview, and the interview set (unix s, the place's id and name, by whom).
+    pub(in crate::settings) exp: String,
+    pub(in crate::settings) hours: String,
+    pub(in crate::settings) via: String,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) interview_at: Option<u64>,
+    pub(in crate::settings) interview_place: String,
+    pub(in crate::settings) interview_place_name: String,
+    pub(in crate::settings) interview_by: String,
 }
 
 /// Held by the police (`state` held or jailed; empty: free): by whom, the time, the bail, the
@@ -1320,6 +1396,16 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_car";
                 continue;
             }
+            "[rp_career]" => {
+                lobby.rp.get_or_insert_with(Rp::default).careers.push(RpCareer::default());
+                section = "rp_career";
+                continue;
+            }
+            "[rp_service]" => {
+                lobby.rp.get_or_insert_with(Rp::default).services.push(RpService::default());
+                section = "rp_service";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1558,6 +1644,16 @@ fn parse_lobby(text: &str) -> Lobby {
                     "apply_at" => r.apply_at = v,
                     "apply_title" => r.apply_title = whole(),
                     "applied" => r.applied = v,
+                    "applied_title" => r.my_apply.title = whole(),
+                    "applied_state" => r.my_apply.state = v,
+                    "interview_at" => r.my_apply.interview_at = v.parse().ok(),
+                    "interview_place" => r.my_apply.interview_place = v,
+                    "interview_place_name" => r.my_apply.interview_place_name = whole(),
+                    "interview_by" => r.my_apply.interview_by = whole(),
+                    "apply_result" => r.my_apply.result = v,
+                    "apply_result_title" => r.my_apply.result_title = whole(),
+                    "apply_result_reason" => r.my_apply.result_reason = whole(),
+                    "apply_result_at" => r.my_apply.result_at = v.parse().ok(),
                     "arrest" => r.arrest.state = v,
                     "arrest_by" => r.arrest.by = whole(),
                     "arrest_left_s" => r.arrest.left_s = number(&v),
@@ -1766,6 +1862,14 @@ fn parse_lobby(text: &str) -> Lobby {
                             "passport" => a.passport = v,
                             "text" => a.text = whole,
                             "at" => a.at = v.parse().unwrap_or(0),
+                            "exp" => a.exp = whole,
+                            "hours" => a.hours = whole,
+                            "via" => a.via = v,
+                            "state" => a.state = v,
+                            "interview_at" => a.interview_at = v.parse().ok(),
+                            "interview_place" => a.interview_place = v,
+                            "interview_place_name" => a.interview_place_name = whole,
+                            "interview_by" => a.interview_by = whole,
                             _ => {}
                         }
                     }
@@ -1820,6 +1924,50 @@ fn parse_lobby(text: &str) -> Lobby {
                     "group" => c.group = whole,
                     "price" => c.price = number(&v).unwrap_or(0),
                     _ => {}
+                }
+            }
+            ("rp_career" | "rp_service", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                if section == "rp_career" {
+                    let Some(c) = r.careers.last_mut() else { continue };
+                    match k {
+                        "id" => c.id = v,
+                        "title" => c.title = whole,
+                        "what" => c.what = whole,
+                        "pay" => c.pay = whole,
+                        "needs" => c.needs = whole,
+                        "first" => c.first = whole,
+                        "place_kind" => c.place_kind = v,
+                        "place" => c.place = v,
+                        "then" => c.then = whole,
+                        "then_kind" => c.then_kind = v,
+                        "then_place" => c.then_place = v,
+                        "exam" => c.exam = v,
+                        "service" => c.service = v,
+                        "open" => c.open = v == "1",
+                        _ => {}
+                    }
+                } else {
+                    let Some(x) = r.services.last_mut() else { continue };
+                    match k {
+                        "id" => x.id = v,
+                        "title" => x.title = whole,
+                        "kind" => x.kind = v,
+                        "faction" => x.faction = v,
+                        "place" => x.place = v,
+                        "station" => x.station = whole,
+                        "area" => x.area = whole,
+                        "about" => x.about = whole,
+                        "exam" => x.exam = v,
+                        "needs" => x.needs = whole,
+                        "rank" => x.rank = whole,
+                        "on_duty" => x.on_duty = number(&v),
+                        "members" => x.members = number(&v),
+                        "open" => x.open = v == "1",
+                        "dist_m" => x.dist_m = number(&v),
+                        _ => {}
+                    }
                 }
             }
             ("rp_passport_shown", _) => {

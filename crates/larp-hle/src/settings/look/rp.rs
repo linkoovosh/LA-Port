@@ -341,6 +341,8 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "lawyer_asked",
         "bad_model",
         "too_fast",
+        // LinkoArts: the application's interview (15 Dec 2026).
+        "bad_time",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
