@@ -1,5 +1,14 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.22: online starts with no money of its own, saved looks in Home.**
+> - The online and RP start (the shared base, version 2): $1 cash and $1 stashed, no bank, instead of $19,550 and
+>   $2,480 from the story (the game keeps no less than $1; the server's money is put on it). Every online and RP
+>   profile takes the new base at its next start; the player's game settings stay.
+> - Online and RP play from data folders of their own (launcher 0.8.20): a new profile there takes the player's
+>   language, sound and controls from single player's folder.
+> - F10 → Home → Character → «My looks»: the looks this account saved, worn again for free. Shown once the server
+>   keeps such a list.
+
 > **0.48.21: multithreaded command recording without frame generation, the whole program optimised at once.**
 > - From VODKA (skuza-oss/vodka, GPL-3.0): the game's command lists are written by threads of ours, beside the game's
 >   (VODKA measured +6.8 % in the city). On by default while frame generation is off; off for a run that starts with
@@ -451,6 +460,15 @@
 ---
 
 ## Русский
+
+> **0.48.22: онлайн начинается без своих денег, сохранённые облики в Home.**
+> - Старт онлайна и РП (общая база, версия 2): $1 наличных и $1 в тайнике, банка нет, вместо $19 550 и $2 480 из
+>   сюжета (меньше $1 игра не оставляет; сверху ставятся деньги сервера). Каждый профиль онлайна и РП берёт новую базу
+>   при следующем запуске; настройки игры игрока остаются.
+> - Онлайн и РП играют из своих папок данных (лаунчер 0.8.20): новый профиль там берёт язык, звук и управление игрока
+>   из папки одиночной игры.
+> - F10 → Home → «Персонаж» → «Мои облики»: облики, которые аккаунт сохранил, надеваются снова бесплатно. Пункт
+>   появится, когда сервер начнёт вести такой список.
 
 > **0.48.21: многопоточная запись команд без генерации кадров, вся программа оптимизируется целиком.**
 > - Из VODKA (skuza-oss/vodka, GPL-3.0): списки команд игры записывают наши потоки рядом с потоками игры (у VODKA
