@@ -480,6 +480,11 @@ pub(in crate::settings) struct Rp {
     /// server's `rp_panel` parts give them (`news_*`, `bank_*`, `loan*`, `savings_*`, `event*`,
     /// `work_*`, `my_call*`, `nav`; [`RpCity::SECTIONS`]).
     pub(in crate::settings) city: RpCity,
+    /// LinkoArts (complaints about faction employees and internal affairs, the server's
+    /// `complaints.rs`, 15 Dec 2026): the keys `complaint_*` and `preview_*` and the sections
+    /// `[rp_complaint*]` as they come, read by the menu's complaints pages.
+    pub(in crate::settings) complaint_keys: Vec<(String, String)>,
+    pub(in crate::settings) complaint_sections: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
@@ -2007,6 +2012,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_tablet";
                 continue;
             }
+            _ if line.starts_with("[rp_complaint") && line.ends_with(']') => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).complaint_sections.push((name, Vec::new()));
+                section = "rp_complaint";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -2161,6 +2172,16 @@ fn parse_lobby(text: &str) -> Lobby {
                     "text" => n.text = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned()),
                     _ => {}
                 }
+            }
+            ("rp", _) if k.starts_with("complaint_") || k.starts_with("preview_") => {
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                r.complaint_keys.push((k.to_owned(), whole));
+            }
+            ("rp_complaint", _) => {
+                let Some(list) = lobby.rp.as_mut().and_then(|r| r.complaint_sections.last_mut()) else { continue };
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                list.1.push((k.to_owned(), whole));
             }
             ("rp", _) => {
                 let Some(r) = lobby.rp.as_mut() else { continue };
@@ -4378,5 +4399,22 @@ mod tests {
         assert_eq!(c.rows("rp_nav").next().unwrap().num("dist_m"), Some(120));
         assert!(c.rows("rp_loan_pay").next().unwrap().flag("late"));
         assert_eq!(rp.members.len(), 1);
+    }
+
+    #[test]
+    fn complaints_keys_and_sections_are_kept_as_they_come() {
+        let l = parse_lobby(
+            "state=connected\n[rp]\npassport=123456\ncomplaint_days=3\npreview_name=Иван = Петров\nanswer=1:x:ok\n\
+             [rp_complaint]\nid=7\ntext=Надел наручники = без причины\ncan=take,decide\n[rp_complaint_event]\ncomplaint=7\ntitle=надел наручники\n\
+             [rp_complaint]\nid=8\n[rp_car]\nmodel=x\n",
+        );
+        let rp = l.rp.unwrap();
+        assert_eq!(rp.complaint_keys, vec![("complaint_days".into(), "3".into()), ("preview_name".into(), "Иван = Петров".into())]);
+        let names: Vec<&str> = rp.complaint_sections.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!(names, vec!["rp_complaint", "rp_complaint_event", "rp_complaint"]);
+        assert_eq!(rp.complaint_sections[0].1[1], ("text".to_owned(), "Надел наручники = без причины".to_owned()));
+        assert_eq!(rp.complaint_sections[2].1, vec![("id".to_owned(), "8".to_owned())]);
+        assert_eq!(rp.cars.len(), 1);
+        assert_eq!(rp.answer, "1:x:ok");
     }
 }
