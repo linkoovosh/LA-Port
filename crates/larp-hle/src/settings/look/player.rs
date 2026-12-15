@@ -991,9 +991,9 @@ fn paper_rows(rp: &Rp) -> Vec<Row> {
             Row { icon: "card", dim: true, ..row(title, t("rp.license.have"), Kind::Info) }
         } else {
             let price = l.price.unwrap_or(0);
+            // In $, on the value: the price chip (◆) is for tokens only.
             Row {
                 icon: "card",
-                price: Some(price),
                 ..row(
                     title.clone(),
                     format!("$ {}", grouped(price)),
@@ -1190,7 +1190,6 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 let total = h.price_day * days;
                 out.push(Row {
                     icon: "clock",
-                    price: Some(total),
                     ..row(tf("rp.homes.days", &[&days]), format!("$ {}", grouped(total)), act("rp_rent", vec![("id", h.id.clone()), ("days", days.to_string())], true, tf("rp.homes.rented", &[&h.name, &days])))
                 });
             }
@@ -4051,7 +4050,7 @@ mod tests {
         let car = list.iter().find(|r| r.label == t("rp.license.car")).unwrap();
         assert!(car.dim && car.value == t("rp.license.have"));
         let air = list.iter().find(|r| r.label == "Пилот").unwrap();
-        assert_eq!(air.price, Some(4000));
+        assert_eq!((air.price, air.value.as_str()), (None, format!("$ {}", grouped(4000)).as_str()), "in $, no token chip");
         let fine = list.iter().find(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_fine_pay", .. })).unwrap();
         assert_eq!(fine.head.as_deref(), Some(tf("rp.fines.head_due", &[&grouped(250)]).as_str()));
         assert_eq!(fine.sub, tf("rp.fines.overdue", &[&"Парковка"]));
@@ -4156,8 +4155,9 @@ mod tests {
         assert!(matches!(&now[0].kind, Kind::HomePick(h) if h.id == "m2"));
         s.menu.look.player.home_pick = Some(l.rp.as_ref().unwrap().homes[0].clone());
         go(&mut s.menu.look.player, Page::HomeDays);
-        let days: Vec<Option<i64>> = list(&s, &l).iter().skip(1).map(|r| r.price).collect();
-        assert_eq!(days, vec![Some(150), Some(450), Some(1050)], "1, 3, 7 days; not 14 past days_max");
+        let days: Vec<(Option<i64>, String)> = list(&s, &l).iter().skip(1).map(|r| (r.price, r.value.clone())).collect();
+        let dollars = |n: i64| (None, format!("$ {}", grouped(n)));
+        assert_eq!(days, vec![dollars(150), dollars(450), dollars(1050)], "1, 3, 7 days in $, no token chip; not 14 past days_max");
         // Phone: the calls, the contact, the SMS to answer.
         go(&mut s.menu.look.player, Page::Phone);
         let now = list(&s, &l);
