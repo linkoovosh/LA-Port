@@ -442,6 +442,30 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) job_routes: Vec<RpJobRoute>,
     pub(in crate::settings) mech_calls: Vec<RpMechCall>,
     pub(in crate::settings) mech: Option<RpMech>,
+    /// LinkoArts (RP businesses, 15 Dec 2026), on a server that has them (`business = 1`): the
+    /// businesses (`[rp_biz]`), the card of one and its goods (`[rp_biz_card]`, `[rp_biz_good]`),
+    /// the one managed (`[rp_biz_manage]` with `[rp_biz_upgrade]`, `[rp_biz_stock]`,
+    /// `[rp_biz_staff]`, `[rp_biz_order]`, `[rp_biz_log]`), where this player works (`biz_job*`,
+    /// `biz_shift`), a robbery under way (`biz_rob`: the business's id, `biz_rob_left_s`), the
+    /// inventory (`[rp_item]`, `inventory_max`) and the supplies a trucker may haul (`[rp_supply]`,
+    /// `supply_mine`: the one taken).
+    pub(in crate::settings) business: bool,
+    pub(in crate::settings) biz: Vec<RpBiz>,
+    pub(in crate::settings) biz_card: Option<RpBizCard>,
+    pub(in crate::settings) biz_goods: Vec<RpBizGood>,
+    pub(in crate::settings) biz_manage: Option<RpBizManage>,
+    pub(in crate::settings) biz_upgrades: Vec<RpBizUpgrade>,
+    pub(in crate::settings) biz_stock: Vec<RpBizStock>,
+    pub(in crate::settings) biz_staff: Vec<RpBizStaff>,
+    pub(in crate::settings) biz_orders: Vec<RpBizOrder>,
+    pub(in crate::settings) biz_log: Vec<RpBizLog>,
+    pub(in crate::settings) biz_job: RpBizJob,
+    pub(in crate::settings) biz_rob: String,
+    pub(in crate::settings) biz_rob_left_s: Option<i64>,
+    pub(in crate::settings) items: Vec<RpItem>,
+    pub(in crate::settings) inventory_max: Option<i64>,
+    pub(in crate::settings) supply: Vec<RpSupply>,
+    pub(in crate::settings) supply_mine: String,
 }
 
 /// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
@@ -554,6 +578,197 @@ pub(in crate::settings) struct RpMech {
     pub(in crate::settings) fee: Option<i64>,
     pub(in crate::settings) rate: bool,
     pub(in crate::settings) message: String,
+}
+
+/// A business of the server's list (`[rp_biz]`): its type (`btype`: shop, fuel, workshop, dealer,
+/// bar, gunshop, taxi, logistics; `type_title`: the server's word for it), whether a player owns
+/// it (`owned`, `owner`; else the city sells there), open or shut, and this player's part in it
+/// (`mine`: owner, manager, worker; empty: none).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBiz {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) btype: String,
+    pub(in crate::settings) type_title: String,
+    pub(in crate::settings) area: String,
+    pub(in crate::settings) price: i64,
+    pub(in crate::settings) tax_day: Option<i64>,
+    pub(in crate::settings) owned: bool,
+    pub(in crate::settings) owner: String,
+    pub(in crate::settings) open: bool,
+    pub(in crate::settings) mine: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+}
+
+/// The business whose card the server sent last (`[rp_biz_card]`): as [`RpBiz`], with whether one
+/// of its own stands the shift (`staffed`) and how long until it may be robbed again
+/// (`rob_ready_s`; 0: now).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizCard {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) btype: String,
+    pub(in crate::settings) type_title: String,
+    pub(in crate::settings) owner: String,
+    pub(in crate::settings) owned: bool,
+    pub(in crate::settings) open: bool,
+    pub(in crate::settings) staffed: bool,
+    pub(in crate::settings) price: Option<i64>,
+    pub(in crate::settings) mine: String,
+    pub(in crate::settings) rob_ready_s: Option<i64>,
+}
+
+/// A good of the card (`[rp_biz_good]`). `stock`: what the owner's store holds (`None`: the city
+/// sells). `city`: sold at the city's price (no owner, or the store ran out and it is to order).
+/// `effect`: item (into the inventory), or done at once (repair, refuel, weapon, ammo, armor,
+/// nitro, car). `needs`: vehicle (one of the player's, out of the garage), weapon_license,
+/// in_vehicle, or empty.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizGood {
+    pub(in crate::settings) good: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) price: i64,
+    pub(in crate::settings) base: Option<i64>,
+    pub(in crate::settings) stock: Option<i64>,
+    pub(in crate::settings) city: bool,
+    pub(in crate::settings) effect: String,
+    pub(in crate::settings) needs: String,
+}
+
+/// The business managed (`[rp_biz_manage]`, from the server's last `biz_manage`): this player's
+/// `role` (owner, manager), the till (in the business, can be robbed) and the account (in the
+/// bank), the loan and the most the bank lends, the tax a day, what is owed and how long it is
+/// paid for, the upgrades' levels, the store's room for each good (`cap`), the wages for 15
+/// minutes of a shift, and what was sold, earned and spent today and this week.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizManage {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) btype: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) open: bool,
+    pub(in crate::settings) price: Option<i64>,
+    pub(in crate::settings) sell_price: Option<i64>,
+    pub(in crate::settings) till: Option<i64>,
+    pub(in crate::settings) account: Option<i64>,
+    pub(in crate::settings) loan: Option<i64>,
+    pub(in crate::settings) loan_max: Option<i64>,
+    pub(in crate::settings) tax_day: Option<i64>,
+    pub(in crate::settings) tax_due: Option<i64>,
+    pub(in crate::settings) tax_left_s: Option<i64>,
+    pub(in crate::settings) security: Option<i64>,
+    pub(in crate::settings) storage: Option<i64>,
+    pub(in crate::settings) cap: Option<i64>,
+    pub(in crate::settings) staffed: bool,
+    pub(in crate::settings) wage_manager: Option<i64>,
+    pub(in crate::settings) wage_worker: Option<i64>,
+    pub(in crate::settings) day: RpBizStats,
+    pub(in crate::settings) week: RpBizStats,
+}
+
+/// What a business sold (how many sales), earned and spent over a day or a week.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizStats {
+    pub(in crate::settings) sales: Option<i64>,
+    pub(in crate::settings) revenue: Option<i64>,
+    pub(in crate::settings) spent: Option<i64>,
+}
+
+/// An upgrade of the business managed (`[rp_biz_upgrade]`): `what` (security, storage), its level
+/// of `max`, what the next one costs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizUpgrade {
+    pub(in crate::settings) what: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) max: i64,
+    pub(in crate::settings) cost: Option<i64>,
+}
+
+/// A good of the store managed (`[rp_biz_stock]`): what a unit costs at the supplier, the base
+/// price, the bounds the owner's price stays in, the price now, what the store holds and what is
+/// on its way.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizStock {
+    pub(in crate::settings) good: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) cost: Option<i64>,
+    pub(in crate::settings) base: Option<i64>,
+    pub(in crate::settings) min: Option<i64>,
+    pub(in crate::settings) max: Option<i64>,
+    pub(in crate::settings) price: i64,
+    pub(in crate::settings) stock: i64,
+    pub(in crate::settings) incoming: i64,
+}
+
+/// One of the staff (`[rp_biz_staff]`): `role` manager or worker, the wage for 15 minutes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizStaff {
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) wage: Option<i64>,
+    pub(in crate::settings) on_shift: bool,
+    pub(in crate::settings) online: bool,
+}
+
+/// An order to the supplier not yet delivered (`[rp_biz_order]`): `state` open (waits for a
+/// trucker), taken (by `by`) or express; `text`: what was ordered, in the mod's words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizOrder {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) cost: Option<i64>,
+    pub(in crate::settings) fee: Option<i64>,
+    pub(in crate::settings) age_s: Option<i64>,
+    pub(in crate::settings) by: String,
+}
+
+/// A line of the business's journal (`[rp_biz_log]`): when (unix seconds), who, what, how much.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizLog {
+    pub(in crate::settings) at: u64,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) who: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) amount: Option<i64>,
+}
+
+/// Where this player works (`biz_job`: the business's id; empty: nowhere), as what and for what
+/// wage, and whether a shift is on (`biz_shift`; an owner may stand one too, with no `biz_job`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpBizJob {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) wage: Option<i64>,
+    pub(in crate::settings) shift: bool,
+}
+
+/// A thing of the inventory (`[rp_item]`): how many, and what using one does (`effect`: heal,
+/// armor, repair, refuel, drunk; `amount`: how much of it).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpItem {
+    pub(in crate::settings) item: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) n: i64,
+    pub(in crate::settings) effect: String,
+    pub(in crate::settings) amount: Option<i64>,
+}
+
+/// A supply a trucker may haul to a business (`[rp_supply]`): the order's id, the business (its
+/// id, name, type), how many units, what the haul pays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpSupply {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) biz: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) btype: String,
+    pub(in crate::settings) units: Option<i64>,
+    pub(in crate::settings) fee: Option<i64>,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) age_s: Option<i64>,
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -1517,6 +1732,61 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_mech";
                 continue;
             }
+            "[rp_biz]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz.push(RpBiz::default());
+                section = "rp_biz";
+                continue;
+            }
+            "[rp_biz_card]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_card = Some(RpBizCard::default());
+                section = "rp_biz_card";
+                continue;
+            }
+            "[rp_biz_good]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_goods.push(RpBizGood::default());
+                section = "rp_biz_good";
+                continue;
+            }
+            "[rp_biz_manage]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_manage = Some(RpBizManage::default());
+                section = "rp_biz_manage";
+                continue;
+            }
+            "[rp_biz_upgrade]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_upgrades.push(RpBizUpgrade::default());
+                section = "rp_biz_upgrade";
+                continue;
+            }
+            "[rp_biz_stock]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_stock.push(RpBizStock::default());
+                section = "rp_biz_stock";
+                continue;
+            }
+            "[rp_biz_staff]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_staff.push(RpBizStaff::default());
+                section = "rp_biz_staff";
+                continue;
+            }
+            "[rp_biz_order]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_orders.push(RpBizOrder::default());
+                section = "rp_biz_order";
+                continue;
+            }
+            "[rp_biz_log]" => {
+                lobby.rp.get_or_insert_with(Rp::default).biz_log.push(RpBizLog::default());
+                section = "rp_biz_log";
+                continue;
+            }
+            "[rp_item]" => {
+                lobby.rp.get_or_insert_with(Rp::default).items.push(RpItem::default());
+                section = "rp_item";
+                continue;
+            }
+            "[rp_supply]" => {
+                lobby.rp.get_or_insert_with(Rp::default).supply.push(RpSupply::default());
+                section = "rp_supply";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1526,6 +1796,8 @@ fn parse_lobby(text: &str) -> Lobby {
         let Some((k, v)) = line.split_once('=') else { continue };
         let (k, v) = (k.trim(), v.trim().to_owned());
         let number = |v: &str| v.parse::<i64>().ok();
+        // A word the server may leave out (a role, a need): its `null` is none too.
+        let part = |v: &str| if v == "null" { String::new() } else { v.to_owned() };
         match (section, k) {
             ("player", "name") => {
                 if let Some(m) = lobby.members.last_mut() {
@@ -1788,6 +2060,16 @@ fn parse_lobby(text: &str) -> Lobby {
                     "open_seq" => r.open_seq = v.parse().unwrap_or(0),
                     "garage_slots" => r.garage_slots = number(&v),
                     "garage_used" => r.garage_used = number(&v),
+                    "business" => r.business = v == "1",
+                    "biz_job" => r.biz_job.id = v,
+                    "biz_job_name" => r.biz_job.name = whole(),
+                    "biz_job_role" => r.biz_job.role = v,
+                    "biz_job_wage" => r.biz_job.wage = number(&v),
+                    "biz_shift" => r.biz_job.shift = v == "1",
+                    "biz_rob" => r.biz_rob = v,
+                    "biz_rob_left_s" => r.biz_rob_left_s = number(&v),
+                    "inventory_max" => r.inventory_max = number(&v),
+                    "supply_mine" => r.supply_mine = v,
                     _ => {}
                 }
             }
@@ -2151,6 +2433,186 @@ fn parse_lobby(text: &str) -> Lobby {
                             "fee" => x.fee = int(&v),
                             "rate" => x.rate = yes,
                             "message" => x.message = whole,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            ("rp_biz" | "rp_biz_card" | "rp_biz_good" | "rp_item" | "rp_supply", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_biz" => {
+                        let Some(b) = r.biz.last_mut() else { continue };
+                        match k {
+                            "id" => b.id = v,
+                            "name" => b.name = whole,
+                            "btype" => b.btype = v,
+                            "type_title" => b.type_title = whole,
+                            "area" => b.area = whole,
+                            "price" => b.price = number(&v).unwrap_or(0),
+                            "tax_day" => b.tax_day = number(&v),
+                            "owned" => b.owned = v == "1",
+                            "owner" => b.owner = whole,
+                            "open" => b.open = v == "1",
+                            "mine" => b.mine = part(&v),
+                            "dist_m" => b.dist_m = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_card" => {
+                        let Some(c) = r.biz_card.as_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "name" => c.name = whole,
+                            "btype" => c.btype = v,
+                            "type_title" => c.type_title = whole,
+                            "owner" => c.owner = whole,
+                            "owned" => c.owned = v == "1",
+                            "open" => c.open = v == "1",
+                            "staffed" => c.staffed = v == "1",
+                            "price" => c.price = number(&v),
+                            "mine" => c.mine = part(&v),
+                            "rob_ready_s" => c.rob_ready_s = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_good" => {
+                        let Some(g) = r.biz_goods.last_mut() else { continue };
+                        match k {
+                            "good" => g.good = v,
+                            "title" => g.title = whole,
+                            "price" => g.price = number(&v).unwrap_or(0),
+                            "base" => g.base = number(&v),
+                            "stock" => g.stock = number(&v),
+                            "city" => g.city = v == "1",
+                            "effect" => g.effect = v,
+                            "needs" => g.needs = part(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_item" => {
+                        let Some(i) = r.items.last_mut() else { continue };
+                        match k {
+                            "item" => i.item = v,
+                            "title" => i.title = whole,
+                            "n" => i.n = number(&v).unwrap_or(0),
+                            "effect" => i.effect = v,
+                            "amount" => i.amount = number(&v),
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(o) = r.supply.last_mut() else { continue };
+                        match k {
+                            "id" => o.id = v,
+                            "biz" => o.biz = v,
+                            "name" => o.name = whole,
+                            "btype" => o.btype = v,
+                            "units" => o.units = number(&v),
+                            "fee" => o.fee = number(&v),
+                            "dist_m" => o.dist_m = number(&v),
+                            "age_s" => o.age_s = number(&v),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            ("rp_biz_manage" | "rp_biz_upgrade" | "rp_biz_stock" | "rp_biz_staff" | "rp_biz_order" | "rp_biz_log", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_biz_manage" => {
+                        let Some(g) = r.biz_manage.as_mut() else { continue };
+                        match k {
+                            "id" => g.id = v,
+                            "name" => g.name = whole,
+                            "btype" => g.btype = v,
+                            "role" => g.role = v,
+                            "open" => g.open = v == "1",
+                            "price" => g.price = number(&v),
+                            "sell_price" => g.sell_price = number(&v),
+                            "till" => g.till = number(&v),
+                            "account" => g.account = number(&v),
+                            "loan" => g.loan = number(&v),
+                            "loan_max" => g.loan_max = number(&v),
+                            "tax_day" => g.tax_day = number(&v),
+                            "tax_due" => g.tax_due = number(&v),
+                            "tax_left_s" => g.tax_left_s = number(&v),
+                            "security" => g.security = number(&v),
+                            "storage" => g.storage = number(&v),
+                            "cap" => g.cap = number(&v),
+                            "staffed" => g.staffed = v == "1",
+                            "wage_manager" => g.wage_manager = number(&v),
+                            "wage_worker" => g.wage_worker = number(&v),
+                            "day_sales" => g.day.sales = number(&v),
+                            "day_revenue" => g.day.revenue = number(&v),
+                            "day_spent" => g.day.spent = number(&v),
+                            "week_sales" => g.week.sales = number(&v),
+                            "week_revenue" => g.week.revenue = number(&v),
+                            "week_spent" => g.week.spent = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_upgrade" => {
+                        let Some(u) = r.biz_upgrades.last_mut() else { continue };
+                        match k {
+                            "what" => u.what = v,
+                            "title" => u.title = whole,
+                            "level" => u.level = number(&v).unwrap_or(0),
+                            "max" => u.max = number(&v).unwrap_or(0),
+                            "cost" => u.cost = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_stock" => {
+                        let Some(g) = r.biz_stock.last_mut() else { continue };
+                        match k {
+                            "good" => g.good = v,
+                            "title" => g.title = whole,
+                            "cost" => g.cost = number(&v),
+                            "base" => g.base = number(&v),
+                            "min" => g.min = number(&v),
+                            "max" => g.max = number(&v),
+                            "price" => g.price = number(&v).unwrap_or(0),
+                            "stock" => g.stock = number(&v).unwrap_or(0),
+                            "incoming" => g.incoming = number(&v).unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_staff" => {
+                        let Some(p) = r.biz_staff.last_mut() else { continue };
+                        match k {
+                            "passport" => p.passport = v,
+                            "name" => p.name = whole,
+                            "role" => p.role = v,
+                            "wage" => p.wage = number(&v),
+                            "on_shift" => p.on_shift = v == "1",
+                            "online" => p.online = v == "1",
+                            _ => {}
+                        }
+                    }
+                    "rp_biz_order" => {
+                        let Some(o) = r.biz_orders.last_mut() else { continue };
+                        match k {
+                            "id" => o.id = v,
+                            "state" => o.state = v,
+                            "text" => o.text = whole,
+                            "cost" => o.cost = number(&v),
+                            "fee" => o.fee = number(&v),
+                            "age_s" => o.age_s = number(&v),
+                            "by" => o.by = whole,
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(l) = r.biz_log.last_mut() else { continue };
+                        match k {
+                            "at" => l.at = v.parse().unwrap_or(0),
+                            "kind" => l.kind = v,
+                            "who" => l.who = whole,
+                            "text" => l.text = whole,
+                            "amount" => l.amount = number(&v),
                             _ => {}
                         }
                     }
@@ -3360,6 +3822,92 @@ mod tests {
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());
+    }
+
+    /// The RP businesses' sections as the contract of 15 Dec 2026 writes them: one section an
+    /// entry; a name keeps its `=`; an empty `stock` is the city's; `null` is no role and no need.
+    #[test]
+    fn an_rp_servers_businesses_inventory_and_supplies_are_read() {
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nbusiness=1\nbiz_job=shop_3\nbiz_job_name=Магазин = у моря\nbiz_job_role=worker\nbiz_job_wage=300\nbiz_shift=1\n\
+             biz_rob=bar_1\nbiz_rob_left_s=42\ninventory_max=20\nsupply_mine=17\n\
+             [rp_biz]\nid=shop_3\nname=Магазин = у моря\nbtype=shop\ntype_title=Магазин 24/7\narea=Пляж\nprice=180000\ntax_day=540\nowned=1\nowner=Ия К\nopen=1\nmine=worker\ndist_m=120\n\
+             [rp_biz]\nid=bar_1\nname=Бар\nbtype=bar\nprice=250000\nowned=0\nowner=\nopen=1\nmine=null\n\
+             [rp_biz_card]\nid=shop_3\nname=Магазин = у моря\nbtype=shop\ntype_title=Магазин 24/7\nowner=Ия К\nowned=1\nopen=1\nstaffed=1\nprice=180000\nmine=worker\nrob_ready_s=600\n\
+             [rp_biz_good]\ngood=water\ntitle=Вода = 0,5 л\nprice=12\nbase=10\nstock=40\ncity=0\neffect=item\nneeds=\n\
+             [rp_biz_good]\ngood=nitro1\ntitle=Нитро 1\nprice=12000\nbase=8000\nstock=\ncity=1\neffect=nitro\nneeds=vehicle\n\
+             [rp_biz_manage]\nid=shop_3\nname=Магазин = у моря\nbtype=shop\nrole=owner\nopen=1\nprice=180000\nsell_price=108000\ntill=2400\naccount=15000\nloan=5000\nloan_max=54000\n\
+             tax_day=540\ntax_due=0\ntax_left_s=7200\nsecurity=1\nstorage=0\ncap=100\nstaffed=0\nwage_manager=450\nwage_worker=300\n\
+             day_sales=12\nday_revenue=900\nday_spent=400\nweek_sales=80\nweek_revenue=6100\nweek_spent=2500\n\
+             [rp_biz_upgrade]\nwhat=security\ntitle=Охрана\nlevel=1\nmax=2\ncost=40000\n\
+             [rp_biz_stock]\ngood=water\ntitle=Вода = 0,5 л\ncost=5\nbase=10\nmin=7\nmax=15\nprice=12\nstock=40\nincoming=50\n\
+             [rp_biz_staff]\npassport=222222\nname=Олег = брат\nrole=manager\nwage=450\non_shift=1\nonline=1\n\
+             [rp_biz_order]\nid=17\nstate=taken\ntext=Вода ×50, Обед ×20\ncost=450\nfee=310\nage_s=95\nby=Пётр\n\
+             [rp_biz_log]\nat=1797000000\nkind=sale\nwho=Анна\ntext=Вода ×2 = продажа\namount=24\n\
+             [rp_item]\nitem=water\ntitle=Вода = 0,5 л\nn=3\neffect=heal\namount=10\n\
+             [rp_supply]\nid=17\nbiz=shop_3\nname=Магазин = у моря\nbtype=shop\nunits=70\nfee=310\ndist_m=2400\nage_s=95\n",
+        )
+        .rp
+        .unwrap();
+        assert!(rp.business);
+        assert_eq!(rp.biz_job, RpBizJob { id: "shop_3".into(), name: "Магазин = у моря".into(), role: "worker".into(), wage: Some(300), shift: true });
+        assert_eq!((rp.biz_rob.as_str(), rp.biz_rob_left_s, rp.inventory_max, rp.supply_mine.as_str()), ("bar_1", Some(42), Some(20), "17"));
+        assert_eq!(
+            rp.biz[0],
+            RpBiz {
+                id: "shop_3".into(),
+                name: "Магазин = у моря".into(),
+                btype: "shop".into(),
+                type_title: "Магазин 24/7".into(),
+                area: "Пляж".into(),
+                price: 180_000,
+                tax_day: Some(540),
+                owned: true,
+                owner: "Ия К".into(),
+                open: true,
+                mine: "worker".into(),
+                dist_m: Some(120),
+            }
+        );
+        assert_eq!((rp.biz.len(), rp.biz[1].owned, rp.biz[1].mine.as_str(), rp.biz[1].dist_m), (2, false, "", None), "the city's: no owner, `null` is no role");
+        let card = rp.biz_card.as_ref().unwrap();
+        assert_eq!((card.id.as_str(), card.owned, card.staffed, card.price, card.mine.as_str(), card.rob_ready_s), ("shop_3", true, true, Some(180_000), "worker", Some(600)));
+        assert_eq!(
+            rp.biz_goods,
+            vec![
+                RpBizGood { good: "water".into(), title: "Вода = 0,5 л".into(), price: 12, base: Some(10), stock: Some(40), city: false, effect: "item".into(), needs: String::new() },
+                RpBizGood { good: "nitro1".into(), title: "Нитро 1".into(), price: 12_000, base: Some(8000), stock: None, city: true, effect: "nitro".into(), needs: "vehicle".into() },
+            ]
+        );
+        let g = rp.biz_manage.as_ref().unwrap();
+        assert_eq!((g.id.as_str(), g.role.as_str(), g.open, g.staffed), ("shop_3", "owner", true, false));
+        assert_eq!((g.price, g.sell_price, g.till, g.account, g.loan, g.loan_max), (Some(180_000), Some(108_000), Some(2400), Some(15_000), Some(5000), Some(54_000)));
+        assert_eq!((g.tax_day, g.tax_due, g.tax_left_s, g.security, g.storage, g.cap), (Some(540), Some(0), Some(7200), Some(1), Some(0), Some(100)));
+        assert_eq!((g.wage_manager, g.wage_worker), (Some(450), Some(300)));
+        assert_eq!(g.day, RpBizStats { sales: Some(12), revenue: Some(900), spent: Some(400) });
+        assert_eq!(g.week, RpBizStats { sales: Some(80), revenue: Some(6100), spent: Some(2500) });
+        assert_eq!(rp.biz_upgrades, vec![RpBizUpgrade { what: "security".into(), title: "Охрана".into(), level: 1, max: 2, cost: Some(40_000) }]);
+        assert_eq!(
+            rp.biz_stock,
+            vec![RpBizStock { good: "water".into(), title: "Вода = 0,5 л".into(), cost: Some(5), base: Some(10), min: Some(7), max: Some(15), price: 12, stock: 40, incoming: 50 }]
+        );
+        assert_eq!(rp.biz_staff, vec![RpBizStaff { passport: "222222".into(), name: "Олег = брат".into(), role: "manager".into(), wage: Some(450), on_shift: true, online: true }]);
+        assert_eq!(
+            rp.biz_orders,
+            vec![RpBizOrder { id: "17".into(), state: "taken".into(), text: "Вода ×50, Обед ×20".into(), cost: Some(450), fee: Some(310), age_s: Some(95), by: "Пётр".into() }]
+        );
+        assert_eq!(rp.biz_log, vec![RpBizLog { at: 1_797_000_000, kind: "sale".into(), who: "Анна".into(), text: "Вода ×2 = продажа".into(), amount: Some(24) }]);
+        assert_eq!(rp.items, vec![RpItem { item: "water".into(), title: "Вода = 0,5 л".into(), n: 3, effect: "heal".into(), amount: Some(10) }]);
+        assert_eq!(
+            rp.supply,
+            vec![RpSupply { id: "17".into(), biz: "shop_3".into(), name: "Магазин = у моря".into(), btype: "shop".into(), units: Some(70), fee: Some(310), dist_m: Some(2400), age_s: Some(95) }]
+        );
+        // A server without businesses: none of it, and another section's keys of the same names
+        // (a property's `price`, a vehicle's `id`) are not a business's.
+        let none = parse_lobby("state=connected\n[rp]\npassport=1\nproperty=1\n[rp_property]\nid=h1\nprice=5\n[rp_vehicle]\nid=7\n").rp.unwrap();
+        assert!(!none.business && none.biz.is_empty() && none.biz_card.is_none() && none.biz_manage.is_none());
+        assert!(none.biz_goods.is_empty() && none.items.is_empty() && none.supply.is_empty() && none.biz_job == RpBizJob::default());
+        assert_eq!((none.biz_rob.as_str(), none.supply_mine.as_str(), none.inventory_max), ("", "", None));
     }
 
     #[test]

@@ -356,6 +356,36 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "bad_tariff",
         "bad_stars",
         "bad_tip",
+        // LinkoArts: businesses, the inventory, supplies, robberies (15 Dec 2026).
+        "no_business",
+        "not_staff",
+        "closed",
+        "bad_good",
+        "bad_qty",
+        "bad_price",
+        "orders_open",
+        "too_many_orders",
+        "loan_max",
+        "no_loan",
+        "max_level",
+        "not_near",
+        "staff_full",
+        "has_job",
+        "already_staff",
+        "bad_role",
+        "bad_wage",
+        "no_shift",
+        "no_item",
+        "have",
+        "vehicle_in",
+        "in_vehicle_only",
+        "no_order",
+        "no_police",
+        "cooldown",
+        "rob_wait",
+        "own",
+        "on_duty",
+        "robbing",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
@@ -377,9 +407,23 @@ pub(in crate::settings) fn refusal_of(cmd: &str, code: &str) -> String {
         ("rp_taxi_accept", "busy") => "rp.refused.taxi_busy",
         ("rp_job_vehicle", "no_vehicle") => "rp.refused.job_no_vehicle",
         ("rp_job_rate", "no_ride") => "rp.refused.rate_late",
-        _ => return refusal(code),
+        _ => return refusal_for(cmd, code),
     };
     t(own).to_owned()
+}
+
+/// The codes the businesses' orders share with older ones but mean otherwise by: `too_far` is
+/// from the sign (not from a player), `no_room` is a full store or inventory (not a car's place),
+/// `taken` is a supply (not a taxi call), `empty` is a till with nothing to rob (not a job's load
+/// with nothing to hand in).
+const BUSINESS_CODES: [&str; 4] = ["too_far", "no_room", "taken", "empty"];
+
+/// A refusal of the order `cmd` in the player's words: [`refusal`], but one of [`BUSINESS_CODES`]
+/// to a business's order (`rp_biz*`, `rp_goods_buy`, `rp_item_use`, `rp_supply_*`) says what it
+/// means there.
+pub(in crate::settings) fn refusal_for(cmd: &str, code: &str) -> String {
+    let business = ["rp_biz", "rp_goods_", "rp_item_", "rp_supply_"].iter().any(|p| cmd.starts_with(p));
+    if business && BUSINESS_CODES.contains(&code) { t(&format!("rp.refused.biz.{code}")).to_owned() } else { refusal(code) }
 }
 
 /// What the server answered to `asked`: `Some(Ok(()))`, `Some(Err(why))`, or `None` while it
@@ -1534,5 +1578,43 @@ mod tests {
         assert!(s.menu.look.rp.band.starts_with(&tf("rp.reviving.other", &[&"Иван", &7])));
         poll(&mut s, Some(&lobby(Rp { jail_left_s: 0, ..rp })), now);
         assert!(s.menu.look.rp.band.is_empty());
+    }
+
+    #[test]
+    fn a_business_orders_refusal_is_said_in_words_and_of_the_business() {
+        let _g = crate::settings::test_globals();
+        let other = |code: &str| tf("rp.refused.other", &[&code]);
+        // Every code a business's order may be refused with has words of its own.
+        let codes = [
+            "no_business", "sold", "too_many", "not_owner", "not_staff", "closed", "bad_good", "bad_qty", "bad_price", "no_room", "orders_open", "too_many_orders",
+            "tax_due", "loan_max", "no_loan", "max_level", "not_near", "staff_full", "has_job", "already_staff", "bad_role", "bad_wage", "no_shift", "no_item",
+            "have", "vehicle_in", "in_vehicle_only", "no_order", "taken", "no_police", "cooldown", "rob_wait", "own", "on_duty", "empty", "robbing",
+            "not_enough", "too_far", "no_position", "downed", "cuffed", "rate_limited", "no_license", "unpaid_fines", "no_vehicle", "on_job", "too_fast",
+        ];
+        for code in codes {
+            assert_ne!(refusal_for("rp_biz_buy", code), other(code), "{code}");
+            assert!(!refusal_for("rp_biz_buy", code).is_empty(), "{code}");
+        }
+        assert_eq!(refusal_for("rp_biz_buy", "no_such_code"), other("no_such_code"), "the control: one F10 does not know");
+        // What other orders are refused with too means another thing at a business: the sign is
+        // far, the store or the inventory is full, another trucker took the order, the till is empty.
+        for code in ["too_far", "no_room", "taken", "empty"] {
+            let here = t(&format!("rp.refused.biz.{code}")).to_owned();
+            assert_ne!(here, refusal(code), "{code}");
+            for cmd in ["rp_biz", "rp_biz_buy", "rp_biz_order", "rp_goods_buy", "rp_item_use", "rp_supply_take"] {
+                assert_eq!(refusal_for(cmd, code), here, "{cmd} {code}");
+            }
+            for cmd in ["rp_give", "rp_vehicle_spawn", "rp_taxi_accept", "rp_property_buy", "rp_mark"] {
+                assert_eq!(refusal_for(cmd, code), refusal(code), "{cmd} {code}");
+            }
+        }
+        assert_eq!(refusal_for("rp_goods_buy", "not_enough"), refusal("not_enough"), "the others are said as everywhere");
+        // The server's answer to such an order is said so.
+        let l = lobby(Rp { answer: "7:rp_goods_buy:error:no_room".into(), ..Rp::default() });
+        assert_eq!(answer_of(&l, 7, "rp_goods_buy"), Some(Err(t("rp.refused.biz.no_room").to_owned())));
+        let l = lobby(Rp { answer: "7:rp_vehicle_spawn:error:no_room".into(), ..Rp::default() });
+        assert_eq!(answer_of(&l, 7, "rp_vehicle_spawn"), Some(Err(refusal("no_room"))));
+        let l = lobby(Rp { answer: "7:rp_goods_buy:ok".into(), ..Rp::default() });
+        assert_eq!(answer_of(&l, 7, "rp_goods_buy"), Some(Ok(())));
     }
 }
