@@ -1,5 +1,15 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.27: elections, licence tests, applications, arrests and lawyers in Home.**
+> - F10 → Home on an RP server: «Elections» (the stage and time left, candidates with their programs, stand for mayor
+>   for a fee, vote with a second press, the results; the mayor's panel: the tax within bounds, an announcement, the
+>   chief of police), «Licence test» at its point (questions one by one, answers, progress, the result), «Apply» at a
+>   faction's point and «Applications» for ranks 4–5 (accept, reject).
+> - Held by the police: the time left and the charges, «Ask for a lawyer», «Right to remain silent», bail. Lawyers see
+>   the calls, take one, ask for bail or a shorter term. The police on duty open a suspect's case (stars, reason), pick
+>   the charges, book or release.
+> - Each shows once the server offers it and the online mod passes it on.
+
 > **0.48.26: property, garage, the RP map and how to play, in Home.**
 > - F10 → Home on an RP server: «Property» (what is for sale with its price, area and «Show on the map»; what you own,
 >   its tax paid ahead or owed, pay it, sell), «Garage» (your vehicles: call one, get it back from the impound, put it
@@ -486,6 +496,16 @@
 ---
 
 ## Русский
+
+> **0.48.27: выборы, тест на лицензию, заявления, задержание и адвокат в Home.**
+> - F10 → Home на РП-сервере: «Выборы» (этап и сколько осталось, кандидаты с программой, «Выдвинуться» за взнос,
+>   «Голосовать» по второму нажатию, итоги; панель мэра: налог в пределах, объявление городу, начальник полиции),
+>   «Тест на лицензию» на его точке (вопросы по одному, варианты, прогресс, результат), заявление во фракцию на её
+>   точке и «Заявления» для рангов 4–5 («Принять», «Отклонить»).
+> - Задержанному: срок и статьи, «Потребовать адвоката», «Право молчать», залог. Адвокату: вызовы, «Взять дело»,
+>   «Освободить под залог», «Снизить срок». Полицейскому на службе: «Дела» подозреваемых (звёзды, причина), статьи,
+>   «Оформить», «Отпустить».
+> - Каждый пункт появится, когда его даст сервер и передаст онлайн-мод.
 
 > **0.48.26: недвижимость, гараж, карта РП и «Как играть» в Home.**
 > - F10 → Home на РП-сервере: «Недвижимость» (что продаётся, с ценой, районом и кнопкой «Показать на карте»; что
