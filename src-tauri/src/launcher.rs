@@ -5251,7 +5251,7 @@ fn play(
     // The watch on another fork's F1 menu file (it closes and restarts the game) and that fork's
     // DLSS switches are not for this build: its settings are all set above.
     if ours {
-        f10_sync::playing_in(Some(&playing_in));
+        f10_sync::playing_in(Some(&playing_in), linko::installed_tag().as_deref());
     }
     let result = if ours {
         run_with(job, ctx, &mut c, spawned)
@@ -5259,7 +5259,7 @@ fn play(
         run_until_f1_restart(job, ctx, &mut c, l, spawned)
     };
     if ours {
-        f10_sync::playing_in(None);
+        f10_sync::playing_in(None, None);
         // What F10 changed at the very end, in step everywhere (the watcher did the rest).
         for synced in linko_f10_sync_now() {
             job.lock().unwrap().log.push(synced);

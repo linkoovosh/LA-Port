@@ -15,7 +15,8 @@
 //!   skipped by the game.
 //! - The window is told at once (`launcher://changed`) and shows "Synced with the game" for a
 //!   change made in the game, or one of its own that reached a game reading the files while it
-//!   runs (the build's mark `larp-live-sync.txt` beside its `settings.ini`).
+//!   runs: every build from 0.48.33 on looks at its three files every ~1.5 s and reads a change
+//!   it did not make itself (agreed with the build, 15 Dec 2026), so the build's number says it.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -28,9 +29,8 @@ use serde::Serialize;
 /// F10's files a mode's data folder has of its own.
 pub(crate) const MODE_FILES: [&str; 2] = ["7952987A/settings.ini", "7952987A/menu_style.ini"];
 
-/// The build's mark that the game it runs reads F10's files again while it plays (0.48.33 on):
-/// beside its `settings.ini`, `pid=<pid>`, there while the game runs.
-const LIVE_MARK: &str = "7952987A/larp-live-sync.txt";
+/// The first build that reads F10's files again while it plays.
+const LIVE_FROM: [u32; 3] = [0, 48, 33];
 
 fn part(root: &Path, file: &str) -> PathBuf {
     file.split('/').fold(root.to_path_buf(), |p, s| p.join(s))
@@ -155,26 +155,36 @@ pub(crate) fn sync_folders(folders: &[PathBuf]) -> Vec<Synced> {
     out
 }
 
-/// Where the game plays from now and since when (set at a start, cleared at its end).
-static PLAYING: Mutex<Option<(PathBuf, SystemTime)>> = Mutex::new(None);
+/// Where the game plays from now, and whether its build reads F10's files again while it plays
+/// (set at a start, cleared at its end).
+static PLAYING: Mutex<Option<(PathBuf, bool)>> = Mutex::new(None);
 
-pub(crate) fn playing_in(folder: Option<&Path>) {
-    *PLAYING.lock().unwrap() = folder.map(|f| (f.to_path_buf(), SystemTime::now()));
+pub(crate) fn playing_in(folder: Option<&Path>, build: Option<&str>) {
+    *PLAYING.lock().unwrap() = folder.map(|f| (f.to_path_buf(), build.is_some_and(reads_live)));
 }
 
-/// Whether the game that runs reads F10's files again while it plays: the build's mark, made
-/// since this start, beside the settings it plays with.
+/// Whether the game that runs reads F10's files again while it plays.
 pub(crate) fn live() -> bool {
-    let Some((folder, since)) = PLAYING.lock().unwrap().clone() else {
-        return false;
-    };
-    live_in(&folder, since)
+    PLAYING
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(_, live)| *live)
 }
 
-fn live_in(folder: &Path, since: SystemTime) -> bool {
-    std::fs::metadata(part(folder, LIVE_MARK))
-        .and_then(|m| m.modified())
-        .is_ok_and(|t| t + Duration::from_secs(5) >= since)
+/// Whether a build (its tag, `v0.48.33`) reads F10's files again while it plays: 0.48.33 and newer.
+fn reads_live(tag: &str) -> bool {
+    let numbers: Option<Vec<u32>> = tag
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .split(['.', '-'])
+        .take(3)
+        .map(|n| n.parse().ok())
+        .collect();
+    numbers.is_some_and(|mut n| {
+        n.resize(3, 0);
+        n.as_slice() >= LIVE_FROM.as_slice()
+    })
 }
 
 /// What the window is told of the last change.
@@ -399,14 +409,24 @@ mod tests {
     }
 
     #[test]
-    fn a_game_reading_the_files_while_it_runs_is_known_by_its_mark() {
-        let f = folders("live");
-        let since = SystemTime::now();
-        assert!(!live_in(&f[1], since));
-        std::fs::write(part(&f[1], LIVE_MARK), "pid=1\n").unwrap();
-        assert!(live_in(&f[1], since));
-        // A mark left by a game before this start is not this game's.
-        assert!(!live_in(&f[1], since + Duration::from_secs(60)));
-        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    fn a_build_from_0_48_33_on_reads_the_files_while_it_plays() {
+        for (tag, live) in [
+            ("v0.48.33", true),
+            ("v0.48.40", true),
+            ("v0.49", true),
+            ("v1.0.0", true),
+            ("v0.48.32", false),
+            ("v0.48.31", false),
+            ("v0.10", false),
+            ("main", false),
+        ] {
+            assert_eq!(reads_live(tag), live, "{tag}");
+        }
+        playing_in(Some(Path::new("data-rp")), Some("v0.48.33"));
+        assert!(live());
+        playing_in(Some(Path::new("data")), Some("v0.48.31"));
+        assert!(!live());
+        playing_in(None, None);
+        assert!(!live());
     }
 }

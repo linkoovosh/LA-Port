@@ -2236,8 +2236,8 @@ fn saves_list(project: &Project) -> Value {
 }
 
 /// Refuses an Apply while a job runs (the window shows the same rule).
-/// F10's files while the game runs: a game that reads them again while it plays (the build's mark,
-/// `f10_sync::live`) takes a change at once; an older one read them at its start and writes them
+/// F10's files while the game runs: a game that reads them again while it plays (build 0.48.33
+/// and newer, `f10_sync::live`) takes a change at once; an older one read them at its start and writes them
 /// whole when F10 changes a setting, over anything written meanwhile, so there a change waits
 /// until the game is closed.
 fn refuse_while_playing(playing: bool) -> Result<(), String> {
