@@ -401,6 +401,136 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) vehicles: Vec<RpVehicle>,
     pub(in crate::settings) places: Vec<RpPlace>,
     pub(in crate::settings) keys: Vec<RpKey>,
+    /// LinkoArts (elections, licence tests, applications, arrests, 15 Dec 2026), each only where
+    /// the server has it: the mayor's election and panel (`election*`, `mayor*`, `tax*`,
+    /// `police_chief`, `[rp_candidate]`), the licence test at its point (`exam*`,
+    /// `[rp_exam_answer]`), applying to a faction and the applications to it (`apply_at`,
+    /// `apply_title`, `applied`, `[rp_application]`), held by the police (`arrest*`, `bail`,
+    /// `lawyer_state`, `lawyer_name`, `silent`, `[rp_charge]`), a lawyer's calls (`lawyer = 1`,
+    /// `[rp_lawyer_call]`), a policeman's suspects and the charges to book them on
+    /// (`[rp_suspect]`, `[rp_charge_kind]`).
+    pub(in crate::settings) election: RpElection,
+    pub(in crate::settings) candidates: Vec<RpCandidate>,
+    pub(in crate::settings) exam: RpExam,
+    pub(in crate::settings) exam_answers: Vec<RpExamAnswer>,
+    pub(in crate::settings) apply_at: String,
+    pub(in crate::settings) apply_title: String,
+    pub(in crate::settings) applied: String,
+    pub(in crate::settings) applications: Vec<RpApplication>,
+    pub(in crate::settings) arrest: RpArrest,
+    pub(in crate::settings) charges: Vec<RpCharge>,
+    pub(in crate::settings) lawyer: bool,
+    pub(in crate::settings) lawyer_calls: Vec<RpLawyerCall>,
+    pub(in crate::settings) suspects: Vec<RpSuspect>,
+    pub(in crate::settings) charge_kinds: Vec<RpCharge>,
+}
+
+/// The mayor's election (`stage`: nominate, vote, done; empty: none) and the mayor's panel.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpElection {
+    pub(in crate::settings) stage: String,
+    pub(in crate::settings) left_s: Option<i64>,
+    pub(in crate::settings) fee: Option<i64>,
+    /// `candidate` or `voted`, and for whom.
+    pub(in crate::settings) me: String,
+    pub(in crate::settings) vote: String,
+    pub(in crate::settings) winner: String,
+    pub(in crate::settings) mayor_name: String,
+    /// This player is the mayor: the tax and its bounds (%), the chief of police.
+    pub(in crate::settings) mayor: bool,
+    pub(in crate::settings) tax: Option<i64>,
+    pub(in crate::settings) tax_min: Option<i64>,
+    pub(in crate::settings) tax_max: Option<i64>,
+    pub(in crate::settings) police_chief: String,
+}
+
+/// A candidate (`[rp_candidate]`): `votes` once it is done.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCandidate {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) program: String,
+    pub(in crate::settings) votes: Option<i64>,
+    pub(in crate::settings) me: bool,
+}
+
+/// The licence test at its point (`kind` empty: none; `state` ready, asking, passed, failed).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpExam {
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) price: Option<i64>,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) q: i64,
+    pub(in crate::settings) total: i64,
+    pub(in crate::settings) right: i64,
+    pub(in crate::settings) need: i64,
+    pub(in crate::settings) question: String,
+}
+
+/// An answer to the test's question (`[rp_exam_answer]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpExamAnswer {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) text: String,
+}
+
+/// An application to this leader's faction (`[rp_application]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpApplication {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) at: u64,
+}
+
+/// Held by the police (`state` held or jailed; empty: free): by whom, the time, the bail, the
+/// lawyer asked for, silence.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpArrest {
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) by: String,
+    pub(in crate::settings) left_s: Option<i64>,
+    pub(in crate::settings) term_s: Option<i64>,
+    pub(in crate::settings) bail: Option<i64>,
+    pub(in crate::settings) lawyer_state: String,
+    pub(in crate::settings) lawyer_name: String,
+    pub(in crate::settings) silent: bool,
+}
+
+/// A charge (`[rp_charge]` of the one held, `[rp_charge_kind]` to book on).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCharge {
+    pub(in crate::settings) code: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) term_s: Option<i64>,
+    pub(in crate::settings) fine: Option<i64>,
+}
+
+/// A call to the lawyers (`[rp_lawyer_call]`): `mine`, taken by this one.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpLawyerCall {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) charges: String,
+    pub(in crate::settings) term_s: Option<i64>,
+    pub(in crate::settings) bail: Option<i64>,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) mine: bool,
+}
+
+/// A suspect, for the police on duty (`[rp_suspect]`): wanted stars and why, held already.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpSuspect {
+    pub(in crate::settings) uid: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) stars: u8,
+    pub(in crate::settings) reason: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) held: bool,
 }
 
 /// Property for sale (`[rp_property]`): `sold`, someone else's already.
@@ -1112,6 +1242,41 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_key";
                 continue;
             }
+            "[rp_candidate]" => {
+                lobby.rp.get_or_insert_with(Rp::default).candidates.push(RpCandidate::default());
+                section = "rp_candidate";
+                continue;
+            }
+            "[rp_exam_answer]" => {
+                lobby.rp.get_or_insert_with(Rp::default).exam_answers.push(RpExamAnswer::default());
+                section = "rp_exam_answer";
+                continue;
+            }
+            "[rp_application]" => {
+                lobby.rp.get_or_insert_with(Rp::default).applications.push(RpApplication::default());
+                section = "rp_application";
+                continue;
+            }
+            "[rp_charge]" => {
+                lobby.rp.get_or_insert_with(Rp::default).charges.push(RpCharge::default());
+                section = "rp_charge";
+                continue;
+            }
+            "[rp_lawyer_call]" => {
+                lobby.rp.get_or_insert_with(Rp::default).lawyer_calls.push(RpLawyerCall::default());
+                section = "rp_lawyer_call";
+                continue;
+            }
+            "[rp_suspect]" => {
+                lobby.rp.get_or_insert_with(Rp::default).suspects.push(RpSuspect::default());
+                section = "rp_suspect";
+                continue;
+            }
+            "[rp_charge_kind]" => {
+                lobby.rp.get_or_insert_with(Rp::default).charge_kinds.push(RpCharge::default());
+                section = "rp_charge_kind";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1326,6 +1491,39 @@ fn parse_lobby(text: &str) -> Lobby {
                     "property" => r.property = v == "1",
                     "property_tax_days_max" => r.property_tax_days_max = number(&v),
                     "garage" => r.garage = v == "1",
+                    "election" => r.election.stage = v,
+                    "election_left_s" => r.election.left_s = number(&v),
+                    "election_fee" => r.election.fee = number(&v),
+                    "election_me" => r.election.me = v,
+                    "election_vote" => r.election.vote = v,
+                    "election_winner" => r.election.winner = whole(),
+                    "mayor_name" => r.election.mayor_name = whole(),
+                    "mayor" => r.election.mayor = v == "1",
+                    "tax" => r.election.tax = number(&v),
+                    "tax_min" => r.election.tax_min = number(&v),
+                    "tax_max" => r.election.tax_max = number(&v),
+                    "police_chief" => r.election.police_chief = whole(),
+                    "exam" => r.exam.kind = v,
+                    "exam_title" => r.exam.title = whole(),
+                    "exam_price" => r.exam.price = number(&v),
+                    "exam_state" => r.exam.state = v,
+                    "exam_q" => r.exam.q = number(&v).unwrap_or(0),
+                    "exam_total" => r.exam.total = number(&v).unwrap_or(0),
+                    "exam_right" => r.exam.right = number(&v).unwrap_or(0),
+                    "exam_need" => r.exam.need = number(&v).unwrap_or(0),
+                    "exam_question" => r.exam.question = whole(),
+                    "apply_at" => r.apply_at = v,
+                    "apply_title" => r.apply_title = whole(),
+                    "applied" => r.applied = v,
+                    "arrest" => r.arrest.state = v,
+                    "arrest_by" => r.arrest.by = whole(),
+                    "arrest_left_s" => r.arrest.left_s = number(&v),
+                    "arrest_term_s" => r.arrest.term_s = number(&v),
+                    "bail" => r.arrest.bail = number(&v),
+                    "lawyer_state" => r.arrest.lawyer_state = v,
+                    "lawyer_name" => r.arrest.lawyer_name = whole(),
+                    "silent" => r.arrest.silent = v == "1",
+                    "lawyer" => r.lawyer = v == "1",
                     _ => {}
                 }
             }
@@ -1483,6 +1681,80 @@ fn parse_lobby(text: &str) -> Lobby {
                         match k {
                             "key" => key.key = v,
                             "text" => key.text = whole,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            ("rp_candidate" | "rp_exam_answer" | "rp_application" | "rp_charge" | "rp_lawyer_call" | "rp_suspect" | "rp_charge_kind", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_candidate" => {
+                        let Some(c) = r.candidates.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "name" => c.name = whole,
+                            "program" => c.program = whole,
+                            "votes" => c.votes = number(&v),
+                            "me" => c.me = v == "1",
+                            _ => {}
+                        }
+                    }
+                    "rp_exam_answer" => {
+                        let Some(a) = r.exam_answers.last_mut() else { continue };
+                        match k {
+                            "id" => a.id = v,
+                            "text" => a.text = whole,
+                            _ => {}
+                        }
+                    }
+                    "rp_application" => {
+                        let Some(a) = r.applications.last_mut() else { continue };
+                        match k {
+                            "id" => a.id = v,
+                            "name" => a.name = whole,
+                            "passport" => a.passport = v,
+                            "text" => a.text = whole,
+                            "at" => a.at = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                    "rp_charge" | "rp_charge_kind" => {
+                        let list = if section == "rp_charge" { &mut r.charges } else { &mut r.charge_kinds };
+                        let Some(c) = list.last_mut() else { continue };
+                        match k {
+                            "code" => c.code = v,
+                            "title" => c.title = whole,
+                            "term_s" => c.term_s = number(&v),
+                            "fine" => c.fine = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_lawyer_call" => {
+                        let Some(c) = r.lawyer_calls.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "name" => c.name = whole,
+                            "passport" => c.passport = v,
+                            "charges" => c.charges = whole,
+                            "term_s" => c.term_s = number(&v),
+                            "bail" => c.bail = number(&v),
+                            "dist_m" => c.dist_m = number(&v),
+                            "mine" => c.mine = v == "1",
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(x) = r.suspects.last_mut() else { continue };
+                        match k {
+                            "uid" => x.uid = v,
+                            "name" => x.name = whole,
+                            "passport" => x.passport = v,
+                            "stars" => x.stars = v.parse().unwrap_or(0),
+                            "reason" => x.reason = whole,
+                            "dist_m" => x.dist_m = number(&v),
+                            "held" => x.held = v == "1",
                             _ => {}
                         }
                     }
@@ -2574,6 +2846,58 @@ mod tests {
         assert_eq!(rp.places.len(), 2);
         assert_eq!((rp.places[1].kind_title.as_str(), rp.places[1].dist_m), ("Причал", None));
         assert_eq!(rp.keys, vec![RpKey { key: "E".into(), text: "Действие = в круге".into() }]);
+        // Elections, the test, applications, arrests (15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nelection=vote\nelection_left_s=600\nelection_fee=5000\nelection_me=voted\nelection_vote=c2\nmayor_name=Ия К\n\
+             mayor=1\ntax=5\ntax_min=0\ntax_max=15\npolice_chief=Олег\nexam=car\nexam_title=Права\nexam_price=100\nexam_state=asking\nexam_q=2\nexam_total=10\n\
+             exam_right=1\nexam_need=8\nexam_question=Красный = стоп?\napply_at=police\napply_title=Полиция\napplied=ems\narrest=held\narrest_by=Офицер\n\
+             arrest_left_s=300\narrest_term_s=900\nbail=2000\nlawyer_state=coming\nlawyer_name=Адвокат\nsilent=1\nlawyer=1\n\
+             [rp_candidate]\nid=c2\nname=Ия К\nprogram=Дороги = чище\nme=0\n[rp_exam_answer]\nid=a\ntext=Да = стоп\n\
+             [rp_application]\nid=9\nname=Пётр\npassport=444444\ntext=Хочу служить\nat=5\n[rp_charge]\ncode=11\ntitle=Угон\nterm_s=600\nfine=500\n\
+             [rp_lawyer_call]\nid=3\nname=Пётр\npassport=444444\ncharges=Угон\nterm_s=600\nbail=2000\ndist_m=80\nmine=1\n\
+             [rp_suspect]\nuid=12\nname=Пётр\npassport=444444\nstars=3\nreason=Угон\ndist_m=4\nheld=1\n[rp_charge_kind]\ncode=11\ntitle=Угон\nterm_s=600\n",
+        )
+        .rp
+        .unwrap();
+        assert_eq!(
+            rp.election,
+            RpElection {
+                stage: "vote".into(),
+                left_s: Some(600),
+                fee: Some(5000),
+                me: "voted".into(),
+                vote: "c2".into(),
+                winner: String::new(),
+                mayor_name: "Ия К".into(),
+                mayor: true,
+                tax: Some(5),
+                tax_min: Some(0),
+                tax_max: Some(15),
+                police_chief: "Олег".into()
+            }
+        );
+        assert_eq!(rp.candidates, vec![RpCandidate { id: "c2".into(), name: "Ия К".into(), program: "Дороги = чище".into(), votes: None, me: false }]);
+        assert_eq!((rp.exam.kind.as_str(), rp.exam.state.as_str(), rp.exam.q, rp.exam.total, rp.exam.need), ("car", "asking", 2, 10, 8));
+        assert_eq!((rp.exam.question.as_str(), rp.exam_answers[0].text.as_str()), ("Красный = стоп?", "Да = стоп"));
+        assert_eq!((rp.apply_at.as_str(), rp.apply_title.as_str(), rp.applied.as_str()), ("police", "Полиция", "ems"));
+        assert_eq!(rp.applications[0].text, "Хочу служить");
+        assert_eq!(
+            rp.arrest,
+            RpArrest {
+                state: "held".into(),
+                by: "Офицер".into(),
+                left_s: Some(300),
+                term_s: Some(900),
+                bail: Some(2000),
+                lawyer_state: "coming".into(),
+                lawyer_name: "Адвокат".into(),
+                silent: true
+            }
+        );
+        assert_eq!(rp.charges, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: Some(500) }]);
+        assert!(rp.lawyer && rp.lawyer_calls[0].mine && rp.lawyer_calls[0].bail == Some(2000));
+        assert_eq!((rp.suspects[0].stars, rp.suspects[0].held, rp.suspects[0].dist_m), (3, true, Some(4)));
+        assert_eq!(rp.charge_kinds, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None }]);
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());
