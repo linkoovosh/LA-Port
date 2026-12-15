@@ -431,6 +431,129 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) garage_slots: Option<i64>,
     pub(in crate::settings) garage_used: Option<i64>,
     pub(in crate::settings) cars: Vec<RpCar>,
+    /// LinkoArts (civil jobs, 15 Dec 2026), each only where the mod writes it: the experience at
+    /// every job (`[rp_work]`, from `work`), the orders, contracts and routes of the job under way
+    /// (`[rp_job_order]`, `[rp_job_contract]`, `[rp_job_route]`, from `job_orders`), the open
+    /// calls to a mechanic on shift (`[rp_mech_call]`) and the last mechanic's call of this
+    /// player's, as client or mechanic (`[rp_mech]`).
+    pub(in crate::settings) work: Vec<RpWork>,
+    pub(in crate::settings) job_orders: Vec<RpJobOrder>,
+    pub(in crate::settings) job_contracts: Vec<RpJobContract>,
+    pub(in crate::settings) job_routes: Vec<RpJobRoute>,
+    pub(in crate::settings) mech_calls: Vec<RpMechCall>,
+    pub(in crate::settings) mech: Option<RpMech>,
+}
+
+/// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
+/// the last), the pay's bonus (%), orders done, the rating (stars, `None` before any) and of how
+/// many, the most a hour pays, the licence and the profession's test it needs (`has_licence`:
+/// held), the vehicle at this level and the next one with its level, the kinds of order (`kind
+/// = <id>|<level>|<open 1/0>|<title>`, one line each).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpWork {
+    pub(in crate::settings) job: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) xp: i64,
+    pub(in crate::settings) next_xp: Option<i64>,
+    pub(in crate::settings) bonus_pct: i64,
+    pub(in crate::settings) orders: i64,
+    pub(in crate::settings) rating: Option<f32>,
+    pub(in crate::settings) rating_n: i64,
+    pub(in crate::settings) hour_max: Option<i64>,
+    pub(in crate::settings) licence: String,
+    pub(in crate::settings) profession: String,
+    pub(in crate::settings) has_licence: Option<bool>,
+    pub(in crate::settings) vehicle: String,
+    pub(in crate::settings) next_vehicle: String,
+    pub(in crate::settings) next_vehicle_level: Option<i64>,
+    pub(in crate::settings) kinds: Vec<RpWorkKind>,
+}
+
+/// A kind of order of a job (`[rp_work] kind`): from which level, open to this player now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpWorkKind {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) open: bool,
+}
+
+/// An order of the job under way to take instead (`[rp_job_order]`): its pay (% of the usual),
+/// experience, fragile, urgent, the speed not to pass, and the level and rating it needs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpJobOrder {
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) mult_pct: Option<i64>,
+    pub(in crate::settings) xp: Option<i64>,
+    pub(in crate::settings) fragile: bool,
+    pub(in crate::settings) urgent: bool,
+    pub(in crate::settings) limit_kmh: Option<i64>,
+    pub(in crate::settings) rating: Option<f32>,
+    pub(in crate::settings) open: bool,
+}
+
+/// A business's contract, for a trucker (`[rp_job_contract]`): from which depot to where, what,
+/// what it pays and how long it stands.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpJobContract {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) business: String,
+    pub(in crate::settings) from: String,
+    pub(in crate::settings) from_name: String,
+    pub(in crate::settings) to: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) pay: Option<i64>,
+    pub(in crate::settings) left_s: Option<i64>,
+    pub(in crate::settings) open: bool,
+}
+
+/// A bus route (`[rp_job_route]`): its stops, the level it needs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpJobRoute {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) level: i64,
+    pub(in crate::settings) stops: Option<i64>,
+    pub(in crate::settings) open: bool,
+}
+
+/// An open call to the mechanics (`[rp_mech_call]`): `repair` or `tow`, who (`npc`: the city's),
+/// how far, how long ago, what it pays, what they wrote, the car.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpMechCall {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) age_s: Option<i64>,
+    pub(in crate::settings) npc: bool,
+    pub(in crate::settings) fee: Option<i64>,
+    pub(in crate::settings) text: String,
+    pub(in crate::settings) vehicle: String,
+}
+
+/// The last mechanic's call of this player's (`[rp_mech]`): `state` waiting, accepted, towing,
+/// done or cancelled; `role` client or mechanic (empty from a mod that does not say); the client's
+/// and the mechanic's names, the car, the fee, whether it may be rated now (`rate = 1`), and the
+/// server's words.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpMech {
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) role: String,
+    pub(in crate::settings) client: String,
+    pub(in crate::settings) mechanic: String,
+    pub(in crate::settings) vehicle: String,
+    pub(in crate::settings) fee: Option<i64>,
+    pub(in crate::settings) rate: bool,
+    pub(in crate::settings) message: String,
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -621,15 +744,24 @@ pub(in crate::settings) struct RpTaxi {
     pub(in crate::settings) other: String,
     pub(in crate::settings) fare: Option<i64>,
     pub(in crate::settings) message: String,
+    /// LinkoArts (civil jobs): the ride's tariff (`taxi_tariff_title`), and whether the passenger
+    /// may rate the ride now (`taxi_rate = 1`, after `taxi {state: done, rate: true}`).
+    pub(in crate::settings) tariff_title: String,
+    pub(in crate::settings) rate: bool,
 }
 
-/// An open call, for a driver on duty (`[rp_taxi_call]`).
+/// An open call, for a driver on duty (`[rp_taxi_call]`): its tariff, and for the city's ride
+/// (`npc = 1`) where to and the fare.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpTaxiCall {
     pub(in crate::settings) id: String,
     pub(in crate::settings) name: String,
     pub(in crate::settings) dist_m: Option<i64>,
     pub(in crate::settings) age_s: Option<i64>,
+    pub(in crate::settings) tariff_title: String,
+    pub(in crate::settings) npc: bool,
+    pub(in crate::settings) to: String,
+    pub(in crate::settings) fare: Option<i64>,
 }
 
 /// The character's faction (`police`, `ems`; empty: none), rank 1–5, on duty, in cuffs.
@@ -715,6 +847,30 @@ pub(in crate::settings) struct RpJob {
     pub(in crate::settings) key: String,
     pub(in crate::settings) dist_m: Option<i64>,
     pub(in crate::settings) hint: String,
+    /// LinkoArts (civil jobs, 15 Dec 2026): the job's level, experience and the next level's,
+    /// the pay's bonus (%), the rating (stars, `None` before any); the order under way (`job_order`
+    /// its kind, `job_order_title`, `job_fragile`, `job_crashes`, `job_urgent_left_s`,
+    /// `job_limit_kmh`); what is gathered of a batch and its pay waiting to be handed in
+    /// (`job_carried`, `job_batch`, `job_pending`); the bus's route and stop (`job_route_title`,
+    /// `job_route_stop`, `job_route_stops`); the work vehicle (`job_vehicle`).
+    pub(in crate::settings) level: Option<i64>,
+    pub(in crate::settings) xp: Option<i64>,
+    pub(in crate::settings) next_xp: Option<i64>,
+    pub(in crate::settings) bonus_pct: Option<i64>,
+    pub(in crate::settings) rating: Option<f32>,
+    pub(in crate::settings) order: String,
+    pub(in crate::settings) order_title: String,
+    pub(in crate::settings) fragile: bool,
+    pub(in crate::settings) crashes: Option<i64>,
+    pub(in crate::settings) urgent_left_s: Option<i64>,
+    pub(in crate::settings) limit_kmh: Option<i64>,
+    pub(in crate::settings) carried: Option<i64>,
+    pub(in crate::settings) batch: Option<i64>,
+    pub(in crate::settings) pending: Option<i64>,
+    pub(in crate::settings) route_title: String,
+    pub(in crate::settings) route_stop: Option<i64>,
+    pub(in crate::settings) route_stops: Option<i64>,
+    pub(in crate::settings) vehicle: String,
 }
 
 /// A job the server offers (`[rp_job_kind]`).
@@ -1111,6 +1267,17 @@ pub(in crate::settings) fn rp_pack_rules(lobby: &mut Lobby, pack: &[(String, Str
     }
 }
 
+/// A whole number as the mod writes it from the server's JSON: `420`, or `420.0` for a distance
+/// the server rounded as a float.
+fn int(v: &str) -> Option<i64> {
+    v.parse::<i64>().ok().or_else(|| v.parse::<f64>().ok().filter(|f| f.is_finite()).map(|f| f.round() as i64))
+}
+
+/// A rating in stars (`4.6`); empty or `null` before any.
+fn stars(v: &str) -> Option<f32> {
+    v.parse::<f32>().ok().filter(|f| f.is_finite() && *f > 0.0)
+}
+
 fn parse_lobby(text: &str) -> Lobby {
     let mut lobby = Lobby::default();
     // The section a line is in: the lobby's keys first, then players, the account, its rules
@@ -1320,6 +1487,36 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_car";
                 continue;
             }
+            "[rp_work]" => {
+                lobby.rp.get_or_insert_with(Rp::default).work.push(RpWork::default());
+                section = "rp_work";
+                continue;
+            }
+            "[rp_job_order]" => {
+                lobby.rp.get_or_insert_with(Rp::default).job_orders.push(RpJobOrder::default());
+                section = "rp_job_order";
+                continue;
+            }
+            "[rp_job_contract]" => {
+                lobby.rp.get_or_insert_with(Rp::default).job_contracts.push(RpJobContract::default());
+                section = "rp_job_contract";
+                continue;
+            }
+            "[rp_job_route]" => {
+                lobby.rp.get_or_insert_with(Rp::default).job_routes.push(RpJobRoute::default());
+                section = "rp_job_route";
+                continue;
+            }
+            "[rp_mech_call]" => {
+                lobby.rp.get_or_insert_with(Rp::default).mech_calls.push(RpMechCall::default());
+                section = "rp_mech_call";
+                continue;
+            }
+            "[rp_mech]" => {
+                lobby.rp.get_or_insert_with(Rp::default).mech = Some(RpMech::default());
+                section = "rp_mech";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1516,6 +1713,8 @@ fn parse_lobby(text: &str) -> Lobby {
                     "taxi_other" => r.taxi.other = whole(),
                     "taxi_fare" => r.taxi.fare = number(&v),
                     "taxi_message" => r.taxi.message = whole(),
+                    "taxi_tariff_title" => r.taxi.tariff_title = whole(),
+                    "taxi_rate" => r.taxi.rate = v == "1",
                     "faction" => r.faction.id = v,
                     "faction_title" => r.faction.title = whole(),
                     "rank" => r.faction.rank = v.parse().unwrap_or(0),
@@ -1531,6 +1730,24 @@ fn parse_lobby(text: &str) -> Lobby {
                     "job_key" => r.job.key = v,
                     "job_dist_m" => r.job.dist_m = number(&v),
                     "job_hint" => r.job.hint = whole(),
+                    "job_level" => r.job.level = int(&v),
+                    "job_xp" => r.job.xp = int(&v),
+                    "job_next_xp" => r.job.next_xp = int(&v),
+                    "job_bonus_pct" => r.job.bonus_pct = int(&v),
+                    "job_rating" => r.job.rating = stars(&v),
+                    "job_order" => r.job.order = v,
+                    "job_order_title" => r.job.order_title = whole(),
+                    "job_fragile" => r.job.fragile = v == "1",
+                    "job_crashes" => r.job.crashes = int(&v),
+                    "job_urgent_left_s" => r.job.urgent_left_s = int(&v),
+                    "job_limit_kmh" => r.job.limit_kmh = int(&v),
+                    "job_carried" => r.job.carried = int(&v),
+                    "job_batch" => r.job.batch = int(&v),
+                    "job_pending" => r.job.pending = int(&v),
+                    "job_route_title" => r.job.route_title = whole(),
+                    "job_route_stop" => r.job.route_stop = int(&v),
+                    "job_route_stops" => r.job.route_stops = int(&v),
+                    "job_vehicle" => r.job.vehicle = whole(),
                     "property" => r.property = v == "1",
                     "property_tax_days_max" => r.property_tax_days_max = number(&v),
                     "garage" => r.garage = v == "1",
@@ -1613,8 +1830,12 @@ fn parse_lobby(text: &str) -> Lobby {
                         match k {
                             "id" => c.id = v,
                             "name" => c.name = v,
-                            "dist_m" => c.dist_m = number(&v),
-                            "age_s" => c.age_s = number(&v),
+                            "dist_m" => c.dist_m = int(&v),
+                            "age_s" => c.age_s = int(&v),
+                            "tariff_title" => c.tariff_title = whole,
+                            "npc" => c.npc = v == "1",
+                            "to" => c.to = whole,
+                            "fare" => c.fare = int(&v),
                             _ => {}
                         }
                     }
@@ -1820,6 +2041,119 @@ fn parse_lobby(text: &str) -> Lobby {
                     "group" => c.group = whole,
                     "price" => c.price = number(&v).unwrap_or(0),
                     _ => {}
+                }
+            }
+            ("rp_work" | "rp_job_order" | "rp_job_contract" | "rp_job_route" | "rp_mech_call" | "rp_mech", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let yes = v == "1" || v == "true";
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_work" => {
+                        let Some(w) = r.work.last_mut() else { continue };
+                        match k {
+                            "job" => w.job = v,
+                            "title" => w.title = whole,
+                            "level" => w.level = int(&v).unwrap_or(0),
+                            "xp" => w.xp = int(&v).unwrap_or(0),
+                            "next_xp" => w.next_xp = int(&v),
+                            "bonus_pct" => w.bonus_pct = int(&v).unwrap_or(0),
+                            "orders" => w.orders = int(&v).unwrap_or(0),
+                            "rating" => w.rating = stars(&v),
+                            "rating_n" => w.rating_n = int(&v).unwrap_or(0),
+                            "hour_max" => w.hour_max = int(&v),
+                            "licence" => w.licence = v,
+                            "profession" => w.profession = v,
+                            "has_licence" => w.has_licence = (!v.is_empty()).then_some(yes),
+                            "vehicle" => w.vehicle = whole,
+                            "next_vehicle" => w.next_vehicle = whole,
+                            "next_vehicle_level" => w.next_vehicle_level = int(&v),
+                            // `kind = <id>|<level>|<open>|<title>`: the title last, `|` and all.
+                            "kind" => {
+                                let mut parts = whole.splitn(4, '|');
+                                let (id, level, open, title) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+                                if !id.trim().is_empty() {
+                                    w.kinds.push(RpWorkKind { id: id.trim().to_owned(), title: title.trim().to_owned(), level: int(level.trim()).unwrap_or(1), open: open.trim() == "1" });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    "rp_job_order" => {
+                        let Some(o) = r.job_orders.last_mut() else { continue };
+                        match k {
+                            "kind" => o.kind = v,
+                            "title" => o.title = whole,
+                            "level" => o.level = int(&v).unwrap_or(1),
+                            "mult_pct" => o.mult_pct = int(&v),
+                            "xp" => o.xp = int(&v),
+                            "fragile" => o.fragile = yes,
+                            "urgent" => o.urgent = yes,
+                            "limit_kmh" => o.limit_kmh = int(&v),
+                            "rating" => o.rating = stars(&v),
+                            "open" => o.open = yes,
+                            _ => {}
+                        }
+                    }
+                    "rp_job_contract" => {
+                        let Some(c) = r.job_contracts.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "business" => c.business = whole,
+                            "from" => c.from = v,
+                            "from_name" => c.from_name = whole,
+                            "to" => c.to = whole,
+                            "kind" => c.kind = v,
+                            "title" => c.title = whole,
+                            "level" => c.level = int(&v).unwrap_or(1),
+                            "pay" => c.pay = int(&v),
+                            "left_s" => c.left_s = int(&v),
+                            "open" => c.open = yes,
+                            _ => {}
+                        }
+                    }
+                    "rp_job_route" => {
+                        let Some(x) = r.job_routes.last_mut() else { continue };
+                        match k {
+                            "id" => x.id = v,
+                            "title" => x.title = whole,
+                            "level" => x.level = int(&v).unwrap_or(1),
+                            "stops" => x.stops = int(&v),
+                            "open" => x.open = yes,
+                            _ => {}
+                        }
+                    }
+                    "rp_mech_call" => {
+                        let Some(c) = r.mech_calls.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "kind" => c.kind = v,
+                            "title" => c.title = whole,
+                            "name" => c.name = whole,
+                            "dist_m" => c.dist_m = int(&v),
+                            "age_s" => c.age_s = int(&v),
+                            "npc" => c.npc = yes,
+                            "fee" => c.fee = int(&v),
+                            "text" => c.text = whole,
+                            "vehicle" => c.vehicle = whole,
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(x) = r.mech.as_mut() else { continue };
+                        match k {
+                            "state" => x.state = v,
+                            "id" => x.id = v,
+                            "kind" => x.kind = v,
+                            "role" => x.role = v,
+                            "client" => x.client = whole,
+                            "mechanic" => x.mechanic = whole,
+                            "vehicle" => x.vehicle = whole,
+                            "fee" => x.fee = int(&v),
+                            "rate" => x.rate = yes,
+                            "message" => x.message = whole,
+                            _ => {}
+                        }
+                    }
                 }
             }
             ("rp_passport_shown", _) => {
@@ -2852,9 +3186,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             rp.taxi,
-            RpTaxi { offered: true, duty: true, state: "riding".into(), id: "4".into(), role: "driver".into(), other: "Анна С".into(), fare: Some(170), message: String::new() }
+            RpTaxi { offered: true, duty: true, state: "riding".into(), id: "4".into(), role: "driver".into(), other: "Анна С".into(), fare: Some(170), message: String::new(), ..RpTaxi::default() }
         );
-        assert_eq!(rp.taxi_calls, vec![RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(12) }]);
+        assert_eq!(rp.taxi_calls, vec![RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(12), ..RpTaxiCall::default() }]);
         assert_eq!(
             rp.faction,
             RpFaction { id: "police".into(), title: "Полиция".into(), rank: 4, rank_title: "Лейтенант".into(), on_duty: true, cuffed: false }
@@ -2974,6 +3308,55 @@ mod tests {
         assert_eq!((rp.vehicles[0].model.as_str(), rp.vehicles[0].sell_price), ("sedan", Some(9000)));
         assert_eq!(rp.cars, vec![RpCar { model: "sedan".into(), name: "Седан = люкс".into(), group: "Седаны".into(), price: 18_000 }]);
         assert!(rp.suspects[0].escort && !rp.suspects[0].seated);
+        // Civil jobs: the shift's new keys, the experience, the orders, the mechanic (15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\njob=bus\njob_active=1\njob_level=2\njob_xp=310\njob_next_xp=500\njob_bonus_pct=10\njob_rating=4.6\n\
+             job_order=passengers\njob_order_title=Пассажиры\njob_fragile=1\njob_crashes=1\njob_urgent_left_s=95\njob_limit_kmh=60\n\
+             job_carried=3\njob_batch=6\njob_pending=270\njob_route_title=№ 1 «Вайс-Сити»\njob_route_stop=2\njob_route_stops=9\njob_vehicle=bus2\n\
+             taxi_tariff_title=Комфорт\ntaxi_rate=1\n\
+             [rp_taxi_call]\nid=31\nname=Пассажир у «Пирса»\ndist_m=420.0\ntariff_title=Бизнес\nnpc=1\nto=Мэрия\nfare=900\n\
+             [rp_work]\njob=bus\ntitle=Водитель автобуса\nlevel=2\nxp=310\nnext_xp=500\nbonus_pct=10\norders=31\nrating=4.6\nrating_n=5\n\
+             hour_max=9900\nlicence=car\nhas_licence=1\nvehicle=Bus\nnext_vehicle=Airbus\nnext_vehicle_level=3\n\
+             kind=passengers|1|1|Пассажиры\nkind=express|3|0|Экспресс | ночной\n[rp_work]\njob=pilot\nlevel=1\nnext_xp=\nrating=\nhas_licence=0\n\
+             [rp_job_order]\nkind=fragile\ntitle=Хрупкое\nlevel=2\nmult_pct=130\nxp=14\nfragile=1\nurgent=0\nlimit_kmh=\nrating=4.5\nopen=0\n\
+             [rp_job_contract]\nid=c7\nbusiness=Склад = Лео\nfrom=depot_1\nfrom_name=Порт\nto=Ферма\nkind=fuel\ntitle=Топливо\nlevel=3\npay=2400\nleft_s=600\nopen=1\n\
+             [rp_job_route]\nid=city\ntitle=№ 1\nlevel=1\nstops=9\nopen=1\n\
+             [rp_mech_call]\nid=4\nkind=tow\ntitle=Эвакуация\nname=Анна\ndist_m=310.4\nage_s=20\nnpc=0\nfee=250\ntext=Заглохла = у моста\nvehicle=Седан\n\
+             [rp_mech]\nstate=done\nid=4\nkind=repair\nrole=client\nclient=Иван\nmechanic=Олег\nfee=300\nrate=1\nmessage=Готово\n",
+        )
+        .rp
+        .unwrap();
+        let j = &rp.job;
+        assert_eq!((j.level, j.xp, j.next_xp, j.bonus_pct, j.rating), (Some(2), Some(310), Some(500), Some(10), Some(4.6)));
+        assert_eq!((j.order.as_str(), j.order_title.as_str(), j.fragile, j.crashes, j.urgent_left_s, j.limit_kmh), ("passengers", "Пассажиры", true, Some(1), Some(95), Some(60)));
+        assert_eq!((j.carried, j.batch, j.pending), (Some(3), Some(6), Some(270)));
+        assert_eq!((j.route_title.as_str(), j.route_stop, j.route_stops, j.vehicle.as_str()), ("№ 1 «Вайс-Сити»", Some(2), Some(9), "bus2"));
+        assert_eq!((rp.taxi.tariff_title.as_str(), rp.taxi.rate), ("Комфорт", true));
+        assert_eq!(
+            rp.taxi_calls,
+            vec![RpTaxiCall { id: "31".into(), name: "Пассажир у «Пирса»".into(), dist_m: Some(420), age_s: None, tariff_title: "Бизнес".into(), npc: true, to: "Мэрия".into(), fare: Some(900) }]
+        );
+        assert_eq!(rp.work.len(), 2);
+        let w = &rp.work[0];
+        assert_eq!((w.level, w.xp, w.next_xp, w.bonus_pct, w.orders, w.rating, w.rating_n, w.hour_max), (2, 310, Some(500), 10, 31, Some(4.6), 5, Some(9900)));
+        assert_eq!((w.licence.as_str(), w.has_licence, w.vehicle.as_str(), w.next_vehicle.as_str(), w.next_vehicle_level), ("car", Some(true), "Bus", "Airbus", Some(3)));
+        assert_eq!(
+            w.kinds,
+            vec![
+                RpWorkKind { id: "passengers".into(), title: "Пассажиры".into(), level: 1, open: true },
+                RpWorkKind { id: "express".into(), title: "Экспресс | ночной".into(), level: 3, open: false },
+            ]
+        );
+        assert_eq!((rp.work[1].next_xp, rp.work[1].rating, rp.work[1].has_licence), (None, None, Some(false)), "the last level, no rating yet");
+        assert_eq!(
+            rp.job_orders,
+            vec![RpJobOrder { kind: "fragile".into(), title: "Хрупкое".into(), level: 2, mult_pct: Some(130), xp: Some(14), fragile: true, urgent: false, limit_kmh: None, rating: Some(4.5), open: false }]
+        );
+        assert_eq!((rp.job_contracts[0].business.as_str(), rp.job_contracts[0].pay, rp.job_contracts[0].left_s, rp.job_contracts[0].open), ("Склад = Лео", Some(2400), Some(600), true));
+        assert_eq!(rp.job_routes, vec![RpJobRoute { id: "city".into(), title: "№ 1".into(), level: 1, stops: Some(9), open: true }]);
+        assert_eq!((rp.mech_calls[0].dist_m, rp.mech_calls[0].fee, rp.mech_calls[0].text.as_str(), rp.mech_calls[0].npc), (Some(310), Some(250), "Заглохла = у моста", false));
+        let m = rp.mech.unwrap();
+        assert_eq!((m.state.as_str(), m.role.as_str(), m.mechanic.as_str(), m.fee, m.rate), ("done", "client", "Олег", Some(300), true));
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

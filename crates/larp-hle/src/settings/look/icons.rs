@@ -38,6 +38,9 @@ fn source(name: &str) -> (&'static [&'static str], &'static [(f32, f32, f32)], &
         "door" => (&["M14 3.5H6.5V20.5H14", "M14 3.5l4.5 1.5v14l-4.5 1.5z", "M11.5 12h.01"], &[], &[]),
         "chat" => (&["M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-5 4z"], &[], &[]),
         "arrow" => (&["M5 12h14M13.5 6.5L19 12l-5.5 5.5"], &[], &[]),
+        // LinkoArts (civil jobs): a rating's star, the mechanic's wrench.
+        "star" => (&["M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"], &[], &[]),
+        "wrench" => (&["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"], &[], &[]),
         _ => (&[], &[], &[]),
     }
 }
@@ -270,5 +273,13 @@ mod tests {
             draw(&mut c, name, 32.0, 32.0, 24.0, (255, 255, 255));
         }
         assert!(c.px().chunks_exact(4).any(|p| p[0] > 0));
+        // The star and the wrench close where they began, inside the box.
+        for name in ["star", "wrench"] {
+            let (paths, _, _) = source(name);
+            let lines = polylines(paths[0]);
+            let (first, last) = (lines[0][0], *lines[0].last().unwrap());
+            assert!((first.0 - last.0).abs() < 1e-3 && (first.1 - last.1).abs() < 1e-3, "{name}");
+            assert!(lines[0].iter().all(|p| (0.0..=24.0).contains(&p.0) && (0.0..=24.0).contains(&p.1)), "{name}: {:?}", lines[0]);
+        }
     }
 }
