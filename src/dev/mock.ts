@@ -232,9 +232,9 @@ const state = {
   backups: (mode === "fresh"
     ? []
     : [
-        { name: "2026-12-15_14-05", time: "2026-12-15 14:05", reason: "rp", folders: ["saves", "saves-online", "saves-rp"], bytes: 3_723_900 },
-        { name: "2026-12-14_20-12", time: "2026-12-14 20:12", reason: "online", folders: ["saves", "saves-online"], bytes: 3_380_100 },
-        { name: "2026-12-13_11-30", time: "2026-12-13 11:30", reason: "daily", folders: ["saves"], bytes: 3_036_400 },
+        { name: "2026-12-15_14-05", time: "2026-12-15 14:05", reason: "rp", folders: ["online", "rp", "single"], bytes: 3_723_900 },
+        { name: "2026-12-14_20-12", time: "2026-12-14 20:12", reason: "online", folders: ["online", "single"], bytes: 3_380_100 },
+        { name: "2026-12-13_11-30", time: "2026-12-13 11:30", reason: "daily", folders: ["single"], bytes: 3_036_400 },
       ]) as SaveBackup[],
   notice: params.get("notice") !== "0",
   skipUpdateWarning: false,
@@ -709,7 +709,7 @@ async function act(a: Action): Promise<unknown> {
     case "save_backups":
       return state.backups
     case "restore_save_backup": {
-      const now = { name: "2026-12-15_18-40", time: "2026-12-15 18:40", reason: "restore", folders: ["saves", "saves-online"], bytes: 361_200 }
+      const now = { name: "2026-12-15_18-40", time: "2026-12-15 18:40", reason: "restore", folders: ["online", "single"], bytes: 361_200 }
       state.backups = [now, ...state.backups].slice(0, 10)
       return 2
     }

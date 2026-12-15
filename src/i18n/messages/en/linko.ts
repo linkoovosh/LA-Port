@@ -679,7 +679,7 @@ export default {
     },
     backups: {
       title: "Restore saves from a copy",
-      description: "The launcher copies the game saves by itself: before every online and RP start, and once a day. The last 10 copies are kept. Restore puts the copy's saves back (single player, online, RP); the saves you have now are copied first, so a restore can be undone.",
+      description: "The launcher copies the game saves by itself: before every online and RP start, and once a day. A copy holds the saves of single player, online and RP, with their storage and F10's settings. The last 10 copies are kept. Restore puts them back; what you have now is copied first, so a restore can be undone.",
       empty: "No copies yet. The first one is made at the next start.",
       restore: "Restore",
       restored: "The saves are back as they were at {time}",

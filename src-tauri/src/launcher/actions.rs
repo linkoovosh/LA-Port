@@ -838,7 +838,11 @@ impl App {
                     // the launcher's folder: they are sized there and added to the total.
                     if linko::is(&p.repo) {
                         row.cache = crate::storage::dir_size(&project_cache(&p.repo));
-                        row.saves = crate::storage::dir_size(&project_data(&p.repo));
+                        // With online's and RP's data folders (linko::mode_data).
+                        row.saves = [None, Some(accounts::ONLINE_SAVES), Some(accounts::RP_SAVES)]
+                            .into_iter()
+                            .map(|profile| crate::storage::dir_size(&linko::mode_data(profile)))
+                            .sum();
                         view.total_bytes += row.cache + row.saves;
                     }
                 }
@@ -1593,7 +1597,7 @@ impl App {
                             "name": b.name,
                             "time": crate::platform::local_time(b.time),
                             "reason": b.reason,
-                            "folders": b.folders.iter().map(|f| f.rsplit('/').next().unwrap_or(f)).collect::<Vec<_>>(),
+                            "folders": b.modes(),
                             "bytes": b.bytes,
                         })
                     })
@@ -1604,13 +1608,13 @@ impl App {
                 if self.job_running().0 {
                     return Err(msg_str!("Wait for the current job to finish.").into());
                 }
-                let root = project_data(linko::REPO);
-                let data = saves::active_data(&root).unwrap_or(root);
-                let restored =
-                    crate::save_backups::restore(&data, &save_backups_root(), &name, || {
-                        copy_saves(&data, "restore").map(|_| ())
-                    })
-                    .map_err(|error| msg!("Could not restore the saves: {error}"))?;
+                let restored = crate::save_backups::restore(
+                    &linko::save_places(),
+                    &save_backups_root(),
+                    &name,
+                    || copy_saves("restore").map(|_| ()),
+                )
+                .map_err(|error| msg!("Could not restore the saves: {error}"))?;
                 json!(restored.len())
             }
             Action::DeleteSave { path } => {

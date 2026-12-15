@@ -944,6 +944,126 @@ pub(crate) fn larp_data_dir() -> PathBuf {
     crate::saves::active_data(&base).unwrap_or(base)
 }
 
+/// The data folder of a start (`VICTORY_DATA_DIR`) by its saves profile (accounts.rs): single
+/// player's `base`, else `<base>-<profile>` beside it (`data-coolfox-online`, `-rp`). Online and
+/// RP have folders of their own, with their own saves, storage and achievements, so nothing of a
+/// server's character reaches the single-player game; the shader cache stays one.
+pub(crate) fn mode_data_in(base: &Path, profile: Option<&str>) -> PathBuf {
+    match profile {
+        None => base.to_path_buf(),
+        Some(profile) => {
+            let name = base
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "data".to_owned());
+            base.with_file_name(format!("{name}-{profile}"))
+        }
+    }
+}
+
+/// [`mode_data_in`] of the build's data folder.
+pub(crate) fn mode_data(profile: Option<&str>) -> PathBuf {
+    mode_data_in(&project_data(REPO), profile)
+}
+
+/// The data folders a copy of the saves takes (save_backups.rs): single player's (the active
+/// save profile's), online's and RP's.
+pub(crate) fn save_places() -> Vec<(&'static str, PathBuf)> {
+    vec![
+        (crate::save_backups::SINGLE, larp_data_dir()),
+        (
+            super::accounts::ONLINE_SAVES,
+            mode_data(Some(super::accounts::ONLINE_SAVES)),
+        ),
+        (
+            super::accounts::RP_SAVES,
+            mode_data(Some(super::accounts::RP_SAVES)),
+        ),
+    ]
+}
+
+/// F10's files, one for every mode: a mode's folder takes them from the single-player one before
+/// a start, and gives back what the player changed after it.
+const SHARED_SETTINGS: [&str; 2] = ["7952987A/settings.ini", "7952987A/menu_style.ini"];
+
+/// Copies F10's files from `from` to `to` where they differ; `only_changed_since`: only those
+/// that are not as they were then (after a start: what F10 changed in it). Returns the ones copied.
+pub(crate) fn copy_shared_settings(
+    from: &Path,
+    to: &Path,
+    only_changed_since: Option<&BTreeMap<&'static str, Vec<u8>>>,
+) -> Vec<&'static str> {
+    let path = |root: &Path, file: &str| file.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
+    SHARED_SETTINGS
+        .into_iter()
+        .filter(|file| {
+            let Ok(text) = std::fs::read(path(from, file)) else {
+                return false;
+            };
+            if only_changed_since.is_some_and(|was| was.get(file) == Some(&text)) {
+                return false;
+            }
+            let target = path(to, file);
+            if std::fs::read(&target).ok().as_ref() == Some(&text) {
+                return false;
+            }
+            target
+                .parent()
+                .is_some_and(|dir| std::fs::create_dir_all(dir).is_ok())
+                && std::fs::write(&target, &text).is_ok()
+        })
+        .collect()
+}
+
+/// F10's files in `dir` as they are now, for [`copy_shared_settings`] after a start.
+pub(crate) fn shared_settings_now(dir: &Path) -> BTreeMap<&'static str, Vec<u8>> {
+    SHARED_SETTINGS
+        .into_iter()
+        .filter_map(|file| {
+            let path = file.split('/').fold(dir.to_path_buf(), |p, s| p.join(s));
+            Some((file, std::fs::read(path).ok()?))
+        })
+        .collect()
+}
+
+/// Launcher 0.8.19 and older kept a profile's saves (`saves-online`, `saves-rp`) in the
+/// single-player data folders (`singles`): they move, once, to the profile's own folder `mode`,
+/// under the same name. A profile already there is not overwritten (the old one stays where it
+/// is). Returns the folders moved.
+pub(crate) fn move_profile_saves(
+    singles: &[PathBuf],
+    mode: &Path,
+    profile: &str,
+) -> std::io::Result<Vec<PathBuf>> {
+    let saves = format!("saves-{profile}");
+    let mut moved = Vec::new();
+    for single in singles {
+        let titles = std::fs::read_dir(single).into_iter().flatten().flatten();
+        for title in titles {
+            let name = title.file_name().to_string_lossy().into_owned();
+            let from = title.path().join(&saves);
+            if !(name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit())) || !from.is_dir() {
+                continue;
+            }
+            let to = mode.join(&name).join(&saves);
+            if to.exists() {
+                continue;
+            }
+            std::fs::create_dir_all(mode.join(&name))?;
+            if std::fs::rename(&from, &to).is_err() {
+                // Another drive: a whole copy first, under a name the game does not read.
+                let part = mode.join(&name).join(format!(".moving-{saves}"));
+                let _ = std::fs::remove_dir_all(&part);
+                crate::saves::copy_tree(&from, &part)?;
+                std::fs::rename(&part, &to)?;
+                std::fs::remove_dir_all(&from)?;
+            }
+            moved.push(to);
+        }
+    }
+    Ok(moved)
+}
+
 /// The tag of the installed build ("v0.10"); none when none is installed or it was not recorded.
 pub(crate) fn installed_tag() -> Option<String> {
     std::fs::read_to_string(built_file(REPO))
@@ -1209,7 +1329,15 @@ pub(crate) fn note_warm(lines: &[String]) {
 /// runner's log does not have. Identifiers of the console and the session are left out.
 pub(crate) fn game_crash_log() -> Vec<String> {
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
-    let mut look = vec![(project_data(REPO), 0u32)];
+    // Online's and RP's data folders too: a crash there is written in theirs.
+    let mut look: Vec<(PathBuf, u32)> = [
+        None,
+        Some(super::accounts::ONLINE_SAVES),
+        Some(super::accounts::RP_SAVES),
+    ]
+    .into_iter()
+    .map(|profile| (mode_data(profile), 0u32))
+    .collect();
     while let Some((dir, depth)) = look.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -1502,6 +1630,7 @@ pub(crate) fn preview(
     let (profile, note) = super::accounts::saves_profile();
     if let Some(profile) = profile {
         command.env("VICTORY_SAVES_PROFILE", profile);
+        command.env("VICTORY_DATA_DIR", mode_data(Some(profile)));
     }
     notes.extend(note);
     let text = |value: &std::ffi::OsStr| value.to_string_lossy().into_owned();
@@ -3169,5 +3298,106 @@ mod swap_tests {
         assert!(said.contains("larp.exe"), "{said}");
         drop(file);
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("linkoarts-mode-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn online_and_rp_play_from_data_folders_beside_the_single_player_one() {
+        let base = Path::new(r"C:\Users\p\AppData\Local\VIctory\data-coolfox");
+        assert_eq!(mode_data_in(base, None), base);
+        assert_eq!(
+            mode_data_in(base, Some("online")),
+            Path::new(r"C:\Users\p\AppData\Local\VIctory\data-coolfox-online")
+        );
+        assert_eq!(
+            mode_data_in(base, Some("rp")),
+            Path::new(r"C:\Users\p\AppData\Local\VIctory\data-coolfox-rp")
+        );
+    }
+
+    #[test]
+    fn the_old_profile_saves_move_once_to_their_own_folder_under_the_same_name() {
+        let dir = scratch("move");
+        let (single, active) = (dir.join("data"), dir.join("data/profiles/1"));
+        let online = dir.join("data-online");
+        write(&single.join("7952987A/saves/slot"), "single");
+        write(&single.join("7952987A/saves-online/slot"), "online");
+        write(&single.join("7952987A/saves-online/base-version.txt"), "3");
+        write(&single.join("7952987A/saves-rp/slot"), "rp");
+        let moved = move_profile_saves(&[active, single.clone()], &online, "online").unwrap();
+        assert_eq!(moved, [online.join("7952987A/saves-online")]);
+        assert_eq!(read(&online.join("7952987A/saves-online/slot")), "online");
+        assert_eq!(
+            read(&online.join("7952987A/saves-online/base-version.txt")),
+            "3"
+        );
+        assert!(!single.join("7952987A/saves-online").exists());
+        // The single-player saves and another profile's stay.
+        assert_eq!(read(&single.join("7952987A/saves/slot")), "single");
+        assert!(single.join("7952987A/saves-rp").is_dir());
+        // Once: nothing more to move; a profile already in its folder is not overwritten.
+        assert!(
+            move_profile_saves(std::slice::from_ref(&single), &online, "online")
+                .unwrap()
+                .is_empty()
+        );
+        write(&single.join("7952987A/saves-online/slot"), "older");
+        assert!(
+            move_profile_saves(std::slice::from_ref(&single), &online, "online")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(read(&online.join("7952987A/saves-online/slot")), "online");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn f10_is_one_for_every_mode_in_before_a_start_and_back_after_it() {
+        let dir = scratch("f10");
+        let (single, online) = (dir.join("data"), dir.join("data-online"));
+        write(&single.join("7952987A/settings.ini"), "dlss=1");
+        write(&single.join("7952987A/menu_style.ini"), "style=a");
+        write(&single.join("7952987A/saves/slot"), "single");
+        // Before the start: both in, nothing else.
+        let mut copied = copy_shared_settings(&single, &online, None);
+        copied.sort();
+        assert_eq!(copied, ["7952987A/menu_style.ini", "7952987A/settings.ini"]);
+        assert!(!online.join("7952987A/saves").exists());
+        assert!(copy_shared_settings(&single, &online, None).is_empty());
+        // F10 changes one in the game: only that one goes back.
+        let before = shared_settings_now(&online);
+        write(&online.join("7952987A/settings.ini"), "dlss=0");
+        assert_eq!(
+            copy_shared_settings(&online, &single, Some(&before)),
+            ["7952987A/settings.ini"]
+        );
+        assert_eq!(read(&single.join("7952987A/settings.ini")), "dlss=0");
+        // Unchanged in the game: what the Mode tab wrote meanwhile in the single-player one stays.
+        let before = shared_settings_now(&online);
+        write(&single.join("7952987A/menu_style.ini"), "style=b");
+        assert!(copy_shared_settings(&online, &single, Some(&before)).is_empty());
+        assert_eq!(read(&single.join("7952987A/menu_style.ini")), "style=b");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

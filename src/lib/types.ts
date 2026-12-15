@@ -665,7 +665,7 @@ export interface SaveBackup {
   /** When, by the player's clock (null where the system cannot say). */
   time: string | null
   reason: "online" | "rp" | "daily" | "restore" | string
-  /** The saves folders in it: `saves`, `saves-online`, `saves-rp`. */
+  /** The modes it has the saves of: `single`, `online`, `rp`. */
   folders: string[]
   bytes: number
 }

@@ -87,14 +87,8 @@ export function SavesTab({ project: p }: { project: Project }) {
     void load()
   }
 
-  const folderName = (folder: string) =>
-    folder === "saves"
-      ? t("linko.saves.backups.folder.single")
-      : folder === "saves-online"
-        ? t("linko.saves.backups.folder.online")
-        : folder === "saves-rp"
-          ? t("linko.saves.backups.folder.rp")
-          : folder
+  const folderName = (mode: string) =>
+    mode === "single" || mode === "online" || mode === "rp" ? t(`linko.saves.backups.folder.${mode}`) : mode
   const reasonName = (reason: string) =>
     reason === "online" || reason === "rp" || reason === "daily" || reason === "restore" ? t(`linko.saves.backups.reason.${reason}`) : reason
   const restore = async (copy: SaveBackup) => {

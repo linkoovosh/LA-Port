@@ -2465,35 +2465,48 @@ fn unix_now() -> u64 {
         .unwrap_or_default()
 }
 
-/// A new copy of the game saves in `data` (save_backups.rs), named by the player's clock.
-fn copy_saves(data: &Path, reason: &str) -> std::io::Result<Option<PathBuf>> {
+/// A new copy of the game saves of every mode (save_backups.rs), named by the player's clock.
+fn copy_saves(reason: &str) -> std::io::Result<Option<PathBuf>> {
     let now = unix_now();
     let name = crate::save_backups::folder_name(crate::platform::local_time(now).as_deref(), now);
-    crate::save_backups::make(data, &save_backups_root(), &name, now, reason)
+    crate::save_backups::make(
+        &linko::save_places(),
+        &save_backups_root(),
+        &name,
+        now,
+        reason,
+    )
 }
 
-/// Before a start of LinkoArts build: a copy of the game saves before every online start
-/// (`profile`: `online` or `rp`) and once a day. A copy that fails is said and the game starts.
-fn back_up_saves(job: &Arc<Mutex<Job>>, data: &Path, profile: Option<&str>) {
+/// Before a start of LinkoArts build: a copy of the game saves of every mode before every online
+/// start (`profile`: `online` or `rp`) and once a day. A copy that fails is said and the game
+/// starts. Whether what is there now is in a copy (made now, or the newest one has it).
+fn back_up_saves(job: &Arc<Mutex<Job>>, profile: Option<&str>) -> bool {
     let reason = match profile {
         Some(profile) => profile,
         None if crate::save_backups::daily_due(&save_backups_root(), unix_now()) => "daily",
-        None => return,
+        None => return false,
     };
-    let line = match copy_saves(data, reason) {
-        Ok(Some(path)) => format!(
-            "Saves copied ({reason}) to {}; the last {} copies are kept (Saves tab: restore).",
-            path.display(),
-            crate::save_backups::KEEP
+    let (line, kept) = match copy_saves(reason) {
+        Ok(Some(path)) => (
+            format!(
+                "Saves copied ({reason}) to {}; the last {} copies are kept (Saves tab: restore).",
+                path.display(),
+                crate::save_backups::KEEP
+            ),
+            true,
         ),
-        Ok(None) => {
-            format!("Saves copy ({reason}): no saves yet, or none changed since the last copy.")
-        }
-        Err(error) => {
-            format!("Could not copy the saves ({reason}): {error}. The game starts anyway.")
-        }
+        Ok(None) => (
+            format!("Saves copy ({reason}): no saves yet, or none changed since the last copy."),
+            true,
+        ),
+        Err(error) => (
+            format!("Could not copy the saves ({reason}): {error}. The game starts anyway."),
+            false,
+        ),
     };
     job.lock().unwrap().log.push(line);
+    kept
 }
 
 /// Protect the active managed save before an update or rollback.
@@ -5132,11 +5145,53 @@ fn play(
             ));
         }
     }
-    if ours {
-        back_up_saves(job, &data, accounts::saves_profile().0);
-    }
-    if data != project_data {
-        c.env("VICTORY_DATA_DIR", data);
+    // Online and RP play from data folders of their own (linko::mode_data); F10's files are
+    // one for every mode: in from the single-player folder now, back after the game.
+    let profile = if ours {
+        accounts::saves_profile().0
+    } else {
+        None
+    };
+    let copied = ours && back_up_saves(job, profile);
+    let mut mode_settings = None;
+    if let Some(profile) = profile {
+        let mode = linko::mode_data(Some(profile));
+        if copied {
+            let mut singles = vec![data.clone()];
+            if project_data != data {
+                singles.push(project_data.clone());
+            }
+            match linko::move_profile_saves(&singles, &mode, profile) {
+                Ok(moved) => {
+                    for to in moved {
+                        job.lock().unwrap().log.push(format!(
+                            "The {profile} saves moved to their own data folder: {}",
+                            to.display()
+                        ));
+                    }
+                }
+                Err(error) => job.lock().unwrap().log.push(format!(
+                    "Could not move the {profile} saves to their own data folder: {error}"
+                )),
+            }
+        } else {
+            job.lock().unwrap().log.push(format!(
+                "The {profile} saves are not moved to their own data folder until a copy is made."
+            ));
+        }
+        for file in linko::copy_shared_settings(&data, &mode, None) {
+            job.lock().unwrap().log.push(format!(
+                "F10's {file} copied into the {profile} data folder."
+            ));
+        }
+        job.lock().unwrap().log.push(format!(
+            "Data folder of this start ({profile}): {}; saves, storage and achievements of its own, the shader cache shared.",
+            mode.display()
+        ));
+        mode_settings = Some((linko::shared_settings_now(&mode), mode.clone()));
+        c.env("VICTORY_DATA_DIR", mode);
+    } else if data != project_data {
+        c.env("VICTORY_DATA_DIR", &data);
     }
     let fullscreen = l.fullscreen;
     job.lock().unwrap().stoppable = true;
@@ -5171,6 +5226,13 @@ fn play(
     } else {
         run_until_f1_restart(job, ctx, &mut c, l, spawned)
     };
+    if let Some((before, mode)) = &mode_settings {
+        for file in linko::copy_shared_settings(mode, &data, Some(before)) {
+            job.lock().unwrap().log.push(format!(
+                "F10's {file} changed in this start: back in the single-player data folder, for every mode."
+            ));
+        }
+    }
     if ours {
         // The player's changes to the mods' settings files, kept for the next update.
         mods::harvest();
