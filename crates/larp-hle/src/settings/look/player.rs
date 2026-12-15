@@ -40,6 +40,10 @@ use super::super::welcome;
 use super::greet::tokens_text;
 use super::*;
 
+/// «Кем быть», «Службы», the application and a leader's applications.
+#[path = "newcomer.rs"]
+mod newcomer;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -167,6 +171,17 @@ pub(in crate::settings) enum Page {
     BizLog,
     Inventory,
     Supply,
+    /// LinkoArts (a newcomer's paths, the catalog of services, the application with an
+    /// interview, `newcomer`): «Кем быть» and a path, «Службы» and a service, «Моё заявление», a
+    /// leader's application and its interview's time and place.
+    Careers,
+    Career,
+    Services,
+    Service,
+    MyApply,
+    Application,
+    InterviewWhen,
+    InterviewWhere,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -183,7 +198,12 @@ enum Write {
     Program,
     Announce,
     Chief,
-    Apply { faction: String, title: String },
+    /// The application's form, a line at a time: why (`step` 0), experience (1, may be empty), time
+    /// online (2); what was typed before kept. `dept`: the police's department applied to from the
+    /// catalog (empty: the faction's, or the desk's where it was filed).
+    Apply { faction: String, dept: String, title: String, step: u8, why: String, exp: String },
+    /// A leader's refusal of an application, with its reason.
+    Reject { id: String, name: String },
     /// A call to the mechanics (`repair` or `tow`; the car to tow, by its id, and its name), the
     /// text optional.
     Mech { kind: &'static str, vehicle: String, title: String },
@@ -201,6 +221,7 @@ impl Write {
             Write::Apply { .. } => Page::Main,
             Write::Mech { .. } => Page::Mechanic,
             Write::Hire { .. } => Page::BizStaff,
+            Write::Reject { .. } => Page::Applications,
         }
     }
 }
@@ -474,6 +495,12 @@ pub(in crate::settings) struct Menu {
     biz_id: String,
     biz_item: String,
     biz_move: Option<BizMove>,
+    /// What the path's, the service's and a leader's application's pages are of, and the minutes
+    /// ahead the interview being set is.
+    career: Option<linkomods::RpCareer>,
+    service: Option<linkomods::RpService>,
+    application: Option<linkomods::RpApplication>,
+    interview_min: i64,
 }
 
 /// What a row does.
@@ -534,6 +561,12 @@ enum Kind {
     BizGo(Page, String),
     /// The amounts of a money move of the business managed.
     BizMoney(BizMove),
+    /// A path of «Кем быть», a service, a leader's application: their page; the interview's time
+    /// picked (minutes ahead).
+    CareerPick(linkomods::RpCareer),
+    ServicePick(linkomods::RpService),
+    ApplicationPick(linkomods::RpApplication),
+    InterviewWhen(i64),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -698,7 +731,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.apply_at.is_empty() {
                     let title = if rp.apply_title.is_empty() { rp.apply_at.clone() } else { rp.apply_title.clone() };
                     let sent = rp.applied == rp.apply_at;
-                    let kind = if sent { Kind::Info } else { Kind::WriteTo(Write::Apply { faction: rp.apply_at.clone(), title: title.clone() }) };
+                    let kind = if sent { Kind::Info } else { Kind::WriteTo(Write::Apply { faction: rp.apply_at.clone(), dept: String::new(), title: title.clone(), step: 0, why: String::new(), exp: String::new() }) };
                     out.push(Row { icon: "shield", value_tone: Some(ACCENT_FG), dim: sent, ..row(tf("rp.apply.to", &[&title]), if sent { t("rp.apply.sent_state") } else { "" }, kind) });
                 }
                 out.push(Row {
@@ -712,6 +745,12 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     sub: sub("rp.documents.sub"),
                     ..row(t("rp.documents"), tf("rp.passport.number", &[&super::rp::passport_text(&rp.passport)]), Kind::Go(Page::Documents))
                 });
+                // A newcomer's paths and the application under way, right after the papers; the
+                // paths of one who has a place in the city lower, beside «Как играть».
+                let (careers, services, mine) = newcomer::main_rows(rp);
+                let (careers_now, careers_later) = if newcomer::newcomer(rp) { (careers, None) } else { (None, careers) };
+                out.extend(mine);
+                out.extend(careers_now);
                 out.push(Row { icon: "cross", sub: sub("rp.revive.sub"), ..row(t("rp.revive"), "", Kind::Go(Page::ReviveWho)) });
                 // Jobs, on a server that offers them (or a shift under way).
                 if !rp.job_kinds.is_empty() || rp.job.active {
@@ -779,6 +818,8 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.suspects.is_empty() {
                     out.push(Row { icon: "shield", sub: sub("rp.case.sub"), ..row(t("rp.case.list"), tf("rp.case.count", &[&rp.suspects.len()]), Kind::Go(Page::Suspects)) });
                 }
+                out.extend(services);
+                out.extend(careers_later);
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -959,13 +1000,22 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo | Page::CarShop => {
             city_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
-        Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
+        Page::Election | Page::Mayor | Page::Exam | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Progress | Page::Orders | Page::Mechanic | Page::Rate => work_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Businesses | Page::Business | Page::Good | Page::BizManage | Page::BizAmount | Page::BizGood | Page::BizStaff | Page::BizLog | Page::Inventory | Page::Supply => {
             biz_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
+        Page::Careers
+        | Page::Career
+        | Page::Services
+        | Page::Service
+        | Page::MyApply
+        | Page::Applications
+        | Page::Application
+        | Page::InterviewWhen
+        | Page::InterviewWhere => newcomer::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
     }
 }
 
@@ -1971,16 +2021,25 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Program) => rp.election.fee.map_or_else(|| t("rp.write.program").to_owned(), |f| tf("rp.write.program_fee", &[&grouped(f)])),
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
-                Some(Write::Apply { title, .. }) => tf("rp.write.apply", &[title]),
+                Some(Write::Apply { title, step: 0, .. }) => tf("rp.apply.q_why", &[title]),
+                Some(Write::Apply { step: 1, .. }) => t("rp.apply.q_exp").to_owned(),
+                Some(Write::Apply { .. }) => t("rp.apply.q_hours").to_owned(),
+                Some(Write::Reject { name, .. }) => tf("rp.apply.reject_why", &[name]),
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
                 None => String::new(),
             };
-            // A mechanic is called with no words too.
-            let may_be_empty = matches!(m.write, Some(Write::Mech { .. }));
+            // The form's first lines go on to the next («Далее»); experience may be left empty, and a
+            // mechanic is called with no words too.
+            let (send, may_be_empty) = match &m.write {
+                Some(Write::Apply { step: 0, .. }) => (t("rp.apply.next"), false),
+                Some(Write::Apply { step: 1, .. }) => (t("rp.apply.next"), true),
+                Some(Write::Mech { .. }) => (t("rp.write.send"), true),
+                _ => (t("rp.write.send"), false),
+            };
             vec![
                 Row { dim: true, ..row(what, "", Kind::Info) },
-                Row { icon: "arrow", dim: m.search.trim().is_empty() && !may_be_empty, ..row(t("rp.write.send"), "", Kind::WriteSend) },
+                Row { icon: "arrow", dim: !may_be_empty && m.search.trim().is_empty(), ..row(send, "", Kind::WriteSend) },
             ]
         }
         _ => Vec::new(),
@@ -2951,18 +3010,6 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             }
             out
         }
-        Page::Applications => {
-            let mut out = Vec::new();
-            for a in &rp.applications {
-                out.push(Row { icon: "user", head: Some(a.name.clone()), sub: a.text.clone(), ..row(t("rp.apply.passport"), super::rp::passport_text(&a.passport), Kind::Info) });
-                out.push(Row { icon: "check", ..row(t("rp.apply.accept"), "", act("rp_application_accept", vec![("id", a.id.clone())], false, tf("rp.apply.accepted", &[&a.name]))) });
-                out.push(Row { icon: "x", ..row(t("rp.apply.reject"), "", act("rp_application_reject", vec![("id", a.id.clone())], false, tf("rp.apply.rejected", &[&a.name]))) });
-            }
-            if out.is_empty() {
-                out.push(Row { dim: true, ..row(t("rp.apply.none"), "", Kind::Info) });
-            }
-            out
-        }
         Page::Arrest => {
             let x = &rp.arrest;
             if x.state.is_empty() {
@@ -3123,14 +3170,11 @@ fn exam_start(e: &linkomods::RpExam) -> Row {
 
 /// What [`Kind::WriteSend`] sends: the order and its keys, and what to say when done; or why not.
 fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static str, String)>, String), String> {
-    let text = typed.trim();
+    let text = capital(typed);
     // A mechanic is called with no words too.
     if text.is_empty() && !matches!(w, Write::Mech { .. }) {
         return Err(t("rp.write.empty").to_owned());
     }
-    // The keyboard writes small letters only: the first of the text a capital.
-    let mut chars = text.chars();
-    let text = chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default();
     Ok(match w {
         Write::Mech { kind, vehicle, .. } => {
             let mut keys = vec![("kind", (*kind).to_owned())];
@@ -3162,7 +3206,14 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             }
             ("rp_mayor_chief", vec![("passport", number)], t("rp.mayor.chief_set").to_owned())
         }
-        Write::Apply { faction, title } => ("rp_faction_apply", vec![("faction", faction.clone()), ("text", text)], tf("rp.apply.sent", &[title])),
+        Write::Apply { faction, dept, title, why, exp, .. } => {
+            let mut keys = vec![("faction", faction.clone()), ("text", why.clone()), ("exp", exp.clone()), ("hours", text)];
+            if !dept.is_empty() {
+                keys.push(("dept", dept.clone()));
+            }
+            ("rp_faction_apply", keys, tf("rp.apply.sent", &[title]))
+        }
+        Write::Reject { id, name } => ("rp_application_reject", vec![("id", id.clone()), ("reason", text)], tf("rp.apply.rejected", &[name])),
         Write::Hire { id, role } => {
             let number: String = text.chars().filter(|c| !c.is_whitespace()).collect();
             if number.len() != 6 || !number.bytes().all(|b| b.is_ascii_digit()) {
@@ -3172,6 +3223,12 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_biz_hire", vec![("id", id.clone()), ("passport", number), ("role", (*role).to_owned())], done)
         }
     })
+}
+
+/// What was typed, trimmed, its first letter a capital (the keyboard writes small letters only).
+fn capital(typed: &str) -> String {
+    let mut chars = typed.trim().chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default()
 }
 
 /// The page's title.
@@ -3222,6 +3279,10 @@ fn title(page: Page) -> &'static str {
         Page::BizStaff => "rp.biz.staff",
         Page::Inventory => "rp.inv",
         Page::Supply => "rp.supply",
+        Page::Careers | Page::Career => "rp.careers",
+        Page::Services | Page::Service => "rp.services",
+        Page::MyApply => "rp.myapply",
+        Page::Application | Page::InterviewWhen | Page::InterviewWhere => "rp.apply.list",
     })
 }
 
@@ -3271,6 +3332,18 @@ pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> O
         "biz" => Some(Page::Business),
         _ => None,
     }
+}
+
+/// After the greeting on an RP server: a newcomer with the server's paths is shown «Кем быть»
+/// (the greeting's window shut, Home open at it). Whether it was.
+pub(in crate::settings) fn careers_after_greeting(s: &mut State) -> bool {
+    let rp = linkomods::lobby().and_then(|l| l.rp);
+    if !rp.is_some_and(|r| r.has_char() && !r.careers.is_empty() && newcomer::newcomer(&r)) {
+        return false;
+    }
+    s.menu.look.greet.open = false;
+    open_at(s, Page::Careers);
+    true
 }
 
 /// Opens the menu (or keeps it open) at `page`, as if it were chosen.
@@ -3332,6 +3405,11 @@ fn back(s: &mut State) {
         Page::Good | Page::BizManage => go(m, Page::Business),
         Page::BizAmount | Page::BizGood | Page::BizStaff | Page::BizLog => go(m, Page::BizManage),
         Page::Supply => go(m, Page::Job),
+        Page::Career => go(m, Page::Careers),
+        Page::Service => go(m, Page::Services),
+        Page::Application => go(m, Page::Applications),
+        Page::InterviewWhen => go(m, Page::Application),
+        Page::InterviewWhere => go(m, Page::InterviewWhen),
         _ => go(m, Page::Main),
     }
 }
@@ -3423,6 +3501,8 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::Job | Page::Progress => ("rp_work", Vec::new()),
         Page::Orders => ("rp_job_orders", Vec::new()),
         Page::Mechanic => ("rp_vehicles", Vec::new()),
+        // The paths and the catalog with who is on duty now (the server answers with both).
+        Page::Careers | Page::Services => ("rp_services", Vec::new()),
         Page::Businesses => ("rp_biz_list", Vec::new()),
         Page::Business if !m.biz_id.is_empty() => ("rp_biz", of()),
         Page::BizManage => ("rp_biz_manage", of()),
@@ -3549,6 +3629,10 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                     if cmd == "rp_job_rate" {
                         m.rate_sent = m.rate.as_ref().map(|(job, id, _)| format!("{job}:{id}"));
                     }
+                    // The interview set: back to its application.
+                    if cmd == "rp_application_interview" {
+                        go(m, Page::Application);
+                    }
                     rp_sent(m, id, cmd, done)
                 }
                 Err(e) => e,
@@ -3607,6 +3691,22 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.charges_picked.clear();
             go(m, Page::Case);
         }
+        Kind::CareerPick(c) => {
+            m.career = Some(c);
+            go(m, Page::Career);
+        }
+        Kind::ServicePick(x) => {
+            m.service = Some(x);
+            go(m, Page::Service);
+        }
+        Kind::ApplicationPick(a) => {
+            m.application = Some(a);
+            go(m, Page::Application);
+        }
+        Kind::InterviewWhen(min) => {
+            m.interview_min = min;
+            go(m, Page::InterviewWhere);
+        }
         Kind::ChargeToggle(code) => {
             if let Some(at) = m.charges_picked.iter().position(|c| *c == code) {
                 m.charges_picked.remove(at);
@@ -3619,6 +3719,21 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             go(m, Page::Write);
         }
         Kind::WriteSend => {
+            // The form's first two lines: kept, and the next asked for.
+            if let Some(Write::Apply { step, why, exp, .. }) = m.write.as_mut()
+                && *step < 2
+            {
+                let typed = capital(&m.search);
+                if *step == 0 && typed.is_empty() {
+                    s.menu.note = Some(t("rp.write.empty").to_owned());
+                    return;
+                }
+                if *step == 0 { *why = typed } else { *exp = typed }
+                *step += 1;
+                m.search.clear();
+                m.row = 0;
+                return;
+            }
             let Some(w) = m.write.clone() else { return };
             match write_order(&w, &m.search) {
                 Err(why) => s.menu.note = Some(why),
@@ -6830,8 +6945,10 @@ mod tests {
         assert_eq!(write_order(&Write::Chief, "12 34 56").unwrap().1, vec![("passport", "123456".to_owned())]);
         assert!(write_order(&Write::Chief, "1234").is_err());
         assert_eq!(write_order(&Write::Program, "чистые улицы").unwrap(), ("rp_elect_nominate", vec![("program", "Чистые улицы".to_owned())], t("rp.elect.nominated").to_owned()));
-        let apply = Write::Apply { faction: "police".into(), title: "Полиция".into() };
-        assert_eq!(write_order(&apply, "хочу служить").unwrap().1, vec![("faction", "police".to_owned()), ("text", "Хочу служить".to_owned())]);
+        // The form's last line sends the three.
+        let apply = Write::Apply { faction: "police".into(), dept: String::new(), title: "Полиция".into(), step: 2, why: "Хочу служить".into(), exp: String::new() };
+        let keys = vec![("faction", "police".to_owned()), ("text", "Хочу служить".to_owned()), ("exp", String::new()), ("hours", "3 часа".to_owned())];
+        assert_eq!(write_order(&apply, "3 часа").unwrap().1, keys);
         // Typing goes back where it came from.
         s.menu.look.player.write = Some(Write::Announce);
         go(&mut s.menu.look.player, Page::Write);
@@ -6840,14 +6957,17 @@ mod tests {
         {
             let rp = l.rp.as_mut().unwrap();
             rp.faction = linkomods::RpFaction { id: "police".into(), title: "Полиция".into(), rank: 4, ..Default::default() };
-            rp.applications = vec![linkomods::RpApplication { id: "9".into(), name: "Пётр".into(), passport: "444444".into(), text: "Хочу служить".into(), at: 5 }];
+            rp.applications = vec![linkomods::RpApplication { id: "9".into(), name: "Пётр".into(), passport: "444444".into(), text: "Хочу служить".into(), at: 5, ..Default::default() }];
         }
         go(&mut s.menu.look.player, Page::Faction);
         assert!(list(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::Applications)));
         go(&mut s.menu.look.player, Page::Applications);
+        let pick = list(&s, &l)[0].kind.clone();
+        assert!(matches!(&pick, Kind::ApplicationPick(x) if x.id == "9"));
+        choose(&mut s, pick, &a);
         let now = list(&s, &l);
         assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_application_accept", keys, .. } if keys == &vec![("id", "9".to_owned())])));
-        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_application_reject", .. })));
+        assert!(now.iter().any(|r| r.kind == Kind::WriteTo(Write::Reject { id: "9".into(), name: "Пётр".into() })));
         // The lawyer: an open call to take; one taken: bail and a shorter term.
         {
             let rp = l.rp.as_mut().unwrap();
@@ -6887,12 +7007,185 @@ mod tests {
         assert!(matches!(&book(&s).kind, Kind::RpAct { keys, .. } if keys[1].1 == "11"));
         assert!(list(&s, &l).iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_case_release", .. })));
         // Every new page paints.
-        for page in [Page::Election, Page::Mayor, Page::Exam, Page::Applications, Page::Arrest, Page::Lawyer, Page::LawyerCall, Page::Suspects, Page::Case] {
+        for page in [Page::Election, Page::Mayor, Page::Exam, Page::Applications, Page::Application, Page::Arrest, Page::Lawyer, Page::LawyerCall, Page::Suspects, Page::Case] {
             go(&mut s.menu.look.player, page);
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
         assert_eq!((left_text(3700), left_text(-5)), (tf("rp.time.hm", &[&1, &1]), tf("rp.time.ms", &[&0, &0])));
         assert_eq!(wrap("a bb ccc", 4), vec!["a bb", "ccc"]);
+    }
+
+    #[test]
+    fn rp_careers_services_and_the_application_with_an_interview() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let place = |id: &str, kind: &str, d: i64| linkomods::RpPlace { id: id.into(), kind: kind.into(), name: format!("Место {id}"), dist_m: Some(d), ..Default::default() };
+        let service = |id: &str, faction: &str, place: &str, open: bool, duty: i64| linkomods::RpService {
+            id: id.into(),
+            dept: if faction == "police" { id.into() } else { String::new() },
+            title: format!("Служба {id}"),
+            faction: faction.into(),
+            place: place.into(),
+            station: if place.is_empty() { String::new() } else { format!("Место {place}") },
+            area: "Вайс-Сити".into(),
+            about: "О службе".into(),
+            needs: "Лицензия; заявление и собеседование".into(),
+            rank: if open { "Кадет".into() } else { String::new() },
+            on_duty: open.then_some(duty),
+            members: open.then_some(duty + 1),
+            open,
+            ..Default::default()
+        };
+        // Nothing of it from the server: no rows.
+        let main = list(&s, &l);
+        assert!(!main.iter().any(|r| matches!(r.kind, Kind::Go(Page::Careers | Page::Services | Page::MyApply))));
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.careers = vec![
+                linkomods::RpCareer { id: "courier".into(), title: "Курьер".into(), what: "Возите заказы".into(), pay: "$100 за заказ".into(), needs: "Ничего".into(), first: "Возьмите смену".into(), place_kind: "courier".into(), place: "courier_far".into(), open: true, ..Default::default() },
+                linkomods::RpCareer {
+                    id: "police".into(),
+                    title: "Полиция".into(),
+                    what: "Патрули".into(),
+                    pay: "$500 за 15 мин".into(),
+                    needs: "Тест".into(),
+                    first: "Сдайте тест".into(),
+                    place: "exam_police".into(),
+                    then: "Подайте заявление".into(),
+                    then_place: "apply_police".into(),
+                    exam: "police".into(),
+                    service: "vcpd".into(),
+                    open: true,
+                    ..Default::default()
+                },
+            ];
+            // The police's departments share a faction: its on duty counted once.
+            rp.services = vec![service("vcpd", "police", "vcpd_tequesta", true, 2), service("vbpd", "police", "vbpd_ocean", true, 2), service("fire", "fire", "", false, 0)];
+            rp.places = vec![place("courier_far", "courier", 900), place("courier_near", "courier", 50), place("exam_police", "exam", 20), place("apply_police", "apply", 20), place("vcpd_tequesta", "police", 30)];
+        }
+        // A newcomer: «Кем быть» right after the papers, «Службы» with who is on duty.
+        let main = list(&s, &l);
+        let at = main.iter().position(|r| r.kind == Kind::Go(Page::Documents)).unwrap();
+        assert_eq!(main[at + 1].kind, Kind::Go(Page::Careers));
+        assert_eq!(main[at + 1].value_tone, Some(ACCENT_FG));
+        let services_row = main.iter().find(|r| r.kind == Kind::Go(Page::Services)).unwrap();
+        assert_eq!(services_row.value, tf("rp.services.on_duty", &[&2]));
+        // One with a home: «Кем быть» lower, beside «Как играть».
+        l.rp.as_mut().unwrap().home.id = "motel".into();
+        let main = list(&s, &l);
+        let at = main.iter().position(|r| r.kind == Kind::Go(Page::Careers)).unwrap();
+        assert_eq!(main[at + 1].kind, Kind::Go(Page::HowTo));
+        l.rp.as_mut().unwrap().home.id.clear();
+
+        // A path without a test: its first step marked at the nearest place of its kind.
+        choose(&mut s, Kind::Go(Page::Careers), &a);
+        let courier = list(&s, &l)[0].kind.clone();
+        choose(&mut s, courier, &a);
+        assert_eq!(s.menu.look.player.page, Page::Career);
+        let marks = |s: &State, l: &Lobby| {
+            list(s, l).iter().filter_map(|r| if let Kind::RpAct { cmd: "rp_mark", keys, .. } = &r.kind { Some(keys.clone()) } else { None }).collect::<Vec<_>>()
+        };
+        assert_eq!(marks(&s, &l), vec![vec![("what", "place".to_owned()), ("id", "courier_near".to_owned())]]);
+        assert_eq!(back_page(&mut s), Page::Careers);
+        // The police: the test first; with the licence, the application and its place.
+        let police = list(&s, &l)[1].kind.clone();
+        choose(&mut s, police, &a);
+        assert_eq!(marks(&s, &l), vec![vec![("what", "place".to_owned()), ("id", "exam_police".to_owned())]]);
+        let applies = |s: &State, l: &Lobby| list(s, l).iter().filter(|r| matches!(&r.kind, Kind::WriteTo(Write::Apply { faction, step: 0, .. }) if faction == "police")).count();
+        assert_eq!(applies(&s, &l), 0);
+        assert!(list(&s, &l).iter().any(|r| matches!(&r.kind, Kind::ServicePick(x) if x.id == "vcpd")));
+        l.rp.as_mut().unwrap().licenses = vec!["police".into()];
+        assert_eq!(marks(&s, &l), vec![vec![("what", "place".to_owned()), ("id", "apply_police".to_owned())]]);
+        assert_eq!(applies(&s, &l), 1);
+
+        // The catalog: a closed service says so; an open one marks its station and takes an application.
+        go(&mut s.menu.look.player, Page::Services);
+        let all = list(&s, &l);
+        assert_eq!(all.len(), 3);
+        assert!(all[2].dim && all[2].value == t("rp.careers.soon"));
+        choose(&mut s, all[2].kind.clone(), &a);
+        assert!(list(&s, &l).iter().any(|r| r.label == t("rp.service.closed")));
+        assert!(marks(&s, &l).is_empty() && applies(&s, &l) == 0);
+        go(&mut s.menu.look.player, Page::Services);
+        choose(&mut s, all[0].kind.clone(), &a);
+        assert_eq!(marks(&s, &l), vec![vec![("what", "place".to_owned()), ("id", "vcpd_tequesta".to_owned())]]);
+        assert_eq!(applies(&s, &l), 1);
+
+        // The form: why (not empty), experience (may be), time online; then sent as one.
+        let form = list(&s, &l).into_iter().find(|r| matches!(r.kind, Kind::WriteTo(Write::Apply { .. }))).unwrap().kind;
+        choose(&mut s, form, &a);
+        assert_eq!(s.menu.look.player.page, Page::Write);
+        choose(&mut s, Kind::WriteSend, &a);
+        assert_eq!(s.menu.note.as_deref(), Some(t("rp.write.empty")));
+        s.menu.look.player.search = "хочу служить".into();
+        choose(&mut s, Kind::WriteSend, &a);
+        assert!(matches!(&s.menu.look.player.write, Some(Write::Apply { step: 1, why, .. }) if why == "Хочу служить"));
+        assert!(s.menu.look.player.search.is_empty());
+        assert_eq!(list(&s, &l)[0].label, t("rp.apply.q_exp"));
+        assert!(!list(&s, &l)[1].dim, "experience may be left empty");
+        choose(&mut s, Kind::WriteSend, &a);
+        let w = s.menu.look.player.write.clone().unwrap();
+        assert!(matches!(&w, Write::Apply { step: 2, exp, .. } if exp.is_empty()));
+        let (cmd, keys, _) = write_order(&w, "4 часа").unwrap();
+        assert_eq!((cmd, keys[3].clone()), ("rp_faction_apply", ("hours", "4 часа".to_owned())));
+        // From a department of the catalog: the department named.
+        assert_eq!(keys.get(4), Some(&("dept", "vcpd".to_owned())));
+
+        // Applied: «Моё заявление» with the interview by the player's clock, its place marked, taken back.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.applied = "police".into();
+            rp.my_apply = linkomods::RpMyApply { title: "Полиция".into(), state: "interview".into(), interview_at: Some(now + 1800), interview_place: "apply_police".into(), interview_place_name: "Приём в полицию".into(), interview_by: "Шеф".into(), ..Default::default() };
+        }
+        go(&mut s.menu.look.player, Page::Main);
+        let mine = list(&s, &l).into_iter().find(|r| r.kind == Kind::Go(Page::MyApply)).unwrap();
+        assert_eq!(mine.value, tf("rp.myapply.interview", &[&when(now + 1800)]));
+        go(&mut s.menu.look.player, Page::Service);
+        assert!(list(&s, &l).iter().any(|r| r.label == t("rp.service.apply") && r.dim && r.reason.as_deref() == Some(t("rp.refused.applied"))));
+        go(&mut s.menu.look.player, Page::MyApply);
+        assert_eq!(marks(&s, &l), vec![vec![("what", "place".to_owned()), ("id", "apply_police".to_owned())]]);
+        assert!(list(&s, &l).iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_application_withdraw", cost: true, .. })));
+        // Refused: the reason, for a day.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.applied.clear();
+            rp.my_apply = linkomods::RpMyApply { result: "rejected".into(), result_title: "Полиция".into(), result_reason: "Не пришли".into(), result_at: Some(now), ..Default::default() };
+        }
+        assert!(list(&s, &l).iter().any(|r| r.label == "Не пришли" && r.head.as_deref() == Some(t("rp.myapply.reason"))));
+
+        // A leader sets the interview: when, then where (the office by default, or the station).
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.faction = linkomods::RpFaction { id: "police".into(), title: "Полиция".into(), rank: 4, ..Default::default() };
+            let app = linkomods::RpApplication { id: "9".into(), name: "Пётр".into(), passport: "444444".into(), text: "Хочу служить".into(), exp: "Год на другом сервере".into(), hours: "3".into(), via: "catalog".into(), state: "open".into(), at: now, ..Default::default() };
+            rp.applications = vec![app];
+        }
+        go(&mut s.menu.look.player, Page::Applications);
+        let pick = list(&s, &l)[0].kind.clone();
+        choose(&mut s, pick, &a);
+        let page = list(&s, &l);
+        assert!(page.iter().any(|r| r.sub == t("rp.apply.via_catalog")));
+        assert!(page.iter().any(|r| r.label == "Год на другом сервере"));
+        choose(&mut s, Kind::Go(Page::InterviewWhen), &a);
+        assert_eq!(list(&s, &l).len(), 5);
+        choose(&mut s, Kind::InterviewWhen(30), &a);
+        let sends: Vec<Vec<(&str, String)>> = list(&s, &l).iter().filter_map(|r| if let Kind::RpAct { cmd: "rp_application_interview", keys, .. } = &r.kind { Some(keys.clone()) } else { None }).collect();
+        assert_eq!(sends, vec![
+            vec![("id", "9".to_owned()), ("in_min", "30".to_owned())],
+            vec![("id", "9".to_owned()), ("in_min", "30".to_owned()), ("place", "vcpd_tequesta".to_owned())],
+        ]);
+        assert_eq!(back_page(&mut s), Page::InterviewWhen);
+        // Refused with a reason typed.
+        assert_eq!(write_order(&Write::Reject { id: "9".into(), name: "Пётр".into() }, "мало опыта").unwrap().1, vec![("id", "9".to_owned()), ("reason", "Мало опыта".to_owned())]);
+        // Every new page paints.
+        for page in [Page::Careers, Page::Career, Page::Services, Page::Service, Page::MyApply, Page::Application, Page::InterviewWhen, Page::InterviewWhere] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
     }
 
     #[test]
