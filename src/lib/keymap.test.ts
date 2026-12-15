@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import en from "@/i18n/messages/en/keys"
-import { clashes, clashesOf, GAME_IDS, labelOf, OTHER_IDS } from "./keymap"
-import type { KeyBinding } from "./types"
+import { clashes, clashesOf, GAME_IDS, labelOf, OTHER_IDS, withEdit } from "./keymap"
+import type { KeyBinding, KeyEdit } from "./types"
 
 const ALL: KeyBinding["modes"] = ["solo", "online", "rp"]
 const b = (id: string, keys: number[], over: Partial<KeyBinding> = {}): KeyBinding => ({
@@ -17,6 +17,24 @@ const b = (id: string, keys: number[], over: Partial<KeyBinding> = {}): KeyBindi
 
 const E = 0x45
 const X = 0x58
+
+describe("held changes", () => {
+  it("keep one change a control, merge the nitro's, and a picked layout drops the game's keys before it", () => {
+    let e: KeyEdit[] = []
+    e = withEdit(e, { kind: "game", control: "jump", key: 0x42 })
+    e = withEdit(e, { kind: "mod", id: "kerosene.ghost", key: 0x22 })
+    e = withEdit(e, { kind: "game", control: "jump", key: 0x43 })
+    expect(e.filter((x) => x.kind === "game")).toEqual([{ kind: "game", control: "jump", key: 0x43 }])
+    e = withEdit(e, { kind: "nitro", on: false })
+    e = withEdit(e, { kind: "nitro", key: 0x5a })
+    expect(e.filter((x) => x.kind === "nitro")).toEqual([{ kind: "nitro", on: false, key: 0x5a }])
+    e = withEdit(e, { kind: "profile", profile: "classic" })
+    expect(e.some((x) => x.kind === "game")).toBe(false)
+    expect(e.some((x) => x.kind === "mod")).toBe(true)
+    e = withEdit(e, { kind: "game", control: "sprint", key: 0x20 })
+    expect(e.map((x) => x.kind)).toEqual(["mod", "nitro", "profile", "game"])
+  })
+})
 
 describe("clashes", () => {
   it("the RP's hold E clashes with Classic PC's E that gets in a car, on the RP only", () => {

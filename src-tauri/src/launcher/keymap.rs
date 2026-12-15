@@ -758,30 +758,240 @@ fn with_mod_key(text: &str, k: &ModKey, vk: Option<u16>) -> Result<String, Strin
     Ok(super::linko_menu::flat_with(text, k.key, Some(&name)))
 }
 
-/// Changes a mod's key in its settings file (the change is the game's at its next start).
-pub(crate) fn set_mod_key(id: &str, vk: Option<u16>) -> Result<(), String> {
-    let k = MOD_KEYS
-        .iter()
-        .find(|k| k.id == id)
-        .ok_or_else(|| format!("{id} is not a mod key"))?;
-    let file = mod_file(k);
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
-    let text = with_mod_key(&text, k, vk)?;
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&file, text).map_err(|e| e.to_string())
+// ---------------------------------------------------------------------------------------------
+// Changes held on the page until Save, and the copies of the layout.
+
+/// One change on the Keys page. The page holds them until the player saves them ([`save`]) or
+/// throws them away; until then nothing is written ([`preview`] shows them).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum KeyEdit {
+    /// A control of the game on another key (the layout Custom, as in F10).
+    Game { control: String, key: u16 },
+    /// A mod's key (none: no key, where the mod allows it).
+    Mod { id: String, key: Option<u16> },
+    /// The nitro: on or off, its key.
+    Nitro { on: Option<bool>, key: Option<u16> },
+    /// A layout picked whole: `classic` or `modern` (as F10 picks one).
+    Profile { profile: String },
 }
 
-/// Changes a control of the game in the build's `controls.ini`.
-pub(crate) fn set_game_key(id: &str, vk: u16) -> Result<(), String> {
-    let file = super::linko::larp_controls_file();
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
-    let text = with_game_key(&text, id, &[vk])?;
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+/// What the page's files hold: `controls.ini`, each mod's settings file (by its name under
+/// `mods`), the nitro's settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Files {
+    controls: String,
+    mods: BTreeMap<&'static str, String>,
+    nitro: Nitro,
+}
+
+fn read_files() -> Files {
+    let mut mods = BTreeMap::new();
+    for k in MOD_KEYS {
+        mods.entry(k.file)
+            .or_insert_with(|| std::fs::read_to_string(mod_file(k)).unwrap_or_default());
     }
-    std::fs::write(&file, text).map_err(|e| e.to_string())
+    Files {
+        controls: std::fs::read_to_string(super::linko::larp_controls_file()).unwrap_or_default(),
+        mods,
+        nitro: nitro(),
+    }
+}
+
+/// `files` with `edits` made, in order.
+fn with_edits(files: &Files, edits: &[KeyEdit]) -> Result<Files, String> {
+    let mut out = files.clone();
+    for edit in edits {
+        match edit {
+            KeyEdit::Game { control, key } => {
+                out.controls = with_game_key(&out.controls, control, &[*key])?;
+            }
+            KeyEdit::Mod { id, key } => {
+                let k = MOD_KEYS
+                    .iter()
+                    .find(|k| k.id == id)
+                    .ok_or_else(|| format!("{id} is not a mod key"))?;
+                let text = out.mods.get(k.file).cloned().unwrap_or_default();
+                out.mods.insert(k.file, with_mod_key(&text, k, *key)?);
+            }
+            KeyEdit::Nitro { on, key } => {
+                if let Some(on) = on {
+                    out.nitro.on = *on;
+                }
+                if let Some(key) = key {
+                    if !nitro_key_ok(*key) {
+                        let code = format!("0x{key:02X}");
+                        return Err(msg!(
+                            "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12."
+                        ));
+                    }
+                    out.nitro.key = *key;
+                }
+            }
+            KeyEdit::Profile { profile } => {
+                if !["classic", "modern"].contains(&profile.as_str()) {
+                    return Err(format!("{profile} is not a key layout (classic, modern)."));
+                }
+                out.controls = super::linko_menu::with_profile(&out.controls, profile);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The page as it would be with `edits` saved; nothing is written.
+pub(crate) fn preview(edits: &[KeyEdit]) -> Result<Value, String> {
+    let after = with_edits(&read_files(), edits)?;
+    Ok(view_files(&after))
+}
+
+/// Writes `edits`, a copy of `controls.ini` as it was kept first when they change it. The page
+/// as it is now.
+pub(crate) fn save(edits: &[KeyEdit]) -> Result<Value, String> {
+    let now = read_files();
+    let after = with_edits(&now, edits)?;
+    if after.controls != now.controls {
+        let file = super::linko::larp_controls_file();
+        keep_copy(&file)?;
+        super::linko_menu::write_ini(&file, &after.controls)?;
+    }
+    for k in MOD_KEYS {
+        if after.mods.get(k.file) != now.mods.get(k.file) {
+            let text = after.mods.get(k.file).cloned().unwrap_or_default();
+            super::linko_menu::write_ini(&mod_file(k), &text)?;
+        }
+    }
+    if after.nitro != now.nitro {
+        write_nitro(&after.nitro)?;
+    }
+    Ok(view())
+}
+
+/// How many copies made by saves (`controls.saved-<seconds>.bak.ini`) are kept; the copies an
+/// older launcher made at a build's first start (`controls.<build>.bak.ini`) are never removed.
+const SAVED_COPIES: usize = 20;
+
+/// A copy of the key layout beside `controls.ini`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct LayoutCopy {
+    /// Its file's name (what a restore names).
+    pub name: String,
+    /// `saved`: kept before a save or a restore here; `reset`: kept by a launcher 0.7.7-0.8.25
+    /// when it put the layout back to Classic PC at a build's first start.
+    pub kind: &'static str,
+    /// The build whose first start it was (`reset` copies).
+    pub build: Option<String>,
+    /// When it was kept, in seconds since 1970.
+    pub at: u64,
+    /// The layout it holds: `classic`, `modern` or `custom`.
+    pub layout: &'static str,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The copy's kind, build and time from its name (`controls.<middle>.bak.ini`), none for another
+/// file. `modified`: the file's time, for a copy whose name has none.
+fn copy_of_name(name: &str, modified: u64) -> Option<(&'static str, Option<String>, u64)> {
+    let middle = name.strip_prefix("controls.")?.strip_suffix(".bak.ini")?;
+    if middle.is_empty() || middle.contains(['/', '\\']) {
+        return None;
+    }
+    if let Some(rest) = middle.strip_prefix("saved-") {
+        let secs = rest.split('-').next().and_then(|s| s.parse().ok());
+        return Some(("saved", None, secs.unwrap_or(modified)));
+    }
+    Some(("reset", Some(middle.to_owned()), modified))
+}
+
+/// The copies beside `file`, newest first.
+fn copies_beside(file: &Path) -> Vec<LayoutCopy> {
+    let Some(dir) = file.parent() else {
+        return Vec::new();
+    };
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<LayoutCopy> = list
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let modified = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            let (kind, build, at) = copy_of_name(&name, modified)?;
+            let text = std::fs::read_to_string(e.path()).ok()?;
+            Some(LayoutCopy {
+                name,
+                kind,
+                build,
+                at,
+                layout: layout(&text),
+            })
+        })
+        .collect();
+    // Two kept in the same second: `-2`, `-10` after the first, by the length then the name.
+    out.sort_by(|a, b| {
+        b.at.cmp(&a.at)
+            .then_with(|| b.name.len().cmp(&a.name.len()))
+            .then_with(|| b.name.cmp(&a.name))
+    });
+    out
+}
+
+/// Keeps `file` as it is now beside it (`controls.saved-<seconds>.bak.ini`) before it is
+/// written, unless it is missing, empty or already kept as it is. Old saved copies past
+/// [`SAVED_COPIES`] go. The copy's path, when one was made.
+pub(crate) fn keep_copy(file: &Path) -> Result<Option<PathBuf>, String> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    let dir = file.parent().ok_or("the key layout's file has no folder")?;
+    let copies = copies_beside(file);
+    let same = copies
+        .iter()
+        .any(|c| std::fs::read_to_string(dir.join(&c.name)).is_ok_and(|t| t == text));
+    if same {
+        return Ok(None);
+    }
+    let secs = now_secs();
+    let mut path = dir.join(format!("controls.saved-{secs}.bak.ini"));
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("controls.saved-{secs}-{n}.bak.ini"));
+        n += 1;
+    }
+    std::fs::write(&path, &text).map_err(|e| e.to_string())?;
+    for old in copies
+        .iter()
+        .filter(|c| c.kind == "saved")
+        .skip(SAVED_COPIES.saturating_sub(1))
+    {
+        let _ = std::fs::remove_file(dir.join(&old.name));
+    }
+    Ok(Some(path))
+}
+
+/// Puts the copy `name` back as the key layout, the layout as it was kept first. The page as it
+/// is now.
+pub(crate) fn restore(name: &str) -> Result<Value, String> {
+    let file = super::linko::larp_controls_file();
+    let copy = copies_beside(&file)
+        .into_iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| msg_str!("That copy of the key layout is not there any more.").to_owned())?;
+    let dir = file.parent().ok_or("the key layout's file has no folder")?;
+    let text = std::fs::read_to_string(dir.join(&copy.name)).map_err(|e| e.to_string())?;
+    keep_copy(&file)?;
+    super::linko_menu::write_ini(&file, &text)?;
+    Ok(view())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -822,25 +1032,12 @@ pub(crate) fn nitro() -> Nitro {
         .unwrap_or_default()
 }
 
-pub(crate) fn set_nitro(on: Option<bool>, key: Option<u16>) -> Result<(), String> {
-    let mut n = nitro();
-    if let Some(on) = on {
-        n.on = on;
-    }
-    if let Some(key) = key {
-        if !nitro_key_ok(key) {
-            let code = format!("0x{key:02X}");
-            return Err(msg!(
-                "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12."
-            ));
-        }
-        n.key = key;
-    }
+fn write_nitro(n: &Nitro) -> Result<(), String> {
     let file = nitro_file();
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&file, serde_json::to_string_pretty(&n).unwrap_or_default())
+    std::fs::write(&file, serde_json::to_string_pretty(n).unwrap_or_default())
         .map_err(|e| e.to_string())
 }
 
@@ -957,20 +1154,23 @@ fn binding(
     })
 }
 
-/// The Keys page: the game's controls, the mods' and the build's keys, the nitro.
+/// The Keys page: the game's controls, the mods' and the build's keys, the nitro, the copies of
+/// the layout.
 pub(crate) fn view() -> Value {
-    let controls_file = super::linko::larp_controls_file();
-    let text = std::fs::read_to_string(&controls_file).unwrap_or_default();
-    view_of(
-        &text,
+    view_files(&read_files())
+}
+
+/// The page for what `files` hold.
+fn view_files(files: &Files) -> Value {
+    let mut v = view_of(
+        &files.controls,
         &|id| super::mods::mod_on(id),
-        &|file| {
-            std::fs::read_to_string(super::linko::package_dir().join("mods").join(file))
-                .unwrap_or_default()
-        },
+        &|file| files.mods.get(file).cloned().unwrap_or_default(),
         &super::linko::package_dir().join("runner").join("scripts"),
-        nitro(),
-    )
+        files.nitro,
+    );
+    v["copies"] = json!(copies_beside(&super::linko::larp_controls_file()));
+    v
 }
 
 fn view_of(
@@ -1203,6 +1403,140 @@ mod tests {
             list.iter().find(|b| b["id"] == "nitro").unwrap()["on"],
             false
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn files(controls: &str) -> Files {
+        Files {
+            controls: controls.to_owned(),
+            mods: BTreeMap::new(),
+            nitro: Nitro::default(),
+        }
+    }
+
+    /// Players, 15 Dec 2026: a layout of their own was lost at an update and edits applied at
+    /// once. Edits are held until Save: making them changes no file's text, only what is shown.
+    #[test]
+    fn edits_change_only_the_texts_they_are_made_on() {
+        let now = files("profile = custom\njump = B\nsensitivity = 1.5\n");
+        let after = with_edits(
+            &now,
+            &[
+                KeyEdit::Game {
+                    control: "enter_vehicle".into(),
+                    key: 0x48,
+                },
+                KeyEdit::Nitro {
+                    on: Some(false),
+                    key: Some(0x5A),
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            now.controls,
+            "profile = custom\njump = B\nsensitivity = 1.5\n"
+        );
+        assert!(after.controls.contains("enter_vehicle = H"));
+        assert!(
+            after.controls.contains("jump = B") && after.controls.contains("sensitivity = 1.5")
+        );
+        assert_eq!(
+            after.nitro,
+            Nitro {
+                on: false,
+                key: 0x5A
+            }
+        );
+        // No edits: the same files, so a save writes nothing.
+        assert_eq!(with_edits(&now, &[]).unwrap(), now);
+        // A layout picked whole takes the keys out and keeps the options.
+        let picked = with_edits(
+            &now,
+            &[KeyEdit::Profile {
+                profile: "classic".into(),
+            }],
+        )
+        .unwrap();
+        assert!(!picked.controls.contains("jump") && picked.controls.contains("sensitivity = 1.5"));
+        assert!(with_edits(
+            &now,
+            &[KeyEdit::Profile {
+                profile: "mine".into()
+            }]
+        )
+        .is_err());
+        assert!(with_edits(
+            &now,
+            &[KeyEdit::Nitro {
+                on: None,
+                key: Some(0x1B)
+            }]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn copies_are_told_apart_by_their_names() {
+        assert_eq!(
+            copy_of_name("controls.0.48.19.bak.ini", 7),
+            Some(("reset", Some("0.48.19".to_owned()), 7))
+        );
+        assert_eq!(
+            copy_of_name("controls.saved-1765800000.bak.ini", 7),
+            Some(("saved", None, 1_765_800_000))
+        );
+        assert_eq!(
+            copy_of_name("controls.saved-1765800000-2.bak.ini", 7),
+            Some(("saved", None, 1_765_800_000))
+        );
+        assert_eq!(copy_of_name("controls.ini", 7), None);
+        assert_eq!(copy_of_name("settings.bak.ini", 7), None);
+        assert_eq!(copy_of_name("controls..bak.ini", 7), None);
+    }
+
+    /// A copy is kept before each write; the same text is not kept twice; old saved copies go
+    /// past [`SAVED_COPIES`], and an older launcher's copies of a reset layout always stay.
+    #[test]
+    fn a_copy_is_kept_before_a_write_and_reset_copies_stay() {
+        let dir = std::env::temp_dir().join(format!("linko-copies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("controls.ini");
+        assert_eq!(keep_copy(&file).unwrap(), None, "nothing to keep");
+        std::fs::write(
+            dir.join("controls.0.48.19.bak.ini"),
+            "profile = custom\njump = B\n",
+        )
+        .unwrap();
+        std::fs::write(&file, "profile = custom\njump = SPACE\n").unwrap();
+        let kept = keep_copy(&file).unwrap().expect("a copy");
+        assert_eq!(
+            std::fs::read_to_string(&kept).unwrap(),
+            "profile = custom\njump = SPACE\n"
+        );
+        assert_eq!(keep_copy(&file).unwrap(), None, "kept already");
+        let copies = copies_beside(&file);
+        assert_eq!(copies.len(), 2);
+        let reset = copies.iter().find(|c| c.kind == "reset").unwrap();
+        assert_eq!(
+            (reset.build.as_deref(), reset.layout),
+            (Some("0.48.19"), "custom")
+        );
+        for n in 0..SAVED_COPIES + 5 {
+            std::fs::write(
+                &file,
+                format!("profile = custom\njump = B\nsensitivity = {n}\n"),
+            )
+            .unwrap();
+            keep_copy(&file).unwrap();
+        }
+        let copies = copies_beside(&file);
+        assert_eq!(
+            copies.iter().filter(|c| c.kind == "saved").count(),
+            SAVED_COPIES
+        );
+        assert!(dir.join("controls.0.48.19.bak.ini").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -413,6 +413,7 @@ pub(crate) fn apply(plan: &Plan) -> Result<(), String> {
         super::linko_menu::write_ini(&menu, &m)?;
     }
     if plan.changes.iter().any(|c| c.place == "controls") {
+        super::keymap::keep_copy(&controls)?;
         super::linko_menu::write_ini(&controls, &c)?;
     }
     super::linko_menu::set_imported_keys(&plan.imported.iter().cloned().collect())

@@ -54,7 +54,28 @@ export interface Keymap {
   file: string
   bindings: KeyBinding[]
   nitro: { on: boolean; key: number; vise: boolean; default_key: number }
+  /** The copies of the layout kept beside `controls.ini`, newest first. */
+  copies: LayoutCopy[]
 }
+
+/** A copy of the key layout (`controls.*.bak.ini`). */
+export interface LayoutCopy {
+  name: string
+  /** `saved`: kept before a save or a restore; `reset`: kept by a launcher 0.7.7-0.8.25 that put the layout back to Classic PC at a build's first start. */
+  kind: "saved" | "reset"
+  /** The build whose first start it was (`reset`). */
+  build: string | null
+  /** When it was kept, in seconds since 1970. */
+  at: number
+  layout: "classic" | "modern" | "custom"
+}
+
+/** A change on the Keys page, held until Save (`keymap.rs` `KeyEdit`). */
+export type KeyEdit =
+  | { kind: "game"; control: string; key: number }
+  | { kind: "mod"; id: string; key: number | null }
+  | { kind: "nitro"; on?: boolean; key?: number }
+  | { kind: "profile"; profile: "classic" | "modern" }
 
 export interface ControllerKeys {
   on: boolean
@@ -901,9 +922,9 @@ export type Action =
   | { type: "linko_profile" }
   | { type: "set_linko_profile"; profile: "classic" | "modern" }
   | { type: "keymap" }
-  | { type: "set_game_key"; control: string; key: number }
-  | { type: "set_mod_key"; id: string; key: number | null }
-  | { type: "set_nitro"; on?: boolean; key?: number }
+  | { type: "keymap_preview"; edits: KeyEdit[] }
+  | { type: "save_keys"; edits: KeyEdit[] }
+  | { type: "restore_keys"; name: string }
   | { type: "set_linko_input"; controls: "auto" | "mnk" | "pad"; prompts: "auto" | "xbox" | "playstation" | "keys" | "live" }
   | { type: "set_linko_key"; control: string; key: number | null }
   | { type: "set_linko_keys"; keys: Record<string, number> }

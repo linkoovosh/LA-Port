@@ -2,7 +2,7 @@
 // scripts and the nitro, and where two of them share a key.
 export default {
   title: "Keys",
-  intro: "Every key of the game, of our mods and of the VISE scripts the launcher puts in, in one place. A change takes effect at the next start of the game.",
+  intro: "Every key of the game, of our mods and of the VISE scripts the launcher puts in, in one place. Changes are written when you press Save and take effect at the next start of the game. An update of the build never changes your layout.",
   loading: "Reading the keys…",
   failed: "Could not read the keys: {error}",
   change: "Change",
@@ -11,6 +11,25 @@ export default {
   off: "off",
   fixed: "not changed here",
   refused: "This key cannot be used here.",
+  draft: {
+    title: "Changes not saved: {count}",
+    hint: "Nothing is written until you save. A copy of your layout is kept before each save.",
+    save: "Save",
+    cancel: "Cancel changes",
+    saved: "Saved. Your layout as it was is kept as a copy below.",
+    cancelled: "Changes cancelled.",
+    failed: "Not saved: {error}",
+  },
+  copies: {
+    title: "Copies of your layout",
+    description: "A copy is kept before each save here, each Classic PC or Modern PC pick and each settings import. Launchers 0.7.7 to 0.8.25 put a layout of your own back to Classic PC at a build's first start; the layout they took away is here too.",
+    none: "No copies yet.",
+    saved: "Kept before a save, {date}",
+    reset: "Taken away at the first start of build {build}, {date}",
+    restore: "Bring it back",
+    restored: "Your layout is back. The one before it is kept as a copy.",
+    saveFirst: "Save or cancel your changes first.",
+  },
   key: {
     space: "Space",
     lshift: "Left Shift",

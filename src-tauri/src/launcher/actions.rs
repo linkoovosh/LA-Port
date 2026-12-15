@@ -450,20 +450,17 @@ pub(crate) enum Action {
     },
     /// The Keys page (keymap.rs): the game's controls, the mods' and the build's keys, the nitro.
     Keymap,
-    /// A control of the game on another key (`controls.ini`, the layout Custom).
-    SetGameKey {
-        control: String,
-        key: u16,
+    /// The Keys page as it would be with the changes it holds saved; nothing is written.
+    KeymapPreview {
+        edits: Vec<super::keymap::KeyEdit>,
     },
-    /// A mod's key in its settings file (none: no key, where the mod allows it).
-    SetModKey {
-        id: String,
-        key: Option<u16>,
+    /// Saves the Keys page's changes, a copy of `controls.ini` kept first.
+    SaveKeys {
+        edits: Vec<super::keymap::KeyEdit>,
     },
-    /// The nitro script: on or off, its key.
-    SetNitro {
-        on: Option<bool>,
-        key: Option<u16>,
+    /// Puts a kept copy of the key layout back (`controls.*.bak.ini`, by its file's name).
+    RestoreKeys {
+        name: String,
     },
     /// F10's settings from a file the player picked (`linko_share`): what it would change, and
     /// with `apply` that written into `settings.ini`.
@@ -1495,18 +1492,9 @@ impl App {
                 json!({ "profile": super::linko_menu::larp_profile() })
             }
             Action::Keymap => super::keymap::view(),
-            Action::SetGameKey { control, key } => {
-                super::keymap::set_game_key(&control, key)?;
-                super::keymap::view()
-            }
-            Action::SetModKey { id, key } => {
-                super::keymap::set_mod_key(&id, key)?;
-                super::keymap::view()
-            }
-            Action::SetNitro { on, key } => {
-                super::keymap::set_nitro(on, key)?;
-                super::keymap::view()
-            }
+            Action::KeymapPreview { edits } => super::keymap::preview(&edits)?,
+            Action::SaveKeys { edits } => super::keymap::save(&edits)?,
+            Action::RestoreKeys { name } => super::keymap::restore(&name)?,
             Action::ResetLinkoMenu => {
                 super::linko_menu::reset()?;
                 Value::Null

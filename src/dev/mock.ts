@@ -33,7 +33,7 @@ function mockAccount(address: string): OnlineAccountView {
     murchat: { used: official, connected: true, problem: null },
   }
 }
-import type { Action, CleanupPart, KeyBinding, Keymap, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, SaveBackup, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
+import type { Action, CleanupPart, KeyBinding, KeyEdit, Keymap, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, SaveBackup, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
 // A picture for the preview's MurCHAT people (a violet paw, as MurCHAT's).
@@ -121,8 +121,34 @@ const mockKeys: Keymap = {
     fixedKey("nitro", "nitro", 0x58, ["solo"], "car", true, true),
   ],
   nitro: { on: true, key: 0x58, vise: true, default_key: 0x58 },
+  copies: [
+    { name: "controls.saved-1765812000.bak.ini", kind: "saved", build: null, at: 1765812000, layout: "custom" },
+    { name: "controls.0.48.19.bak.ini", kind: "reset", build: "0.48.19", at: 1765700000, layout: "custom" },
+  ],
 }
 const keymapView = (): Keymap => structuredClone(mockKeys)
+/** The mock's page with `edits` made on `into`. */
+function mockEdits(into: Keymap, edits: KeyEdit[]): Keymap {
+  for (const e of edits) {
+    if (e.kind === "game") {
+      const b = into.bindings.find((x) => x.id === `game.${e.control}`)
+      if (b) b.keys = [e.key]
+      into.layout = "custom"
+    } else if (e.kind === "mod") {
+      const b = into.bindings.find((x) => x.id === `mod.${e.id}`)
+      if (b) b.keys = e.key === null ? [] : [e.key]
+    } else if (e.kind === "nitro") {
+      const b = into.bindings.find((x) => x.id === "nitro")!
+      if (e.on !== undefined) into.nitro.on = e.on
+      if (e.key !== undefined) into.nitro.key = e.key
+      b.keys = [into.nitro.key]
+      b.on = into.nitro.on && into.nitro.vise
+    } else {
+      into.layout = e.profile
+    }
+  }
+  return into
+}
 const mode = params.get("state") ?? "ready"
 
 /** The sidebar's line of the background pass: `?ready=working|failed|after_game|build|pack`, else ready. */
@@ -871,25 +897,14 @@ async function act(a: Action): Promise<unknown> {
       return { profile: a.profile }
     case "keymap":
       return keymapView()
-    case "set_game_key": {
-      const b = mockKeys.bindings.find((x) => x.id === `game.${a.control}`)
-      if (b) b.keys = [a.key]
+    case "keymap_preview":
+      return mockEdits(keymapView(), a.edits)
+    case "save_keys":
+      mockEdits(mockKeys, a.edits)
+      return keymapView()
+    case "restore_keys":
       mockKeys.layout = "custom"
       return keymapView()
-    }
-    case "set_mod_key": {
-      const b = mockKeys.bindings.find((x) => x.id === `mod.${a.id}`)
-      if (b) b.keys = a.key === null ? [] : [a.key]
-      return keymapView()
-    }
-    case "set_nitro": {
-      const b = mockKeys.bindings.find((x) => x.id === "nitro")!
-      if (a.on !== undefined) mockKeys.nitro.on = a.on
-      if (a.key !== undefined) mockKeys.nitro.key = a.key
-      b.keys = [mockKeys.nitro.key]
-      b.on = mockKeys.nitro.on && mockKeys.nitro.vise
-      return keymapView()
-    }
     case "open_app_control":
       return null
     case "set_linko_version":

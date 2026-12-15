@@ -1,17 +1,17 @@
-import { AlertTriangle, Check, Keyboard, Puzzle, RotateCcw } from "lucide-react"
+import { AlertTriangle, Check, History, Keyboard, Puzzle, RotateCcw, Save, Undo2 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Group, Row } from "@/components/ui/group"
+import { Segmented } from "@/components/ui/segmented"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
-import { KeyProfilePick } from "@/features/settings/linko-profile"
 import { formatList, useT } from "@/i18n"
 import { act } from "@/lib/api"
-import { type Clash, clashes, clashesOf, GAME_GROUPS, type GameGroup, labelOf } from "@/lib/keymap"
+import { type Clash, clashes, clashesOf, GAME_GROUPS, type GameGroup, labelOf, withEdit } from "@/lib/keymap"
 import { keyName, keyOfEvent } from "@/lib/linko-keys"
 import { useStore } from "@/lib/store"
-import type { Action, KeyBinding, Keymap, KeyMode } from "@/lib/types"
+import type { KeyBinding, KeyEdit, Keymap, KeyMode, LayoutCopy } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const ESCAPE = 27
@@ -23,7 +23,9 @@ function refusedKey(key: number): boolean {
 
 /**
  * The Keys page («Раскладка»): the game's controls (controls.ini), the keys of our mods and of the
- * build, VISE's scripts and the nitro, with every key two of them use at the same time.
+ * build, VISE's scripts and the nitro, with every key two of them use at the same time. Changes
+ * are held until Save (the page shows them through `keymap_preview`); a save keeps a copy of the
+ * layout first, and a kept copy can be brought back.
  */
 export function KeysView() {
   const t = useT()
@@ -32,10 +34,13 @@ export function KeysView() {
   const [error, setError] = useState<string | null>(null)
   const [capturing, setCapturing] = useState<string | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
+  const [edits, setEdits] = useState<KeyEdit[]>([])
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
       setMap(await act<Keymap>({ type: "keymap" }))
+      setEdits([])
       setError(null)
     } catch (e) {
       setError(String(e))
@@ -45,13 +50,45 @@ export function KeysView() {
     void load()
   }, [load])
 
-  const send = useCallback(async (action: Action) => {
+  // A change is held: the page shows it, nothing is written until Save.
+  const change = useCallback(async (edit: KeyEdit) => {
+    const next = withEdit(edits, edit)
     try {
-      setMap(await act<Keymap>(action))
+      setMap(await act<Keymap>({ type: "keymap_preview", edits: next }))
+      setEdits(next)
     } catch (e) {
       toast.error(String(e))
     }
-  }, [])
+  }, [edits])
+
+  const save = async () => {
+    setBusy(true)
+    try {
+      setMap(await act<Keymap>({ type: "save_keys", edits }))
+      setEdits([])
+      toast.success(t("keys.draft.saved"))
+    } catch (e) {
+      toast.error(t("keys.draft.failed", { error: String(e) }))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const cancel = async () => {
+    await load()
+    toast(t("keys.draft.cancelled"))
+  }
+  const restore = async (copy: LayoutCopy) => {
+    setBusy(true)
+    try {
+      setMap(await act<Keymap>({ type: "restore_keys", name: copy.name }))
+      setEdits([])
+      toast.success(t("keys.copies.restored"))
+    } catch (e) {
+      toast.error(String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // While a binding waits for its key, the next press is the choice; Esc cancels.
   useEffect(() => {
@@ -69,13 +106,13 @@ export function KeysView() {
         return
       }
       setRefused(null)
-      if (id.startsWith("game.")) void send({ type: "set_game_key", control: id.slice(5), key })
-      else if (id.startsWith("mod.")) void send({ type: "set_mod_key", id: id.slice(4), key })
-      else if (id === "nitro") void send({ type: "set_nitro", key })
+      if (id.startsWith("game.")) void change({ kind: "game", control: id.slice(5), key })
+      else if (id.startsWith("mod.")) void change({ kind: "mod", id: id.slice(4), key })
+      else if (id === "nitro") void change({ kind: "nitro", key })
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [capturing, send])
+  }, [capturing, change])
 
   const all = useMemo(() => (map ? clashes(map.bindings) : []), [map])
 
@@ -177,18 +214,33 @@ export function KeysView() {
           <p className="mt-1 text-body text-fg-3">{t("keys.intro")}</p>
         </header>
 
+        {edits.length > 0 && (
+          <section className="sticky top-2 z-10 flex items-center gap-3 rounded-lg border border-accent/40 bg-bg/95 px-4 py-3 shadow-lg backdrop-blur">
+            <div className="min-w-0 flex-1">
+              <p className="text-body font-semibold text-fg">{t("keys.draft.title", { count: String(edits.length) })}</p>
+              <p className="text-secondary text-fg-3">{t("keys.draft.hint")}</p>
+            </div>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void cancel()}>
+              <Undo2 /> {t("keys.draft.cancel")}
+            </Button>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>
+              <Save /> {t("keys.draft.save")}
+            </Button>
+          </section>
+        )}
+
         <ClashList clashes={all} label={label} owner={owner} keyText={keyText} modeText={modeText} />
 
         <Group title={t("keys.nitro.title")} description={t("keys.nitro.description")}>
           <Row label={t("keys.nitro.switch")} hint={t("keys.nitro.switchHint")}>
-            <Switch checked={map.nitro.on} onCheckedChange={(on) => void send({ type: "set_nitro", on })} aria-label={t("keys.nitro.switch")} />
+            <Switch checked={map.nitro.on} onCheckedChange={(on) => void change({ kind: "nitro", on })} aria-label={t("keys.nitro.switch")} />
           </Row>
           {nitro &&
             bindingRow(
               nitro,
               t("keys.nitro.keyHint"),
               map.nitro.key !== map.nitro.default_key && (
-                <Button size="sm" variant="ghost" onClick={() => void send({ type: "set_nitro", key: map.nitro.default_key })}>
+                <Button size="sm" variant="ghost" onClick={() => void change({ kind: "nitro", key: map.nitro.default_key })}>
                   <RotateCcw /> {t("keys.nitro.reset")}
                 </Button>
               ),
@@ -208,7 +260,17 @@ export function KeysView() {
             <h2 className="font-display text-section font-semibold text-fg">{t("keys.game.title")}</h2>
             <p className="mt-0.5 text-secondary text-fg-3">{t("keys.game.description")}</p>
             <p className="mt-2 text-secondary text-fg-2">{t("keys.game.now", { layout: t(`keys.game.layout.${map.layout}`) })}</p>
-            <KeyProfilePick className="mt-2" onPicked={() => void load()} />
+            <Segmented<"classic" | "modern">
+              className="mt-2"
+              size="sm"
+              label={t("linko.input.profile.label")}
+              value={map.layout === "custom" ? null : map.layout}
+              onChange={(profile) => void change({ kind: "profile", profile })}
+              options={[
+                { value: "classic", label: t("linko.input.profile.classic") },
+                { value: "modern", label: t("linko.input.profile.modern") },
+              ]}
+            />
           </div>
           {GAME_GROUPS.map((g) => {
             const rows = game.filter((b) => b.group === g)
@@ -230,6 +292,24 @@ export function KeysView() {
             {scripts.map((b) => bindingRow(b))}
           </Group>
         )}
+
+        <Group title={t("keys.copies.title")} description={t("keys.copies.description")}>
+          {map.copies.length === 0 && <Row label={<span className="text-secondary text-fg-3">{t("keys.copies.none")}</span>} />}
+          {map.copies.map((c) => {
+            const date = new Date(c.at * 1000).toLocaleString()
+            return (
+              <Row
+                key={c.name}
+                label={c.kind === "reset" ? t("keys.copies.reset", { build: c.build ?? "", date }) : t("keys.copies.saved", { date })}
+                hint={edits.length > 0 ? t("keys.copies.saveFirst") : t(`keys.game.layout.${c.layout}`)}
+              >
+                <Button size="sm" variant="ghost" disabled={busy || edits.length > 0} onClick={() => void restore(c)}>
+                  <History /> {t("keys.copies.restore")}
+                </Button>
+              </Row>
+            )
+          })}
+        </Group>
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 // The Keys page («Раскладка»): what each binding is called and which of them clash. The launcher
 // reads and writes the keys (src-tauri/src/launcher/keymap.rs); a clash is found here.
-import type { KeyBinding, KeyMode, KeyWhen } from "./types"
+import type { KeyBinding, KeyEdit, KeyMode, KeyWhen } from "./types"
 
 /** The game's controls (controls.ini), as the launcher lists them. */
 export const GAME_IDS = [
@@ -92,6 +92,27 @@ export function clashes(list: readonly KeyBinding[]): Clash[] {
     }
   }
   return out
+}
+
+/**
+ * The page's held changes with `edit` made: one change a control (the last one counts), the
+ * nitro's switch and key in one change, and a layout picked whole takes the game's keys changed
+ * before it with it.
+ */
+export function withEdit(edits: readonly KeyEdit[], edit: KeyEdit): KeyEdit[] {
+  switch (edit.kind) {
+    case "game":
+      return [...edits.filter((e) => !(e.kind === "game" && e.control === edit.control)), edit]
+    case "mod":
+      return [...edits.filter((e) => !(e.kind === "mod" && e.id === edit.id)), edit]
+    case "nitro": {
+      const was = edits.find((e) => e.kind === "nitro")
+      const merged: KeyEdit = { ...(was?.kind === "nitro" ? was : {}), ...edit }
+      return [...edits.filter((e) => e.kind !== "nitro"), merged]
+    }
+    case "profile":
+      return [...edits.filter((e) => e.kind !== "game" && e.kind !== "profile"), edit]
+  }
 }
 
 /** The bindings a binding clashes with. */

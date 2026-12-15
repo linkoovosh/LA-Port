@@ -1028,10 +1028,13 @@ pub(crate) fn set_larp_profile(profile: &str) -> Result<(), String> {
     }
     let file = linko::larp_controls_file();
     let text = std::fs::read_to_string(&file).unwrap_or_default();
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let new = with_profile(&text, profile);
+    if new == text {
+        return Ok(());
     }
-    std::fs::write(&file, with_profile(&text, profile)).map_err(|e| e.to_string())
+    // A pick takes every key of the player's own away: the layout as it was is kept first.
+    super::keymap::keep_copy(&file)?;
+    write_ini(&file, &new)
 }
 
 /// The player's answer to "gamepad or keyboard?" for a build on larp, kept where its F10 menu
@@ -1514,6 +1517,21 @@ mod tests {
         );
         assert!(out.contains("sensitivity = 1.5") && out.contains("keyboard_driving = 0"));
         assert!(!out.contains("jump") && out.contains("profile = classic"));
+    }
+
+    /// An update of the build never changes a line of the player's layout: the launch table's
+    /// options go in only as lines the file lacks.
+    #[test]
+    fn the_launch_table_only_adds_lines_the_layout_lacks() {
+        let table: BTreeMap<String, String> =
+            [("VICTORY_VEHICLE_AUTO_CENTER".to_owned(), "0".to_owned())].into();
+        let own = "profile = custom\r\njump = B\r\nsprint = SPACE\r\n";
+        let (out, _) = controls_with_table(own, &table);
+        let out = out.expect("the missing option added");
+        assert!(out.starts_with(own), "{out}");
+        assert_eq!(out.lines().count(), own.lines().count() + 1);
+        let (again, _) = controls_with_table(&out, &table);
+        assert_eq!(again, None, "nothing more once it is there");
     }
 
     #[test]
