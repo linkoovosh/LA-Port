@@ -454,6 +454,16 @@ fn root() -> PathBuf {
     super::workspace().join("mods")
 }
 
+/// The launcher's own folder for mods (its settings files beside the mods').
+pub(crate) fn mods_root() -> PathBuf {
+    root()
+}
+
+/// Whether a mod is on and installed.
+pub(crate) fn mod_on(id: &str) -> bool {
+    enabled().contains(id) && installed(id)
+}
+
 fn files_dir(id: &str) -> PathBuf {
     root().join(id).join("files")
 }
@@ -1910,6 +1920,17 @@ pub(crate) fn deploy() -> Vec<String> {
     // Programs put aside before a start on one of our servers come back for a start elsewhere.
     if super::accounts::mods_allowed_for_run().is_none() {
         notes.extend(bring_back_foreign(&Places::now(), &disabled_dir()));
+    }
+    // The nitro of the Keys page (keymap.rs): a VISE script, in single player, or on a server
+    // whose list of mods names it; out of the build before the scripts below go aside.
+    {
+        let runner = super::linko::package_dir().join("runner");
+        let allowed = single
+            || super::accounts::mods_allowed_for_run()
+                .is_some_and(|list| super::keymap::nitro_allowed_by(&list));
+        if let Some(note) = super::keymap::place_nitro(&runner, allowed, on.contains("vise")) {
+            notes.push(note);
+        }
     }
     // On one of our servers VISE runs no Luau script (freecam and the like) and keeps no copy of
     // its menu to load: the scripts go aside with the programs put in by hand, back at a start

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDownToLine, Check, Clock, ExternalLink, Gamepad2, Globe, Heart, MessageCircle, Minus, Plus, Puzzle, RefreshCw, Settings2 } from "lucide-react"
+import { AlertTriangle, ArrowDownToLine, Check, Clock, ExternalLink, Gamepad2, Globe, Heart, Keyboard, MessageCircle, Minus, Plus, Puzzle, RefreshCw, Settings2 } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { ProjectAvatar } from "@/components/art/project-avatar"
@@ -40,6 +40,7 @@ export function Sidebar() {
         <NavItem icon={<Gamepad2 />} label={t("shell.nav.library")} active={view === "library"} onClick={() => setView("library")} />
         <NavItem icon={<Globe />} label={t("shell.nav.online")} active={view === "online"} onClick={() => setView("online")} />
         <NavItem icon={<Puzzle />} label={t("shell.nav.mods")} active={view === "mods"} onClick={() => setView("mods")} />
+        <NavItem icon={<Keyboard />} label={t("shell.nav.keys")} active={view === "keys"} onClick={() => setView("keys")} />
         <NavItem icon={<Settings2 />} label={t("shell.nav.settings")} active={view === "settings"} onClick={() => setView("settings")} />
       </nav>
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-2 pt-6 pb-4">

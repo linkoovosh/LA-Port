@@ -9,6 +9,7 @@ export default {
     library: "Билд",
     settings: "Настройки",
     mods: "Моды",
+    keys: "Раскладка",
     online: "Онлайн",
   },
   search: "Поиск по библиотеке",

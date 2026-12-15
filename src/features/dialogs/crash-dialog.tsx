@@ -221,6 +221,11 @@ export function CrashDialog() {
         <>
           <Button variant="primary" onClick={close}>{t("linko.crash.ok")}</Button>
           {tab && <Button variant="ghost" onClick={() => goTo(tab)}>{t(`linko.crash.open.${tab}`)}</Button>}
+          {crash.kind === "app_control" && (
+            <Button variant="ghost" onClick={() => void run({ type: "open_app_control" })}>
+              {t("linko.crash.kinds.app_control.open")}
+            </Button>
+          )}
           {(crash.kind === "game_files" || crash.kind === "game_exe") && (
             <Button
               variant="ghost"
@@ -272,7 +277,8 @@ export function CrashDialog() {
             <p className="break-words rounded-md bg-fill-2 px-2.5 py-1.5 font-mono text-caption text-fg-2" data-selectable>{crash.detail}</p>
           </div>
         )}
-        <p className="text-caption text-fg-3">{t("linko.crash.more")}</p>
+        {/* Smart App Control is the PC's setting: nothing to send. */}
+        {crash.kind !== "app_control" && <p className="text-caption text-fg-3">{t("linko.crash.more")}</p>}
       </div>
     </Dialog>
   )

@@ -25,6 +25,37 @@ export interface ControllerControl {
   key: number
 }
 
+/** Where a key acts (keymap.rs): single player, our online server, the RP server. */
+export type KeyMode = "solo" | "online" | "rp"
+/** When: always, on foot, at the wheel, in a pilot's seat. */
+export type KeyWhen = "any" | "foot" | "car" | "air"
+
+/** One binding of the Keys page (src-tauri/src/launcher/keymap.rs). */
+export interface KeyBinding {
+  /** `game.<control>`, `mod.<mod>.<key>`, `build.f5`, `rp.place`, `vise.menu`, `script.<file>.<what>`, `nitro`. */
+  id: string
+  /** Whose: `game`, a mod's id, `build`, `rp`, `vise`, `modmee`, `script`, `nitro`. */
+  source: string
+  /** A control of the game's group on the page. */
+  group?: string
+  /** Its keys (virtual-key codes); none: no key. */
+  keys: number[]
+  modes: KeyMode[]
+  when: KeyWhen
+  /** Whether it is in the game now (its mod on). */
+  on: boolean
+  /** Whether the page can change it. */
+  change: boolean
+}
+
+export interface Keymap {
+  /** The game's key layout in `controls.ini`. */
+  layout: "classic" | "modern" | "custom"
+  file: string
+  bindings: KeyBinding[]
+  nitro: { on: boolean; key: number; vise: boolean; default_key: number }
+}
+
 export interface ControllerKeys {
   on: boolean
   controls: ControllerControl[]
@@ -744,6 +775,7 @@ export type Action =
   | { type: "report"; repo: string }
   | { type: "diagnostic_summary"; repo: string }
   | { type: "open_link"; url: string }
+  | { type: "open_app_control" }
   | { type: "set_spec"; ram_gb: number | null; vram_gb: number | null }
   | { type: "check_repo"; repo: string }
   | { type: "install"; repo: string }
@@ -868,6 +900,10 @@ export type Action =
   | { type: "linko_mfg_status" }
   | { type: "linko_profile" }
   | { type: "set_linko_profile"; profile: "classic" | "modern" }
+  | { type: "keymap" }
+  | { type: "set_game_key"; control: string; key: number }
+  | { type: "set_mod_key"; id: string; key: number | null }
+  | { type: "set_nitro"; on?: boolean; key?: number }
   | { type: "refresh_linko_controls"; build: string }
   | { type: "set_linko_input"; controls: "auto" | "mnk" | "pad"; prompts: "auto" | "xbox" | "playstation" | "keys" | "live" }
   | { type: "set_linko_key"; control: string; key: number | null }
@@ -928,6 +964,7 @@ export type CrashKind =
   | "stream_memory"
   | "runner"
   | "no_start"
+  | "app_control"
   | "foreign"
   | "overlay_loop"
   | "disk_lost"

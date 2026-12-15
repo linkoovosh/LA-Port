@@ -267,5 +267,8 @@
   "The download did not finish in an hour.": "Загрузка не закончилась за час.",
   "The background download stopped unexpectedly.": "Фоновая загрузка неожиданно остановилась.",
   "LinkoArts build was not installed: the job's log says why.": "Сборка LinkoArts не установилась: причина — в журнале задачи.",
-  "The installed build could not be moved aside: a program still has its files open{files}. Close the game and any window of the build's folder, then press Update again; the installed build is as it was. ({error})": "Установленную сборку не удалось убрать в сторону: какая-то программа ещё держит её файлы открытыми{files}. Закройте игру и окна с папкой сборки, затем снова нажмите «Обновить»; установленная сборка осталась как была. ({error})"
+  "The installed build could not be moved aside: a program still has its files open{files}. Close the game and any window of the build's folder, then press Update again; the installed build is as it was. ({error})": "Установленную сборку не удалось убрать в сторону: какая-то программа ещё держит её файлы открытыми{files}. Закройте игру и окна с папкой сборки, затем снова нажмите «Обновить»; установленная сборка осталась как была. ({error})",
+  "The game cannot use the key {code}.": "Игра не принимает клавишу {code}.",
+  "Kerosene cannot take the key {code} as a hotkey: it takes F1-F12, the letters but W, A, S and D, the digits, Home, End, Page Up, Page Down and a few others.": "Kerosene не берёт клавишу {code}: подходят F1–F12, буквы кроме W, A, S и D, цифры, Home, End, Page Up, Page Down и ещё несколько.",
+  "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12.": "Нитро нельзя повесить на клавишу {code}: выберите клавишу клавиатуры, кроме Esc и F1–F12."
 }

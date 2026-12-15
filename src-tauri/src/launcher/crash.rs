@@ -134,6 +134,21 @@ fn no_start_reason(error: &str) -> String {
     out
 }
 
+/// A start Windows' application control refused: Smart App Control of Windows 11 blocks a
+/// program without a signature ("An Application Control policy has blocked this file", os error
+/// 4551), and a policy of the PC does so too ("This program is blocked by group policy", 1260).
+pub(crate) const APP_CONTROL: &str = "app_control";
+
+fn app_control(error: &str) -> bool {
+    error.contains("(os error 4551)") || error.contains("(os error 1260)")
+}
+
+/// Whether a crash of this kind is reported to the developer at all: a start Windows'
+/// application control refused is the PC's setting, and a report would say nothing new.
+pub(crate) fn reportable(kind: &str) -> bool {
+    kind != APP_CONTROL
+}
+
 /// The line a crash report's log gets from the launcher when the game wrote none (a start Windows
 /// refused): two players' reports of 14 Dec 2026 came with an empty log and no reason at all.
 pub(crate) fn launcher_line(crash: &Crash) -> String {
@@ -280,7 +295,11 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
     let small_heap = has(&["shader heap: 512 MiB", "Shader heap NVIDIA стоит на 512"]);
     let short_tdr = has(&["with a short GPU timeout (TdrDelay)"]);
     let error_line = runner_error(lines);
-    let (kind, detail) = if code.is_none() {
+    let (kind, detail) = if code.is_none() && app_control(error) {
+        // Windows 11's Smart App Control (or an application control policy) refused the build's
+        // unsigned program: a setting of the PC, not the game's fault.
+        (APP_CONTROL, Some(no_start_reason(error)))
+    } else if code.is_none() {
         // No exit code: the program did not run (Windows refused to start it: an antivirus, Smart
         // App Control, no rights), and the game wrote nothing.
         ("no_start", Some(no_start_reason(error)))
@@ -774,18 +793,19 @@ larp: unhandled exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
 
     #[test]
     fn a_start_windows_refused_says_why_without_the_folder() {
-        let error = r#"could not start "C:\\Users\\Player Name\\AppData\\Local\\LinkoArts-Launcher\\repos\\linkoovosh_LinkoArts-build\\runner\\LinkoArts-VI.exe": An Application Control policy has blocked this file. (os error 4551)"#;
+        let error = r#"could not start "C:\\Users\\Player Name\\AppData\\Local\\LinkoArts-Launcher\\repos\\linkoovosh_LinkoArts-build\\runner\\LinkoArts-VI.exe": Access is denied. (os error 5)"#;
         let crash = read(error, &[]);
         assert_eq!(crash.kind, "no_start");
+        assert!(reportable(crash.kind));
         assert_eq!(crash.code, None);
         assert_eq!(
             crash.detail.as_deref(),
-            Some("LinkoArts-VI.exe: An Application Control policy has blocked this file. (os error 4551)")
+            Some("LinkoArts-VI.exe: Access is denied. (os error 5)")
         );
         assert!(!launcher_line(&crash).contains("Player Name"));
         assert_eq!(
             launcher_line(&crash),
-            "launcher: the game's program wrote nothing; no_start: LinkoArts-VI.exe: An Application Control policy has blocked this file. (os error 4551)"
+            "launcher: the game's program wrote nothing; no_start: LinkoArts-VI.exe: Access is denied. (os error 5)"
         );
         // Another failure without an exit code is given as it is.
         assert_eq!(
@@ -794,6 +814,22 @@ larp: unhandled exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
         );
         // With an exit code it is a crash as before.
         assert_eq!(read_with("0xc0000005", "").kind, "unknown");
+    }
+
+    #[test]
+    fn smart_app_control_is_its_own_window_and_no_report() {
+        for error in [
+            r#"could not start "C:\\Users\\Player Name\\runner\\larp.exe": An Application Control policy has blocked this file. (os error 4551)"#,
+            r#"could not start "C:\\Users\\Player Name\\runner\\larp.exe": This program is blocked by group policy. For more information, contact your system administrator. (os error 1260)"#,
+        ] {
+            let crash = read(error, &[]);
+            assert_eq!(crash.kind, APP_CONTROL);
+            assert!(!reportable(crash.kind));
+            assert!(crash.detail.as_deref().unwrap().starts_with("larp.exe: "));
+            assert!(!crash.detail.as_deref().unwrap().contains("Player Name"));
+        }
+        // An exit code of the same number is the game's own, not Windows' refusal.
+        assert_ne!(read_with("4551", "").kind, APP_CONTROL);
     }
 
     #[test]

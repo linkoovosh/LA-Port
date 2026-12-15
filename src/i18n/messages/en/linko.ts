@@ -603,6 +603,12 @@ export default {
         what: "The launcher asked Windows to start the build's program (LinkoArts-VI.exe) and Windows refused, before the game began. Its reason is below. The game wrote nothing, so it has no log of this.",
         steps: "1. An antivirus or Windows Security may have removed or blocked LinkoArts-VI.exe: look at its quarantine or protection history, restore and allow the file, add the build's folder to its exclusions, then press Reinstall on the build's page.\n2. \"An Application Control policy has blocked this file\": Windows 11 Smart App Control does not let the program run. It is in Windows Security, App & browser control.\n3. \"Access is denied\" or \"requires elevation\": keep the build out of protected folders such as Program Files, and start the launcher as yourself, not as administrator.\n4. If it happens again, send the report: it carries Windows' reason.",
       },
+      app_control: {
+        title: "Windows' Smart App Control blocks the game",
+        what: "Windows 11 Smart App Control stopped the build's program: it blocks programs without a digital signature, and LinkoArts build has none. The game is not at fault, and no crash report is sent.",
+        steps: "1. Open Windows Security → App & browser control → Smart App Control (the button below opens that page).\n2. Choose Off, then press Play in the launcher again.\nNote: once Smart App Control is off, Windows lets you turn it back on only by reinstalling Windows. The choice is yours; without it the build cannot start on this PC.",
+        open: "Open App & browser control",
+      },
       runner: {
         title: "The build stopped with an error",
         what: "This is not a crash of the game: the build could not start or go on. It wrote the reason to the log, shown below.",

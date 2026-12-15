@@ -9,6 +9,7 @@ export default {
     library: "Build",
     settings: "Settings",
     mods: "Mods",
+    keys: "Keys",
     online: "Online",
   },
   search: "Search library",

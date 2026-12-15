@@ -33,7 +33,7 @@ function mockAccount(address: string): OnlineAccountView {
     murchat: { used: official, connected: true, problem: null },
   }
 }
-import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, SaveBackup, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
+import type { Action, CleanupPart, KeyBinding, Keymap, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, SaveBackup, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
 // A picture for the preview's MurCHAT people (a violet paw, as MurCHAT's).
@@ -70,6 +70,59 @@ const TEXTS: Record<string, { summary: string; highlights: string[]; blockers: s
 }
 
 const params = new URLSearchParams(location.search)
+
+// The Keys page (keymap.rs): Classic PC, Kerosene and the online mod on, VISE on with the nitro.
+const CLASSIC_KEYS: [string, string, number[], KeyBinding["when"]][] = [
+  ["move_up", "move", [0x57], "any"], ["move_down", "move", [0x53], "any"], ["move_left", "move", [0x41], "any"],
+  ["move_right", "move", [0x44], "any"], ["sprint", "move", [0x20], "any"], ["jump", "act", [0x42], "any"],
+  ["reload", "move", [0x11], "any"], ["enter_vehicle", "act", [0x46, 0x45], "any"], ["interact", "act", [], "any"],
+  ["weapon_wheel", "fight", [0x09], "any"], ["cover", "fight", [0x51, 0x04], "any"], ["crouch", "move", [0x10], "any"],
+  ["look_behind", "act", [0x43], "any"], ["focus", "act", [0x14], "any"], ["menu", "menus", [0x1b], "any"],
+  ["view", "menus", [0x56, 0x4d], "any"], ["dpad_up", "menus", [0x26, 0x54], "any"], ["dpad_down", "menus", [0x28], "any"],
+  ["dpad_left", "menus", [0x25], "any"], ["dpad_right", "menus", [0x27], "any"], ["shoot_key", "fight", [0x58], "any"],
+  ["aim_key", "fight", [0x5a], "any"], ["handbrake", "car", [0x20], "car"], ["right_stick_mouse", "camera", [0x12], "any"],
+  ["right_stick_up", "camera", [0x49], "any"], ["right_stick_down", "camera", [0x4b], "any"],
+  ["right_stick_left", "camera", [0x4a], "any"], ["right_stick_right", "camera", [0x4c], "any"], ["walk", "move", [0x47], "any"],
+  ["horn", "car", [0x47], "car"], ["radio_wheel", "car", [0x51], "car"], ["headlights", "car", [0x48], "car"],
+  ["left_stick_drag", "camera", [0x05], "any"], ["right_stick_drag", "camera", [0x52, 0x06], "any"],
+  ["flight_throttle_up", "air", [0x57, 0x6b], "air"], ["flight_throttle_down", "air", [0x53, 0x6d], "air"],
+  ["flight_yaw_left", "air", [0x41, 0x67], "air"], ["flight_yaw_right", "air", [0x44, 0x69], "air"],
+  ["flight_pitch_down", "air", [0x68, 0x49], "air"], ["flight_pitch_up", "air", [0x65, 0x4b], "air"],
+  ["flight_roll_left", "air", [0x64, 0x4a], "air"], ["flight_roll_right", "air", [0x66, 0x4c], "air"],
+  ["flight_fire", "air", [0x20, 0x60], "air"], ["flight_gear", "air", [0x47], "air"],
+]
+const ALL_MODES: KeyBinding["modes"] = ["solo", "online", "rp"]
+const fixedKey = (id: string, source: string, key: number, modes: KeyBinding["modes"], when: KeyBinding["when"], on = true, change = false): KeyBinding =>
+  ({ id, source, keys: [key], modes, when, on, change })
+const mockKeys: Keymap = {
+  layout: "classic",
+  file: "C:\\Users\\Player\\AppData\\Local\\LinkoArts-Launcher\\data\\7952987A\\controls.ini",
+  bindings: [
+    ...CLASSIC_KEYS.map(([id, group, keys, when]): KeyBinding => ({ id: `game.${id}`, source: "game", group, keys, modes: ALL_MODES, when, on: true, change: true })),
+    fixedKey("mod.kerosene.menu", "kerosene", 0x74, ["solo"], "any", true, true),
+    fixedKey("mod.kerosene.ghost", "kerosene", 0x21, ["solo"], "any", true, true),
+    fixedKey("mod.kerosene.noclip", "kerosene", 0x7a, ["solo"], "any", true, true),
+    fixedKey("mod.kerosene.first_person", "kerosene", 0x7b, ["solo"], "any", true, true),
+    fixedKey("mod.kerosene.clean", "kerosene", 0x23, ["solo"], "any", true, true),
+    fixedKey("mod.multi.hud", "kerosene-multi", 0x72, ["online", "rp"], "any", true, true),
+    fixedKey("mod.multi.players", "kerosene-multi", 0x12, ["online", "rp"], "any", true, true),
+    fixedKey("build.f5", "build", 0x74, ALL_MODES, "any", false),
+    fixedKey("build.f6", "build", 0x75, ALL_MODES, "any"),
+    fixedKey("build.f7", "build", 0x76, ALL_MODES, "any"),
+    fixedKey("build.f8", "build", 0x77, ALL_MODES, "any"),
+    fixedKey("build.f9", "build", 0x78, ALL_MODES, "any"),
+    fixedKey("build.f10", "build", 0x79, ALL_MODES, "any"),
+    fixedKey("build.home", "build", 0x24, ["online", "rp"], "any"),
+    fixedKey("build.chat", "build", 0x54, ["online", "rp"], "any"),
+    fixedKey("rp.place", "rp", 0x45, ["rp"], "foot"),
+    fixedKey("vise.menu", "vise", 0x73, ["solo"], "any"),
+    fixedKey("vise.horn_boost", "vise", 0x45, ["solo"], "car"),
+    fixedKey("modmee.editor", "modmee", 0x71, ALL_MODES, "any"),
+    fixedKey("nitro", "nitro", 0x58, ["solo"], "car", true, true),
+  ],
+  nitro: { on: true, key: 0x58, vise: true, default_key: 0x58 },
+}
+const keymapView = (): Keymap => structuredClone(mockKeys)
 const mode = params.get("state") ?? "ready"
 
 /** The sidebar's line of the background pass: `?ready=working|failed|after_game|build|pack`, else ready. */
@@ -816,6 +869,29 @@ async function act(a: Action): Promise<unknown> {
       return { profile: null }
     case "set_linko_profile":
       return { profile: a.profile }
+    case "keymap":
+      return keymapView()
+    case "set_game_key": {
+      const b = mockKeys.bindings.find((x) => x.id === `game.${a.control}`)
+      if (b) b.keys = [a.key]
+      mockKeys.layout = "custom"
+      return keymapView()
+    }
+    case "set_mod_key": {
+      const b = mockKeys.bindings.find((x) => x.id === `mod.${a.id}`)
+      if (b) b.keys = a.key === null ? [] : [a.key]
+      return keymapView()
+    }
+    case "set_nitro": {
+      const b = mockKeys.bindings.find((x) => x.id === "nitro")!
+      if (a.on !== undefined) mockKeys.nitro.on = a.on
+      if (a.key !== undefined) mockKeys.nitro.key = a.key
+      b.keys = [mockKeys.nitro.key]
+      b.on = mockKeys.nitro.on && mockKeys.nitro.vise
+      return keymapView()
+    }
+    case "open_app_control":
+      return null
     case "set_linko_version":
       state.wanted = a.tag
       break

@@ -6,7 +6,7 @@ import { act } from "@/lib/api"
 export type KeyProfile = "classic" | "modern" | "custom"
 
 /** The key layout the build's `controls.ini` names; null: none named yet (the build's default). */
-export function useKeyProfile() {
+export function useKeyProfile(onPicked?: () => void) {
   const [profile, setProfile] = useState<KeyProfile | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => {
@@ -23,6 +23,7 @@ export function useKeyProfile() {
     setError(null)
     try {
       setProfile((await act<{ profile: KeyProfile | null }>({ type: "set_linko_profile", profile: next })).profile)
+      onPicked?.()
     } catch (e) {
       setError(String(e))
     }
@@ -34,9 +35,9 @@ export function useKeyProfile() {
  * The keyboard layout of a build on larp: Classic PC (larp's default from build 0.33) or
  * Modern PC (the layout of 0.30-0.32). Written as F10 writes a pick; F10 can change it too.
  */
-export function KeyProfilePick({ className }: { className?: string }) {
+export function KeyProfilePick({ className, onPicked }: { className?: string; onPicked?: () => void }) {
   const t = useT()
-  const { profile, pick, error } = useKeyProfile()
+  const { profile, pick, error } = useKeyProfile(onPicked)
   const hint =
     error ??
     (profile === "custom"

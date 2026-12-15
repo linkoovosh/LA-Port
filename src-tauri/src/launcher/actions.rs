@@ -44,6 +44,8 @@ pub(crate) enum Action {
     OpenLink {
         url: String,
     },
+    /// Windows Security's App & browser control page (Smart App Control's switch is there).
+    OpenAppControl,
     CheckRepo {
         repo: String,
     },
@@ -446,6 +448,23 @@ pub(crate) enum Action {
     SetLinkoProfile {
         profile: String,
     },
+    /// The Keys page (keymap.rs): the game's controls, the mods' and the build's keys, the nitro.
+    Keymap,
+    /// A control of the game on another key (`controls.ini`, the layout Custom).
+    SetGameKey {
+        control: String,
+        key: u16,
+    },
+    /// A mod's key in its settings file (none: no key, where the mod allows it).
+    SetModKey {
+        id: String,
+        key: Option<u16>,
+    },
+    /// The nitro script: on or off, its key.
+    SetNitro {
+        on: Option<bool>,
+        key: Option<u16>,
+    },
     /// The first start of a new build: keys of the player's own back to Classic PC, kept aside.
     RefreshLinkoControls {
         build: String,
@@ -556,6 +575,10 @@ impl App {
             }
             Action::OpenLink { url } => {
                 open_link(&url)?;
+                Value::Null
+            }
+            Action::OpenAppControl => {
+                crate::platform::open_url(APP_CONTROL_PAGE)?;
                 Value::Null
             }
             Action::Report { repo } => {
@@ -1475,6 +1498,19 @@ impl App {
                 super::linko_menu::set_larp_profile(&profile)?;
                 json!({ "profile": super::linko_menu::larp_profile() })
             }
+            Action::Keymap => super::keymap::view(),
+            Action::SetGameKey { control, key } => {
+                super::keymap::set_game_key(&control, key)?;
+                super::keymap::view()
+            }
+            Action::SetModKey { id, key } => {
+                super::keymap::set_mod_key(&id, key)?;
+                super::keymap::view()
+            }
+            Action::SetNitro { on, key } => {
+                super::keymap::set_nitro(on, key)?;
+                super::keymap::view()
+            }
             Action::RefreshLinkoControls { build } => {
                 let backup = super::linko_menu::refresh_controls_for_build(&build)?;
                 json!({ "reset": backup.is_some(), "backup": backup })
@@ -2091,6 +2127,10 @@ fn known_responsibility(id: &str) -> Option<&'static str> {
         .copied()
         .find(|known| *known == id)
 }
+
+/// Windows Security's App & browser control page, where Smart App Control is turned off: the one
+/// link of another scheme the window may open.
+const APP_CONTROL_PAGE: &str = "windowsdefender://appbrowser";
 
 /// Opens an https link in the player's browser. Only plain https links are accepted, and no shell
 /// is involved: the link is passed to Explorer as one argument.

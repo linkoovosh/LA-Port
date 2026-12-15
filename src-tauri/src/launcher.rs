@@ -24,6 +24,7 @@ pub(crate) mod cleanup;
 pub(crate) mod crash;
 mod first_run;
 pub(crate) mod host;
+pub(crate) mod keymap;
 pub(crate) mod linko;
 pub(crate) mod linko_menu;
 pub(crate) mod linko_share;
@@ -5341,15 +5342,22 @@ fn play(
             crash.kind,
             crash.code.as_deref().unwrap_or("none")
         ));
-        // MurCHAT: a report for the developer, sent only with the player's yes.
-        murchat::crash(
-            crash.kind,
-            crash.code.as_deref(),
-            crash.detail.as_deref(),
-            &j.run_head,
-            &j.run_noted,
-            &tail,
-        );
+        // MurCHAT: a report for the developer, sent only with the player's yes. Not for a start
+        // Windows' Smart App Control refused: that is the PC's setting, the window says so.
+        if !crash::reportable(crash.kind) {
+            j.log.push(
+                "Windows' application control (Smart App Control) refused the game's program: no crash report.".into(),
+            );
+        } else {
+            murchat::crash(
+                crash.kind,
+                crash.code.as_deref(),
+                crash.detail.as_deref(),
+                &j.run_head,
+                &j.run_noted,
+                &tail,
+            );
+        }
         j.crash = Some(crash);
         drop(j);
         ctx.request_repaint();
