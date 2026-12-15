@@ -436,6 +436,8 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) open_seq: u64,
     /// LinkoArts (the police's tools, 15 Dec 2026): the tablet of the police on duty.
     pub(in crate::settings) tablet: RpTablet,
+    /// LinkoArts (the police's departments, 15 Dec 2026): the parts `zone` and `department`.
+    pub(in crate::settings) dept: RpDept,
     pub(in crate::settings) garage_slots: Option<i64>,
     pub(in crate::settings) garage_used: Option<i64>,
     pub(in crate::settings) cars: Vec<RpCar>,
@@ -1200,6 +1202,41 @@ impl RpTablet {
     }
 }
 
+/// The police's department and the zone the player stands in, as the RP server sends them (the
+/// parts `zone` and `department` of `rp_panel`) and the online mod writes them: the keys of `[rp]`
+/// that are theirs ([`RpDept::is_key`]: `dept*`, `division*`, `zone*`, `in_zone`, `car*`) and the
+/// sections [`RpDept::SECTIONS`] in the file's order, each a row of keys. Read by name
+/// (`look::player::dept`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpDept {
+    pub(in crate::settings) keys: Vec<(String, String)>,
+    pub(in crate::settings) rows: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl RpDept {
+    pub(in crate::settings) const SECTIONS: [&'static str; 5] = ["rp_dept_member", "rp_division", "rp_fleet_car", "rp_dept_call", "rp_dept"];
+
+    /// Whether `[rp]`'s key `k` is the department's or the zone's.
+    pub(in crate::settings) fn is_key(k: &str) -> bool {
+        const EXACT: [&str; 12] = ["dept", "division", "division_title", "divisions", "zone", "zone_title", "zone_short", "zone_kind", "in_zone", "car", "car_title", "car_model"];
+        EXACT.contains(&k) || k == "car_plate" || k.starts_with("dept_")
+    }
+
+    /// The key's value, empty when the server sent none.
+    pub(in crate::settings) fn key(&self, k: &str) -> &str {
+        self.keys.iter().rev().find(|(name, _)| name == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    pub(in crate::settings) fn flag(&self, k: &str) -> bool {
+        self.key(k) == "1"
+    }
+
+    /// The rows of the section `name` (`rp_fleet_car`), in the file's order.
+    pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
+        self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
+    }
+}
+
 /// A suspect, for the police on duty (`[rp_suspect]`): wanted stars and why, held already.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpSuspect {
@@ -1213,6 +1250,12 @@ pub(in crate::settings) struct RpSuspect {
     /// Led by this policeman, seated in his car (when the mod says).
     pub(in crate::settings) escort: bool,
     pub(in crate::settings) seated: bool,
+    /// Where they are (`zone_title`) and the department leading the case (`lead`, its title and
+    /// short name).
+    pub(in crate::settings) zone_title: String,
+    pub(in crate::settings) lead: String,
+    pub(in crate::settings) lead_title: String,
+    pub(in crate::settings) lead_short: String,
 }
 
 /// Property for sale (`[rp_property]`): `sold`, someone else's already.
@@ -2157,6 +2200,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_city";
                 continue;
             }
+            _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpDept::SECTIONS.contains(&name)) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).dept.rows.push((name, Vec::new()));
+                section = "rp_dept_part";
+                continue;
+            }
             _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpTablet::SECTIONS.contains(&name)) => {
                 let name = line[1..line.len() - 1].to_owned();
                 lobby.rp.get_or_insert_with(Rp::default).tablet.rows.push((name, Vec::new()));
@@ -2485,6 +2534,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "inventory_max" => r.inventory_max = number(&v),
                     "supply_mine" => r.supply_mine = v,
                     _ if RpCity::is_key(k) => r.city.keys.push((k.to_owned(), whole())),
+                    _ if RpDept::is_key(k) => r.dept.keys.push((k.to_owned(), whole())),
                     _ if RpTablet::is_key(k) => r.tablet.keys.push((k.to_owned(), v)),
                     _ => {
                         r.ems.rp_key(k, whole());
@@ -2495,6 +2545,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
                 if let Some(row) = lobby.rp.as_mut().and_then(|r| r.city.rows.last_mut()) {
                     row.kv.push((k.to_owned(), whole));
+                }
+            }
+            ("rp_dept_part", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.dept.rows.last_mut()) {
+                    row.push((k.to_owned(), whole));
                 }
             }
             ("rp_tablet", _) => {
@@ -2752,6 +2808,10 @@ fn parse_lobby(text: &str) -> Lobby {
                             "held" => x.held = v == "1",
                             "escort" => x.escort = v == "1",
                             "seated" => x.seated = v == "1",
+                            "zone_title" => x.zone_title = whole,
+                            "lead" => x.lead = v,
+                            "lead_title" => x.lead_title = whole,
+                            "lead_short" => x.lead_short = whole,
                             _ => {}
                         }
                     }

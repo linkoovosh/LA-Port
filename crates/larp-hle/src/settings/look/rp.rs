@@ -413,6 +413,20 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "no_appeal",
         "appeal_late",
         "in_court",
+        // LinkoArts: the police's departments (15 Dec 2026).
+        "off_duty",
+        "car_out",
+        "no_car_out",
+        "no_car",
+        "wrong_place",
+        "no_division",
+        "other_dept",
+        "bad_dept",
+        "no_officers",
+        "no_case",
+        "not_your_case",
+        "wrong_station",
+        "out_of_zone",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
@@ -436,6 +450,10 @@ pub(in crate::settings) fn refusal_of(cmd: &str, code: &str) -> String {
         ("rp_job_rate", "no_ride") => "rp.refused.rate_late",
         // An interview's time is `bad_time` too.
         (c, "bad_time") if c.starts_with("rp_complaint") => "rp.refused.complaint_bad_time",
+        // The department's: a call another officer took, the parking far, a division's test.
+        ("rp_dept_call_take", "taken") => "rp.refused.mech_taken",
+        ("rp_dept_car_take", "too_far") => "rp.refused.dept_too_far",
+        ("rp_division_set", "no_license") => "rp.refused.division_license",
         _ => return refusal_for(cmd, code),
     };
     t(own).to_owned()

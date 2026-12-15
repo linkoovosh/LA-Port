@@ -50,6 +50,7 @@ mod newcomer;
 mod citylife;
 
 mod police;
+mod dept;
 
 /// LinkoArts: complaints about faction employees and internal affairs (15 Dec 2026).
 mod complaints;
@@ -217,6 +218,8 @@ pub(in crate::settings) enum Page {
     Nav,
     /// LinkoArts (the police's tools, 15 Dec 2026): the tablet of the police on duty, its pages.
     Police(police::View),
+    /// The police's department (`player/dept.rs`).
+    Dept(dept::View),
     /// LinkoArts (complaints, 15 Dec 2026): the complaints, one complaint, a new one, the
     /// departments' numbers (`complaints`).
     Complaints,
@@ -543,6 +546,8 @@ pub(in crate::settings) struct Menu {
     /// The EMS's call and patient pages are of (`player_ems.rs`).
     ems_call: Option<String>,
     ems_patient: Option<String>,
+    /// What the department's officer, departments' or division's page is of (`player/dept.rs`).
+    dept_pick: Option<dept::Pick>,
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
@@ -642,6 +647,8 @@ enum Kind {
     /// An EMS call (its id), a patient (its uid): their page.
     EmsCall(String),
     EmsPatient(String),
+    /// An officer, a call or a case on the department's pages.
+    DeptPick(dept::Pick),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -1103,6 +1110,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             citylife::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Police(view) => police::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::Dept(view) => dept::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default(), m.dept_pick.as_ref()),
         Page::Complaints | Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => {
             complaints::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
@@ -1999,6 +2007,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             if f.cuffed {
                 out.push(Row { dim: true, value_tone: Some(BAD), ..row(t("rp.faction.cuffed"), "", Kind::Info) });
             }
+            out.extend(dept::faction_rows(rp));
             out.push(Row {
                 icon: "clock",
                 toggle: Some(f.on_duty),
@@ -3253,7 +3262,11 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 .iter()
                 .map(|x| {
                     let stars = "★".repeat(x.stars.min(5) as usize);
-                    let sub = if x.reason.is_empty() { stars } else { format!("{stars} {}", x.reason) };
+                    let mut sub = if x.reason.is_empty() { stars } else { format!("{stars} {}", x.reason) };
+                    // The department leading the case, where it is not one's own.
+                    if !x.lead_short.is_empty() && x.lead != rp.dept.key("dept") {
+                        sub = format!("{sub} · {}", x.lead_short);
+                    }
                     let value = if x.held { t("rp.case.held").to_owned() } else { x.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d])) };
                     Row { icon: "user", sub, value_tone: x.held.then_some(ACCENT_FG), ..row(x.name.clone(), value, Kind::SuspectPick(x.clone())) }
                 })
@@ -3270,6 +3283,14 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             out.push(Row { value_tone: Some(BAD), ..row(t("rp.case.stars"), "★".repeat(x.stars.min(5) as usize), Kind::Info) });
             if !x.reason.is_empty() {
                 out.push(row(t("rp.case.reason"), x.reason.clone(), Kind::Info));
+            }
+            // The department leading the case, where they are, and passing it to another.
+            if !x.lead.is_empty() {
+                let lead = if x.lead_title.is_empty() { x.lead_short.clone() } else { x.lead_title.clone() };
+                out.push(Row { sub: x.zone_title.clone(), ..row(t("rp.dept.case.lead"), lead, Kind::Info) });
+            }
+            if dept::has(rp) && (x.lead.is_empty() || x.lead == rp.dept.key("dept")) {
+                out.push(Row { icon: "arrow", ..row(t("rp.dept.case.pass"), "", Kind::DeptPick(dept::Pick::Case { uid: x.uid.clone(), name: x.name.clone() })) });
             }
             let mut head = Some(t("rp.case.charges").to_owned());
             for c in &rp.charge_kinds {
@@ -3442,6 +3463,7 @@ fn title(page: Page) -> &'static str {
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::Police(_) => "rp.tablet",
+        Page::Dept(view) => view.title(),
         Page::CarShop => "rp.car_shop",
         Page::Progress => "rp.work",
         Page::Orders => "rp.orders",
@@ -3604,6 +3626,10 @@ fn back(s: &mut State) {
         Page::Loan | Page::Savings => go(m, Page::Bank),
         Page::WorkCall => go(m, Page::Work),
         Page::Police(view) => go(m, view.back()),
+        Page::Dept(view) => {
+            let page = view.back(m.dept_pick.as_ref());
+            go(m, page);
+        }
         Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => go(m, Page::Complaints),
         _ => go(m, Page::Main),
     }
@@ -3704,6 +3730,8 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::Inventory => ("rp_inventory", Vec::new()),
         Page::Supply => ("rp_supply_orders", Vec::new()),
         Page::Police(police::View::Journal) => ("rp_bodycam_log", Vec::new()),
+        // The part `department` again: the divisions, the fleet, the calls as they are now.
+        Page::Dept(_) => ("rp_department", Vec::new()),
         _ => match [citylife::asks(page), complaints::ask(page)].into_iter().find(|a| !a.is_empty()) {
             Some(ask) => (ask, Vec::new()),
             None => return None,
@@ -3913,6 +3941,11 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
         Kind::EmsCall(id) => {
             m.ems_call = Some(id);
             go(m, Page::EmsCall);
+        }
+        Kind::DeptPick(pick) => {
+            let page = dept::View::of(&pick);
+            m.dept_pick = Some(pick);
+            go(m, page);
         }
         Kind::EmsPatient(uid) => {
             m.ems_patient = Some(uid);
