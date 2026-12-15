@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.20: the character swap in a car no longer turns the radio on.**
+> - Q at the wheel (D-pad Left) swapped Jason and Lucia, but the one swapped into, a passenger, was still taken for the
+>   driver, so Q went on being D-pad Left from the passenger's seat, which is the radio. The driver is now kept only for
+>   the character who drove; the horn, radio and headlights keys keep, until let go, what their press began as, and a
+>   key held while the seat changes presses nothing until it is let go (no radio, no RB from Q).
+
 > **0.48.19: fewer GPU losses and glitches from larp's fixes, the graphics card's hang said, vertical sync.**
 > - From larp (each on by default, each can be switched off): frame generation's lists (MVFG, DLSS FG) no longer let
 >   the textures they read be freed before they run (#6189, `LARP_FG_FLIGHT=0`); unset root views and view heap
@@ -435,6 +441,12 @@
 ---
 
 ## Русский
+
+> **0.48.20: смена персонажа в машине больше не включает радио.**
+> - Q за рулём (крестовина влево) меняла Джейсона и Люсию, но персонаж, в которого переключились (пассажир), всё ещё
+>   считался водителем, и Q с места пассажира оставалась крестовиной влево, то есть радио. Теперь водителем остаётся
+>   только тот персонаж, который вёл машину; клавиши гудка, радио и фар до отпускания значат то, с чего началось
+>   нажатие, а клавиша, зажатая во время смены места, ничего не нажимает, пока её не отпустят (ни радио, ни RB с Q).
 
 > **0.48.19: меньше вылетов видеокарты и глитчей (исправления larp), совет при зависании, вертикальная синхронизация.**
 > - Из larp (всё включено по умолчанию, каждое можно выключить): списки генерации кадров (MVFG, DLSS FG) больше не дают
