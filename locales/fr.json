@@ -1541,6 +1541,9 @@
         "tdr.done": "C'est fait : {0} s. Effet après un redémarrage de Windows.",
         "tdr.failed": "Impossible de changer le délai : {0}. La fenêtre de plantage du lanceur a aussi un bouton pour cela.",
         "tdr.text": "La dernière fois, la carte graphique a été réinitialisée à cause de lui : Windows la réinitialise si une image prend plus de {0} s. Le monter à {1} s ? Windows demandera les droits d'administrateur ; effet après un redémarrage de Windows.",
-        "tdr.title": "Délai GPU de Windows : {0} s"
+        "tdr.title": "Délai GPU de Windows : {0} s",
+        "setting.start_reason.tinted_shadows": "le jeu ne crée sa texture qu'au lancement ou à une réinitialisation d'image",
+        "setting.start_reason.pass_at_start": "le jeu peut ne créer cette passe ou ce tampon qu'au lancement",
+        "setting.start_reason.untested_batch": "non testé, appliqué avec d'autres"
     }
 }

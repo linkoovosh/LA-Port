@@ -571,7 +571,7 @@ pub(super) fn apply_performance_preset(s: &mut State) {
     }
 
     for (index, _, value) in targets {
-        menu::change(s, index, value);
+        menu::change_batch(s, index, value);
     }
     s.menu.note = Some(larp_core::i18n::text("look.preset.performance.applied").to_owned());
 }
@@ -593,7 +593,7 @@ pub(super) fn restore_performance_preset(s: &mut State) {
         .collect();
 
     for (index, value) in previous {
-        menu::change(s, index, value);
+        menu::change_batch(s, index, value);
     }
     for &(key, _) in PERFORMANCE_SETTINGS {
         menu::set_value(s, &performance_backup_key(key), None);

@@ -604,7 +604,7 @@ fn apply(s: &mut State, list: &[Change]) -> usize {
             (Place::Settings, key) => {
                 let Some(o) = s.opts.iter().position(|o| o.def.key == key) else { continue };
                 let Some(pick) = super::parse(s.opts[o].def, c.line.value) else { continue };
-                menu::change(s, o, pick);
+                menu::change_batch(s, o, pick);
             }
             (Place::Menu, "console") => {
                 if menu::series_s(s) != (c.line.value == "series-s") {

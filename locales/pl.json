@@ -1537,6 +1537,9 @@
         "tdr.done": "Gotowe: {0} s. Zadziała po ponownym uruchomieniu Windows.",
         "tdr.failed": "Nie udało się zmienić limitu: {0}. Okno awarii launchera też ma do tego przycisk.",
         "tdr.text": "Ostatnio karta graficzna została zresetowana właśnie przez to: Windows resetuje ją, gdy klatka trwa dłużej niż {0} s. Podnieść do {1} s? Windows poprosi o prawa administratora; zadziała po ponownym uruchomieniu Windows.",
-        "tdr.title": "Limit czasu GPU w Windows: {0} s"
+        "tdr.title": "Limit czasu GPU w Windows: {0} s",
+        "setting.start_reason.tinted_shadows": "gra tworzy jej teksturę tylko przy starcie lub resecie klatek",
+        "setting.start_reason.pass_at_start": "gra może tworzyć ten przebieg lub bufor tylko przy starcie",
+        "setting.start_reason.untested_batch": "nieprzetestowane, zastosowane razem z innymi"
     }
 }

@@ -388,10 +388,10 @@ pub(super) fn apply(s: &mut State, mut plan: Plan) -> Outcome {
             plan.skipped.push((format!("{SETTINGS_SECTION}.{key}"), format!("fixed by {var} in the environment")));
             continue;
         }
-        if s.opts[i].wanted != pick && matches!(s.opts[i].when(s.live), When::Start(_)) {
+        if s.opts[i].wanted != pick && matches!(s.opts[i].when_in_batch(s.live), When::Start(_)) {
             restart = true;
         }
-        menu::change(s, i, pick);
+        menu::change_batch(s, i, pick);
         applied += 1;
     }
     for set in std::mem::take(&mut plan.menu) {

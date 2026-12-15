@@ -1540,6 +1540,9 @@
         "tdr.done": "完成：{0} 秒。重新啟動 Windows 後生效。",
         "tdr.failed": "無法變更逾時：{0}。啟動器的當機視窗裡也有對應按鈕。",
         "tdr.text": "上次顯示卡因此被重置：一幀超過 {0} 秒時 Windows 會重置顯示卡。要提高到 {1} 秒嗎？需要系統管理員權限；重新啟動 Windows 後生效。",
-        "tdr.title": "Windows 顯示卡逾時：{0} 秒"
+        "tdr.title": "Windows 顯示卡逾時：{0} 秒",
+        "setting.start_reason.tinted_shadows": "遊戲只在啟動或重設影格時建立它的材質",
+        "setting.start_reason.pass_at_start": "遊戲可能只在啟動時建立這個算繪階段或緩衝區",
+        "setting.start_reason.untested_batch": "未經測試，且與其他設定一同套用"
     }
 }

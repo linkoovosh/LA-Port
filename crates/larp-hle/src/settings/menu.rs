@@ -1189,6 +1189,16 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// The file's value of option `o` becomes `to`: written to the file at
 /// once, and given to the title at once or at the next start.
 pub(super) fn change(s: &mut State, o: usize, to: Pick) {
+    change_in(s, o, to, false);
+}
+
+/// [`change`] of one option of several given at once (an import, a preset, the recommended
+/// settings): an untested option waits for the next start (`Opt::when_in_batch`).
+pub(super) fn change_batch(s: &mut State, o: usize, to: Pick) {
+    change_in(s, o, to, true);
+}
+
+fn change_in(s: &mut State, o: usize, to: Pick, batch: bool) {
     let opt = &mut s.opts[o];
     if opt.wanted == to {
         return;
@@ -1202,7 +1212,7 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
         Err(e) => format!("not written to {} ({e})", s.path.display()),
     };
     let opt = &mut s.opts[o];
-    let when = match opt.when(s.live) {
+    let when = match if batch { opt.when_in_batch(s.live) } else { opt.when(s.live) } {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
             super::ours(def.target, to.map(|i| def.choices[i].value));
@@ -1936,6 +1946,44 @@ mod dialog_cap_tests {
             assert_eq!(s.menu.held, action, "a held key was forgotten");
             assert!(!s.menu.open, "a held key opened the menu: {action:#x}");
             assert!(s.menu.dialog_release.is_none());
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::super::Opt;
+    use super::*;
+    use larp_game::settings::{Page, SETTINGS};
+
+    fn opt(key: &str) -> Opt {
+        let def = SETTINGS.iter().find(|d| d.key == key).expect("the option");
+        Opt { def, wanted: None, running: None, queued: None, title: None, env: None }
+    }
+
+    /// An untested option given with others (an import, a preset) waits for the next start: an
+    /// import given at once crashed the game. Alone it goes as before, and a tested option goes at
+    /// once either way.
+    #[test]
+    fn an_untested_option_given_with_others_waits_for_the_next_start() {
+        let _g = super::super::test_globals();
+        let untested = opt("decal_quality");
+        assert_eq!((untested.def.page, untested.def.when), (Page::Untested, When::Now), "the control: an untested option taken at once");
+        assert_eq!(untested.when(true), When::Now, "alone: at once");
+        assert!(matches!(untested.when_in_batch(true), When::Start(_)), "with others: at the next start");
+        let tested = opt("gamma");
+        assert_eq!(tested.def.page, Page::Picture);
+        assert_eq!(tested.when_in_batch(true), tested.when(true), "a tested option goes the same way in a batch");
+    }
+
+    /// The switches the crash at `+0x7b5799` was seen after, from the menu itself (long, particle
+    /// and tinted see-through shadows), take effect at the next start, whatever gives them.
+    #[test]
+    fn the_shadow_switches_seen_before_the_crash_wait_for_the_next_start() {
+        let _g = super::super::test_globals();
+        for key in ["shadow_long_shadows", "shadow_particle_shadows", "shadow_alpha_tinted_shadows"] {
+            let o = opt(key);
+            assert!(matches!(o.when(true), When::Start(_)), "{key}: {:?}", o.when(true));
         }
     }
 }

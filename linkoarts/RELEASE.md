@@ -1,6 +1,9 @@
 **English** · [Русский ниже](#русский)
 
-> **0.48.32: your own key layout is kept; only a crossed pair is put right.**
+> **0.48.32: no crash when shadows are switched while playing; your own key layout is kept.**
+> - Fixed a crash right after switching «Tinted see-through shadows», «Long shadows» or «Particle shadows» in F10
+>   while playing: they, and the untested ray-tracing, queue and buffer switches of their kind, now take effect at
+>   the next start (F10 says so). An import or a preset gives untested settings at the next start too.
 > - A key layout of your own no longer goes back to Classic PC. Launcher 0.7.7 to 0.8.25 did that at the first start
 >   of every new build (with the window «Keys back to Classic PC»); launcher **0.8.26** no longer does. If your
 >   layout has Space on melee and Shift on jump (the pad names read as actions: «the punch key jumps»), the build puts
@@ -530,7 +533,11 @@
 
 ## Русский
 
-> **0.48.32: ваша раскладка клавиш остаётся; исправляется только перепутанная пара.**
+> **0.48.32: нет вылета при переключении теней на ходу; ваша раскладка клавиш остаётся.**
+> - Исправлен вылет сразу после переключения в F10 «Тонированных теней прозрачного», «Длинных теней» или «Теней
+>   частиц» во время игры: они и такие же непроверенные переключатели трассировки, очередей и буферов теперь
+>   применяются при следующем запуске (F10 так и пишет). Импорт или пресет тоже передают непроверенные настройки
+>   только при следующем запуске.
 > - Своя раскладка больше не возвращается к Classic PC. Лаунчер с 0.7.7 до 0.8.25 делал это при первом запуске
 >   каждого нового билда (с окном «Клавиши возвращены к раскладке Classic PC»); лаунчер **0.8.26** так больше не
 >   делает. Если в вашей раскладке удар на Space, а прыжок на Shift (названия кнопок геймпада прочитаны как действия:

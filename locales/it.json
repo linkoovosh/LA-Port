@@ -1538,6 +1538,9 @@
         "tdr.done": "Fatto: {0} s. Avrà effetto dopo il riavvio di Windows.",
         "tdr.failed": "Impossibile cambiare il timeout: {0}. Anche la finestra di crash del launcher ha un pulsante per questo.",
         "tdr.text": "L'ultima volta la scheda video è stata reimpostata per questo: Windows la reimposta se un fotogramma dura più di {0} s. Portarlo a {1} s? Windows chiederà i diritti di amministratore; avrà effetto dopo il riavvio di Windows.",
-        "tdr.title": "Timeout GPU di Windows: {0} s"
+        "tdr.title": "Timeout GPU di Windows: {0} s",
+        "setting.start_reason.tinted_shadows": "il gioco crea la sua texture solo all'avvio o a un reset dei fotogrammi",
+        "setting.start_reason.pass_at_start": "il gioco può creare questa passata o questo buffer solo all'avvio",
+        "setting.start_reason.untested_batch": "non testata, applicata insieme ad altre"
     }
 }
