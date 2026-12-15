@@ -1,5 +1,15 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.32: deeper RP jobs in Home: levels, orders, the mechanic, the taxi's tariffs, ratings.**
+> - «Job» lists the server's 13 jobs with your level, pay bonus and rating at each, and the licence one needs. On a
+>   shift it shows the order (fragile, the speed limit, an urgent one's time left), what is gathered, the bus's route
+>   and stop, your level with its bar, and the work vehicle to call again.
+> - «Experience and levels»: every job's level, experience to the next, bonus, rating, what is open and the vehicles.
+> - «Orders»: another kind of order, a business's contract or a bus route to take, open or not yet and why.
+> - «Mechanic»: call one for a repair or to tow your car to the garage; a mechanic on shift takes the calls here.
+> - Taxi: economy, comfort or business; the city's rides marked in the driver's list. After a ride or a mechanic's
+>   work, rate it with 1–5 stars and a tip.
+
 > **0.48.31: RP lists say they are loading; the map mark is set at once.**
 > - «Property», «Garage» and the car dealer in Home say «Loading the list from the server…» until the server's list
 >   comes (it is asked for each time the page opens), not «Nothing is for sale» while it is on its way.
@@ -518,6 +528,16 @@
 ---
 
 ## Русский
+
+> **0.48.32: гражданские работы РП глубже в Home: уровни, заказы, механик, тарифы такси, оценки.**
+> - «Работа» показывает все 13 работ сервера с вашим уровнем, бонусом к оплате и рейтингом на каждой и нужную
+>   лицензию. На смене — заказ (хрупкий, предел скорости, сколько осталось у срочного), что набрано, маршрут автобуса
+>   и остановка, уровень с полосой опыта и рабочая машина, которую можно подать ещё раз.
+> - «Опыт и уровни»: уровень на каждой работе, опыт до следующего, бонус, рейтинг, что открыто, машины.
+> - «Заказы»: другой вид заказа, контракт бизнеса или маршрут автобуса — открыт или нет и почему.
+> - «Механик»: вызвать на ремонт или эвакуацию своей машины в гараж; механик на смене берёт вызовы здесь.
+> - Такси: эконом, комфорт или бизнес; поездки для города отмечены в списке водителя. После поездки или работы
+>   механика — оценка от 1 до 5 звёзд и чаевые.
 
 > **0.48.31: списки РП пишут, что загружаются; метка на карте ставится сразу.**
 > - «Недвижимость», «Гараж» и автосалон в Home пишут «Загружаем список с сервера…», пока список сервера не пришёл
