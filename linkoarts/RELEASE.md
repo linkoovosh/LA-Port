@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.30: the greeting says what Home has on this server; RP rules from the pack.**
+> - The greeting's «Home» line names what Home opens here: on an RP server «job, papers, money, transport», on a
+>   server that sells no teleport «transport, balance» (it promised the teleport everywhere).
+> - On an RP server the rules in the greeting, the welcome page and the menu are the RP pack's (`rp.toml`), even when
+>   the server sends rules of its own.
+
 > **0.48.29: car dealers and the jail on the RP map.**
 > - «RP map» names car dealers and the jail in your language (they showed as `dealer` and `jail`); a delivery handed in
 >   too fast says why.
@@ -506,6 +512,12 @@
 ---
 
 ## Русский
+
+> **0.48.30: приветствие называет, что есть в Home на этом сервере; правила РП из пакета.**
+> - Строка «Home» в приветствии говорит, что откроется здесь: на РП-сервере «работа, документы, деньги, транспорт», на
+>   сервере без телепорта — «транспорт, баланс» (раньше телепорт обещался везде).
+> - На РП-сервере правила в приветствии, на странице приветствия и в меню берутся из РП-пакета (`rp.toml`), даже если
+>   сервер прислал свои.
 
 > **0.48.29: автосалоны и тюрьма на карте РП.**
 > - «Карта РП» подписывает автосалоны и тюрьму по-русски (раньше было `dealer` и `jail`); если заказ сдан слишком
