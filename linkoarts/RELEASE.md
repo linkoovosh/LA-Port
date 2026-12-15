@@ -1,5 +1,12 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.34: the game's nitrous on a key of its own; headlights and horn have keys in Modern PC too.**
+> - F10 → Controls: «Nitrous (in vehicle, with the throttle)», N by default. The game's own nitrous (a car tuned with it at a
+>   mod shop: Performance, Boost) fires on LS with the throttle held, the horn's button; now it has a key of its own.
+> - In the Modern PC layout the headlights and the horn had no key at all, so a car's lights could not be turned on.
+>   Now H is the headlights and G the horn by default, as in Classic PC. A layout of the player's own is not changed;
+>   both can be rebound in F10 → Controls and on the launcher's Keys page. The nitro's key is in F10 → Mods (launcher 0.8.29).
+
 > **0.48.33: all of RP in Home — jobs, businesses, the newcomer's catalog, the city, the police and its departments, complaints, crime, the fire service, EMS, the state.**
 > - «Job»: the server's jobs with your level, pay bonus and rating at each; orders, contracts and bus routes; the
 >   mechanic (repair, tow to the garage); the taxi's tariffs; a ride or a repair rated with 1–5 stars and a tip.
@@ -557,6 +564,13 @@
 ---
 
 ## Русский
+
+> **0.48.34: нитро самой игры на своей клавише; у фар и гудка есть клавиши и в Modern PC.**
+> - F10 → «Управление»: «Нитро (в машине, с газом)», по умолчанию N. Нитро самой игры (машина, протюнингованная им в
+>   автомастерской: Производительность → Boost) включается кнопкой гудка (LS) с зажатым газом; теперь у него своя клавиша.
+> - В раскладке Modern PC у фар и гудка не было клавиши вовсе, поэтому фары в машине было не включить. Теперь по умолчанию
+>   фары — H, гудок — G, как в Classic PC. Своя раскладка игрока не меняется; обе клавиши можно сменить в F10 → «Управление»
+>   и в «Раскладке» лаунчера. Клавиша нитро — в F10 → «Моды» (лаунчер 0.8.29).
 
 > **0.48.33: весь РП в Home — работы, бизнесы, каталог новичка, город, полиция и её департаменты, жалобы, криминал, пожарные, EMS, государство.**
 > - «Работа»: работы сервера с вашим уровнем, надбавкой и рейтингом в каждой; заказы, контракты и маршруты автобуса;

@@ -524,8 +524,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
         key: "horn",
         aliases: &[],
         label: "Horn (in vehicle)",
-        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. Unbound by default.",
-        default_text: "none",
+        about: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. G by default (as in Classic PC).",
+        default_text: "G",
     },
     ControlMeta {
         key: "radio_wheel",
@@ -538,8 +538,15 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
         key: "headlights",
         aliases: &[],
         label: "Headlights (in vehicle)",
-        about: "While driving (keyboard_driving): toggles headlights (presses X; also duck if held). Replaces that key's on-foot action in a vehicle. Unbound by default.",
-        default_text: "none",
+        about: "While driving (keyboard_driving): toggles headlights (presses X; also duck if held). Replaces that key's on-foot action in a vehicle. H by default (as in Classic PC).",
+        default_text: "H",
+    },
+    ControlMeta {
+        key: "nitrous",
+        aliases: &[],
+        label: "Nitrous (in vehicle)",
+        about: "While driving (keyboard_driving): the game's own nitrous of a car tuned with it at a mod shop (Performance, Boost), fired with the throttle held (presses LS, as the horn does). N by default.",
+        default_text: "N",
     },
     ControlMeta {
         key: "left_stick_drag",
@@ -714,6 +721,8 @@ struct Bindings {
     radio_vks: Vec<u8>,
     /// Held while driving: headlights (presses X). None by default.
     headlights_vks: Vec<u8>,
+    /// LinkoArts: the game's own nitrous at the wheel (LS with the throttle held, as the horn).
+    nitrous_vks: Vec<u8>,
     /// Held: the mouse places the left / right stick (puzzle drag). None by default.
     left_drag_vks: Vec<u8>,
     right_drag_vks: Vec<u8>,
@@ -1230,6 +1239,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
         horn_vks: optional_keys("horn"),
         radio_vks: optional_keys("radio_wheel"),
         headlights_vks: optional_keys("headlights"),
+        nitrous_vks: optional_keys("nitrous"),
         left_drag_vks: optional_keys("left_stick_drag"),
         right_drag_vks: optional_keys("right_stick_drag"),
         flight: FlightBinds {
@@ -2072,6 +2082,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
     // Q at the wheel -> D-pad Left, the character swap there (the radio on foot and as a passenger).
     ("radio_wheel", "Q"),
     ("headlights", "H"),
+    ("nitrous", "N"),
     // Added after the profile shipped (see `PRESET_ADDITIONS`): vehicle radio/headlights, puzzle drag
     // on the mouse's side buttons, and classic PC flight keys (pilot seat only).
     ("left_stick_drag", "MOUSE4"),
@@ -2097,6 +2108,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
 const PRESET_ADDITIONS: &[&str] = &[
     "radio_wheel",
     "headlights",
+    "nitrous",
     "left_stick_drag",
     "right_stick_drag",
     "flight_throttle_up",
@@ -3896,6 +3908,7 @@ fn vehicle_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
     any_bound_vk_held(keys, mb, &cfg.horn_vks)
         || any_bound_vk_held(keys, mb, &cfg.radio_vks)
         || any_bound_vk_held(keys, mb, &cfg.headlights_vks)
+        || any_bound_vk_held(keys, mb, &cfg.nitrous_vks)
 }
 
 /// LinkoArts: how the press of the horn / radio / headlights keys now held began (0: none
@@ -3951,7 +3964,10 @@ fn eval_buttons_held(
     // otherwise turn into D-pad Left, so Tab + Q could not switch panels on a bike or in a car.
     let in_vehicle = vehicle_keys_at_wheel(cfg, keys, mb, driving);
     let vehicle_key = |vk: u8| {
-        cfg.horn_vks.contains(&vk) || cfg.radio_vks.contains(&vk) || cfg.headlights_vks.contains(&vk)
+        cfg.horn_vks.contains(&vk)
+            || cfg.radio_vks.contains(&vk)
+            || cfg.headlights_vks.contains(&vk)
+            || cfg.nitrous_vks.contains(&vk)
     };
     // At the wheel Shift / Ctrl lean, and the configurable handbrake key (default
     // Space) acts as Xbox A handbrake instead of its on-foot binding — yielding
@@ -3975,7 +3991,8 @@ fn eval_buttons_held(
         })
         .fold(0u32, |all, &(_, bit)| all | bit);
     if in_vehicle && !stale_vehicle_keys {
-        if any_bound_vk_held(keys, mb, &cfg.horn_vks) {
+        // The horn and the game's nitrous are both LS (the nitrous with the throttle held).
+        if any_bound_vk_held(keys, mb, &cfg.horn_vks) || any_bound_vk_held(keys, mb, &cfg.nitrous_vks) {
             buttons |= LEFT_STICK;
         }
         // D-pad Left is the character swap at the wheel (the radio on foot and as a passenger).
@@ -4017,7 +4034,8 @@ fn eval_buttons_held(
             || (in_vehicle
                 && (cfg.horn_vks.contains(&vk)
                     || cfg.radio_vks.contains(&vk)
-                    || cfg.headlights_vks.contains(&vk)))
+                    || cfg.headlights_vks.contains(&vk)
+                    || cfg.nitrous_vks.contains(&vk)))
     };
     if mb & MB_MIDDLE != 0 && !mouse_claimed(0x04) {
         buttons |= RIGHT_STICK;
@@ -5637,6 +5655,7 @@ mod tests {
             horn_vks: Vec::new(),
             radio_vks: Vec::new(),
             headlights_vks: Vec::new(),
+            nitrous_vks: Vec::new(),
             left_drag_vks: Vec::new(),
             right_drag_vks: Vec::new(),
             flight: FlightBinds::default(),
@@ -6147,7 +6166,13 @@ mod tests {
         assert_eq!(b.right_drag_vks, vec![b'R', 0x06]);
         for k in PRESET_ADDITIONS {
             assert!(CLASSIC_PRESET.iter().any(|&(n, _)| n == *k), "{k} is not in the preset");
-            assert!(CONTROLS.iter().any(|m| m.key == *k && m.default_text == "none"), "{k}: unbound by default");
+            // Unbound in Modern PC, or (headlights, horn, nitrous) the same key as Classic PC's: a
+            // Classic file from before takes the preset's key either way.
+            let classic = CLASSIC_PRESET.iter().find(|&&(n, _)| n == *k).map(|&(_, v)| v);
+            assert!(
+                CONTROLS.iter().any(|m| m.key == *k && (m.default_text == "none" || Some(m.default_text) == classic)),
+                "{k}: unbound by default or as in Classic PC"
+            );
         }
     }
 
