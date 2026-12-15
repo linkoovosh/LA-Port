@@ -54,6 +54,10 @@ mod police;
 /// LinkoArts: complaints about faction employees and internal affairs (15 Dec 2026).
 mod complaints;
 
+// LinkoArts: EMS deeper's pages.
+#[path = "player_ems.rs"]
+mod ems;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -219,6 +223,14 @@ pub(in crate::settings) enum Page {
     Complaint,
     ComplaintNew,
     ComplaintStats,
+    /// LinkoArts (EMS deeper, 15 Dec 2026, `player_ems.rs`): a medic's page, its status, one call,
+    /// one patient, the reports; one's own health.
+    Ems,
+    EmsStatus,
+    EmsCall,
+    EmsPatient,
+    EmsReports,
+    Health,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -528,6 +540,9 @@ pub(in crate::settings) struct Menu {
     lawyer_call: Option<linkomods::RpLawyerCall>,
     suspect: Option<linkomods::RpSuspect>,
     charges_picked: Vec<String>,
+    /// The EMS's call and patient pages are of (`player_ems.rs`).
+    ems_call: Option<String>,
+    ems_patient: Option<String>,
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
@@ -624,6 +639,9 @@ enum Kind {
     CityPick(Page, linkomods::CityRow),
     /// A row of the complaints' pages (`complaints`).
     Complaint(complaints::Do),
+    /// An EMS call (its id), a patient (its uid): their page.
+    EmsCall(String),
+    EmsPatient(String),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -882,6 +900,8 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     out.push(Row { icon: "shield", sub: sub("rp.tablet.sub"), ..row(t("rp.tablet"), police::main_value(&rp.tablet), Kind::Go(Page::Police(police::View::Home))) });
                 }
                 out.extend(complaints::main_row(rp));
+                // EMS deeper: a medic's page, one's own health (`player_ems.rs`).
+                ems::main_rows(&rp, &mut out);
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -1085,6 +1105,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Police(view) => police::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Complaints | Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => {
             complaints::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::Ems | Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports | Page::Health => {
+            ems::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -3441,6 +3464,8 @@ fn title(page: Page) -> &'static str {
         Page::Nav => "rp.city.nav",
         Page::Complaints | Page::Complaint | Page::ComplaintNew => "rp.complaint",
         Page::ComplaintStats => "rp.complaint.stats",
+        Page::Ems | Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports => "rp.ems",
+        Page::Health => "rp.health",
     })
 }
 
@@ -3555,6 +3580,7 @@ fn back(s: &mut State) {
         Page::LawyerCall => go(m, Page::Lawyer),
         Page::Case => go(m, Page::Suspects),
         Page::Crime(view) => go(m, view.back()),
+        Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports => go(m, Page::Ems),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
         Page::Progress | Page::Orders => go(m, Page::Job),
@@ -3883,6 +3909,14 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
         Kind::InterviewWhen(min) => {
             m.interview_min = min;
             go(m, Page::InterviewWhere);
+        }
+        Kind::EmsCall(id) => {
+            m.ems_call = Some(id);
+            go(m, Page::EmsCall);
+        }
+        Kind::EmsPatient(uid) => {
+            m.ems_patient = Some(uid);
+            go(m, Page::EmsPatient);
         }
         Kind::ChargeToggle(code) => {
             if let Some(at) = m.charges_picked.iter().position(|c| *c == code) {
