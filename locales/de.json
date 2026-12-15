@@ -76,6 +76,8 @@
         "greet.key.f10": "Spieleinstellungen",
         "greet.key.f5": "auf diesem Server gesperrt",
         "greet.key.home": "Menü: Fahrzeuge, Teleport, Guthaben",
+        "greet.key.home_rp": "Menü: Job, Papiere, Geld, Fahrzeuge",
+        "greet.key.home_no_teleport": "Menü: Fahrzeuge, Guthaben",
         "greet.later": "Später",
         "greet.look.bought": "Eine Änderung des Aussehens ist bereits bezahlt",
         "greet.look.free": "Die erste Einrichtung ist kostenlos",

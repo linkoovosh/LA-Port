@@ -226,6 +226,21 @@ struct GView {
     note: Option<String>,
     waiting: bool,
     text: f32,
+    /// What Home opens ([`home_key`]).
+    home_key: String,
+}
+
+/// What Home opens, in the server's words: an RP server's pages, or the shop without the teleport
+/// a server does not sell.
+fn home_key(lobby: &Lobby, a: &Account) -> String {
+    t(if lobby.rp.is_some() {
+        "greet.key.home_rp"
+    } else if a.price("teleport_place").is_none() && a.price("teleport_waypoint").is_none() {
+        "greet.key.home_no_teleport"
+    } else {
+        "greet.key.home"
+    })
+    .to_owned()
 }
 
 fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
@@ -235,12 +250,14 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
         step: g.step,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
         motd: a.motd.clone(),
-        // An RP server sends its rules in its pack, not in the greeting; its player is the character.
+        // An RP server's rules are its pack's (`linkomods::lobby` puts their titles in the account's;
+        // a pack the status file was read without is read here); its player is the character.
         rules: if a.rules.is_empty() && lobby.rp.is_some() {
             linkomods::rp_rules().into_iter().map(|(title, _)| title).take(3).collect()
         } else {
             a.rules.iter().take(3).cloned().collect()
         },
+        home_key: home_key(lobby, a),
         name: lobby.rp.as_ref().filter(|r| r.has_char()).map_or_else(|| a.signed_in.clone(), |r| r.name()),
         tokens: a.mur_tokens,
         players: lobby.players.max(1),
@@ -412,7 +429,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 y += geo.s(30.0);
             }
             // Two cards side by side: the main rules, and how to play.
-            let mut keys = vec![("Home", t("greet.key.home")), ("T", t("greet.key.chat")), ("F10", t("greet.key.f10"))];
+            let mut keys = vec![("Home", v.home_key.as_str()), ("T", t("greet.key.chat")), ("F10", t("greet.key.f10"))];
             if v.f5_locked {
                 keys.push(("F5", t("greet.key.f5")));
             }
@@ -549,6 +566,38 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
 mod tests {
     use super::*;
 
+    #[test]
+    fn home_says_what_this_server_has_and_rp_rules_are_the_packs() {
+        let _g = crate::settings::test_globals();
+        let mut l = lobby(Some(true), true);
+        let shop = |ids: &[&str]| ids.iter().map(|id| linkomods::ShopItem { id: (*id).into(), title: String::new(), price: 5 }).collect::<Vec<_>>();
+        l.account.as_mut().unwrap().shop = shop(&["spawn_car", "teleport_place"]);
+        let a = l.account.clone().unwrap();
+        assert_eq!(home_key(&l, &a), t("greet.key.home"));
+        let a = Account { shop: shop(&["spawn_car"]), ..a };
+        assert_eq!(home_key(&l, &a), t("greet.key.home_no_teleport"), "no teleport sold: none said");
+        // An RP server: its pages, teleport or not; its pack's rules, not the server's.
+        l.rp = Some(linkomods::Rp::default());
+        assert_eq!(home_key(&l, &a), t("greet.key.home_rp"));
+        l.account.as_mut().unwrap().rules = vec!["Из server.toml".into()];
+        let pack = vec![("Без DM".to_owned(), "Не убивайте без причины".to_owned()), ("Без NonRP".to_owned(), String::new()), ("Без читов".to_owned(), String::new())];
+        linkomods::rp_pack_rules(&mut l, &pack);
+        assert_eq!(l.account.as_ref().unwrap().rules, vec!["Без DM", "Без NonRP", "Без читов"]);
+        let mut s = state();
+        s.menu.look.greet.step = Step::Hello;
+        let a = l.account.clone().unwrap();
+        assert_eq!(view(&s, &l, &a).rules, vec!["Без DM", "Без NonRP", "Без читов"]);
+        // Without a pack, or off RP, the server's as they are.
+        let mut off = lobby(Some(true), true);
+        off.account.as_mut().unwrap().rules = vec!["Из server.toml".into()];
+        linkomods::rp_pack_rules(&mut off, &pack);
+        assert_eq!(off.account.as_ref().unwrap().rules, vec!["Из server.toml"]);
+        let mut rp_no_pack = off.clone();
+        rp_no_pack.rp = Some(linkomods::Rp::default());
+        linkomods::rp_pack_rules(&mut rp_no_pack, &[]);
+        assert_eq!(rp_no_pack.account.as_ref().unwrap().rules, vec!["Из server.toml"]);
+    }
+
     fn lobby(in_world: Option<bool>, welcome: bool) -> Lobby {
         Lobby {
             state: "connected".into(),
@@ -655,6 +704,7 @@ mod tests {
                 note: Some("Сохранено".into()),
                 waiting: false,
                 text: 1.0,
+                home_key: t("greet.key.home").to_owned(),
             };
             let ((w, h, px), hits) = paint_with_hits(&v, 1920, 1080).expect("painted");
             assert_eq!(px.len(), (w * h) as usize);
@@ -696,6 +746,7 @@ mod tests {
                 note: None,
                 waiting: false,
                 text: 1.0,
+                home_key: t("greet.key.home").to_owned(),
             };
             let ((w, h, px), _) = paint_with_hits(&v, 1920, 1080).expect("painted");
             let shown: Vec<[u8; 4]> = px

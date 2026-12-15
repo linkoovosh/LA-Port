@@ -76,6 +76,8 @@
         "greet.key.f10": "paramètres du jeu",
         "greet.key.f5": "désactivé sur ce serveur",
         "greet.key.home": "menu : transport, téléport, solde",
+        "greet.key.home_rp": "menu : métier, papiers, argent, transport",
+        "greet.key.home_no_teleport": "menu : transport, solde",
         "greet.later": "Plus tard",
         "greet.look.bought": "Un changement d'apparence est déjà payé",
         "greet.look.free": "La première configuration est gratuite",

@@ -785,14 +785,17 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             if !a.motd.is_empty() {
                 out.push(row(a.motd.clone(), "", Kind::Info));
             }
-            // An RP server's rules come with its pack: each title, then what it means.
-            let pack = if a.rules.is_empty() && lobby.rp.is_some() { linkomods::rp_rules() } else { Vec::new() };
+            // An RP server's rules come with its pack: each title, then what it means (the
+            // server's own then are only their titles, see `linkomods::rp_pack_rules`).
+            let pack = if lobby.rp.is_some() { linkomods::rp_rules() } else { Vec::new() };
             for (i, (title, text)) in pack.iter().enumerate() {
                 let line = if text.is_empty() { format!("{}. {title}", i + 1) } else { format!("{}. {title} — {text}", i + 1) };
                 out.push(row(line, "", Kind::Info));
             }
-            for (i, r) in a.rules.iter().enumerate() {
-                out.push(row(format!("{}. {r}", i + 1), "", Kind::Info));
+            if pack.is_empty() {
+                for (i, r) in a.rules.iter().enumerate() {
+                    out.push(row(format!("{}. {r}", i + 1), "", Kind::Info));
+                }
             }
             if out.is_empty() {
                 out.push(Row { dim: true, ..row(t("player.rules.none"), "", Kind::Info) });

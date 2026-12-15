@@ -1092,7 +1092,23 @@ pub(in crate::settings) fn lobby() -> Option<Lobby> {
     if age > std::time::Duration::from_secs(5) {
         return None;
     }
-    Some(parse_lobby(&std::fs::read_to_string(path).ok()?))
+    let mut lobby = parse_lobby(&std::fs::read_to_string(path).ok()?);
+    if lobby.rp.is_some() {
+        rp_pack_rules(&mut lobby, &rp_rules());
+    }
+    Some(lobby)
+}
+
+/// On an RP server the pack's rules (`rp.toml`) are its rules: their titles take the place of
+/// what the server's greeting sent, for the greeting, the welcome page and the menu (each reads
+/// the account's). Without a pack, the server's as they are.
+pub(in crate::settings) fn rp_pack_rules(lobby: &mut Lobby, pack: &[(String, String)]) {
+    if lobby.rp.is_none() || pack.is_empty() {
+        return;
+    }
+    if let Some(a) = lobby.account.as_mut() {
+        a.rules = pack.iter().map(|(title, _)| title.clone()).filter(|t| !t.is_empty()).collect();
+    }
 }
 
 fn parse_lobby(text: &str) -> Lobby {

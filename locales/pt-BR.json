@@ -72,6 +72,8 @@
         "greet.key.f10": "configurações do jogo",
         "greet.key.f5": "bloqueado neste servidor",
         "greet.key.home": "menu: transporte, teleporte, saldo",
+        "greet.key.home_rp": "menu: trabalho, documentos, dinheiro, transporte",
+        "greet.key.home_no_teleport": "menu: transporte, saldo",
         "greet.later": "Depois",
         "greet.look.bought": "Uma mudança de aparência já está paga",
         "greet.look.free": "A primeira configuração é gratuita",

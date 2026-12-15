@@ -73,6 +73,8 @@
         "greet.key.f10": "oyun ayarları",
         "greet.key.f5": "bu sunucuda kapalı",
         "greet.key.home": "menü: ulaşım, ışınlanma, bakiye",
+        "greet.key.home_rp": "menü: iş, belgeler, para, ulaşım",
+        "greet.key.home_no_teleport": "menü: ulaşım, bakiye",
         "greet.later": "Sonra",
         "greet.look.bought": "Görünüm değişikliği zaten ödendi",
         "greet.look.free": "İlk kurulum ücretsizdir",

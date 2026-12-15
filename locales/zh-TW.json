@@ -75,6 +75,8 @@
         "greet.key.f10": "遊戲設定",
         "greet.key.f5": "在此伺服器上已關閉",
         "greet.key.home": "選單：載具、傳送、餘額",
+        "greet.key.home_rp": "選單：工作、證件、錢、交通",
+        "greet.key.home_no_teleport": "選單：交通、餘額",
         "greet.later": "稍後",
         "greet.look.bought": "外觀更改已付費",
         "greet.look.free": "首次設定免費",

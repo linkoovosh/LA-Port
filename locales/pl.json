@@ -72,6 +72,8 @@
         "greet.key.f10": "ustawienia gry",
         "greet.key.f5": "zamknięty na tym serwerze",
         "greet.key.home": "menu: transport, teleport, saldo",
+        "greet.key.home_rp": "menu: praca, dokumenty, pieniądze, transport",
+        "greet.key.home_no_teleport": "menu: transport, saldo",
         "greet.later": "Później",
         "greet.look.bought": "Zmiana wyglądu jest już opłacona",
         "greet.look.free": "Pierwsza konfiguracja jest bezpłatna",

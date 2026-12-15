@@ -73,6 +73,8 @@
         "greet.key.f10": "game settings",
         "greet.key.f5": "closed on this server",
         "greet.key.home": "menu: transport, teleport, balance",
+        "greet.key.home_rp": "menu: job, papers, money, transport",
+        "greet.key.home_no_teleport": "menu: transport, balance",
         "greet.later": "Later",
         "greet.look.bought": "A change of look is already paid for",
         "greet.look.free": "First setup is free",
