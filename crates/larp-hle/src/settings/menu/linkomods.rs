@@ -431,6 +431,8 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) garage_slots: Option<i64>,
     pub(in crate::settings) garage_used: Option<i64>,
     pub(in crate::settings) cars: Vec<RpCar>,
+    /// LinkoArts (EMS deeper, 15 Dec 2026): a medic's calls, patients, kit; one's own wounds.
+    pub(in crate::settings) ems: super::rpems::RpEms,
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -1111,6 +1113,12 @@ pub(in crate::settings) fn rp_pack_rules(lobby: &mut Lobby, pack: &[(String, Str
     }
 }
 
+/// `status.ini`'s lobby read, for other pages' tests.
+#[cfg(test)]
+pub(in crate::settings) fn tests_parse(text: &str) -> Lobby {
+    parse_lobby(text)
+}
+
 fn parse_lobby(text: &str) -> Lobby {
     let mut lobby = Lobby::default();
     // The section a line is in: the lobby's keys first, then players, the account, its rules
@@ -1318,6 +1326,11 @@ fn parse_lobby(text: &str) -> Lobby {
             "[rp_car]" => {
                 lobby.rp.get_or_insert_with(Rp::default).cars.push(RpCar::default());
                 section = "rp_car";
+                continue;
+            }
+            _ if super::rpems::SECTIONS.contains(&line) => {
+                lobby.rp.get_or_insert_with(Rp::default).ems.begin(line);
+                section = "rp_ems";
                 continue;
             }
             _ if line.starts_with('[') => {
@@ -1571,7 +1584,9 @@ fn parse_lobby(text: &str) -> Lobby {
                     "open_seq" => r.open_seq = v.parse().unwrap_or(0),
                     "garage_slots" => r.garage_slots = number(&v),
                     "garage_used" => r.garage_used = number(&v),
-                    _ => {}
+                    _ => {
+                        r.ems.rp_key(k, whole());
+                    }
                 }
             }
             ("rp_job_kind", _) => {
@@ -1602,6 +1617,12 @@ fn parse_lobby(text: &str) -> Lobby {
                     "at" => f.at = v.parse().unwrap_or(0),
                     "due_s" => f.due_s = number(&v),
                     _ => {}
+                }
+            }
+            ("rp_ems", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                if let Some(r) = lobby.rp.as_mut() {
+                    r.ems.field(k, whole);
                 }
             }
             ("rp_taxi_call" | "rp_member" | "rp_home" | "rp_contact" | "rp_sms" | "rp_dispatch", _) => {

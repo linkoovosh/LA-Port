@@ -117,6 +117,8 @@ const TAB_CONTROLS: usize = 1;
 const TAB_UNTESTED: usize = 2;
 // LinkoArts: the mods the launcher switched on, their keys and settings.
 pub(super) mod linkomods;
+// LinkoArts: EMS deeper: the server's parts `ems` and `health`.
+pub(super) mod rpems;
 use linkomods::TAB_MODS;
 
 /// Look sensitivity multiplier presets offered in `F10 -> Controls`.
