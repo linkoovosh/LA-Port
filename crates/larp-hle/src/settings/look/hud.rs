@@ -272,13 +272,33 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
 
 /// Between two looks at the status file: notices and lines that age are painted again.
 pub(in crate::settings) fn tick(s: &mut State, now: Instant) {
+    // A layout of the player's own put right at this start: said once, in play (not over a
+    // loading screen), online or not.
+    if crate::vehicle::playing()
+        && let Some(repair) = mouse::take_repair()
+    {
+        tell_repair(s, &repair, now);
+    }
     let h = &mut s.menu.look.hud;
     h.home = s.menu.look.player.open;
+    // Notices show off a server too (the repaired layout's); the rest only on one.
+    let notices = h.toasts.iter().any(|n| now.saturating_duration_since(n.at) < REFUSAL_FOR);
     // Four times a second is enough for what ages (a notice's bar, a line going away).
-    if h.on && h.ticked.is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_millis(250)) {
+    if (h.on || notices) && h.ticked.is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_millis(250)) {
         h.ticked = Some(now);
         repaint(s, now);
     }
+}
+
+/// The notice of what a start put right in the player's own `controls.ini` (`mouse::Repair`).
+fn tell_repair(s: &mut State, repair: &mouse::Repair, now: Instant) {
+    let text = match repair.melee.as_str() {
+        "" => t("controls.repaired.no_melee").to_owned(),
+        "MOUSE3" => larp_core::i18n::format("controls.repaired.text", &[&t("controls.repaired.mouse3")]),
+        key => larp_core::i18n::format("controls.repaired.text", &[&key]),
+    };
+    push(s, Kind::Ok, t("controls.repaired.title").to_owned(), text, now);
+    repaint(s, now);
 }
 
 /// A chat refusal in the player's words: the server's own text when it gave one.
@@ -599,7 +619,15 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
 /// Paints again what changed.
 fn repaint(s: &mut State, now: Instant) {
     let on = s.menu.look.hud.on;
-    let right = on.then(|| right_view(s, now)).filter(|v| !v.toasts.is_empty() || v.balance.is_some() || v.money.is_some() || v.admin);
+    // Off a server only the notices show (the balance, the cash and the admin mode are a server's).
+    let right = Some(right_view(s, now))
+        .map(|mut v| {
+            if !on {
+                (v.balance, v.change, v.money, v.money_change, v.admin) = (None, None, None, None, false);
+            }
+            v
+        })
+        .filter(|v| !v.toasts.is_empty() || v.balance.is_some() || v.money.is_some() || v.admin);
     let key = right.as_ref().map_or(String::new(), |v| {
         format!("{:?}|{:?}|{:?}|{:?}|{:?}|{}", v.toasts.iter().map(|t| (&t.1, &t.2, t.3, t.5)).collect::<Vec<_>>(), v.balance, v.change, v.money, v.money_change, v.admin)
     });
@@ -942,6 +970,25 @@ mod tests {
         let v = right_view(&s, now + Duration::from_millis(2));
         assert_eq!(v.toasts[0].1, "Куплено", "the newest on top");
         assert!(right_view(&s, now + NOTICE_FOR + Duration::from_millis(5)).toasts.is_empty(), "gone after four seconds");
+    }
+
+    /// The repaired key layout is said off a server too (single player), without a server's chips.
+    #[test]
+    fn a_repaired_layout_is_said_off_a_server_too() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        poll(&mut s, None, now);
+        assert!(!s.menu.look.hud.on);
+        s.menu.look.hud.balance = Some(40);
+        tell_repair(&mut s, &mouse::Repair { melee: "B".into() }, now);
+        let shown = s.menu.look.hud.right.clone();
+        assert!(shown.contains(&t_("controls.repaired.title")), "{shown}");
+        assert!(shown.contains(&larp_core::i18n::format("controls.repaired.text", &[&"B"])), "{shown}");
+        assert!(!shown.contains("Some(40)"), "no balance off a server: {shown}");
+        // Gone once it ages.
+        tick(&mut s, now + NOTICE_FOR + Duration::from_millis(5));
+        assert!(s.menu.look.hud.right.is_empty(), "{}", s.menu.look.hud.right);
     }
 
     #[test]

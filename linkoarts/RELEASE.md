@@ -1,14 +1,15 @@
 **English** · [Русский ниже](#русский)
 
-> **0.48.32: deeper RP jobs in Home: levels, orders, the mechanic, the taxi's tariffs, ratings.**
-> - «Job» lists the server's 13 jobs with your level, pay bonus and rating at each, and the licence one needs. On a
->   shift it shows the order (fragile, the speed limit, an urgent one's time left), what is gathered, the bus's route
->   and stop, your level with its bar, and the work vehicle to call again.
-> - «Experience and levels»: every job's level, experience to the next, bonus, rating, what is open and the vehicles.
-> - «Orders»: another kind of order, a business's contract or a bus route to take, open or not yet and why.
-> - «Mechanic»: call one for a repair or to tow your car to the garage; a mechanic on shift takes the calls here.
-> - Taxi: economy, comfort or business; the city's rides marked in the driver's list. After a ride or a mechanic's
->   work, rate it with 1–5 stars and a tip.
+> **0.48.32: your own key layout is kept; only a crossed pair is put right.**
+> - A key layout of your own no longer goes back to Classic PC. Launcher 0.7.7 to 0.8.25 did that at the first start
+>   of every new build (with the window «Keys back to Classic PC»); launcher **0.8.26** no longer does. If your
+>   layout has Space on melee and Shift on jump (the pad names read as actions: «the punch key jumps»), the build puts
+>   right only that pair, once: Space jumps, Shift runs, melee goes to B (or the middle mouse button if B is taken),
+>   and a short notice says so in the game. A layout you put back yourself from `controls.<build>.bak.ini` is left
+>   as it is.
+> - F10, Controls: the vehicle key Classic PC puts on Q is named «Character swap (at the wheel)», not «Radio /
+>   vehicle menu»: at the wheel it swaps Jason and Lucia. A layout of your own does not get it by itself; there Q at
+>   the wheel stays RB, as on a gamepad, until you bind the row.
 
 > **0.48.31: RP lists say they are loading; the map mark is set at once.**
 > - «Property», «Garage» and the car dealer in Home say «Loading the list from the server…» until the server's list
@@ -529,15 +530,16 @@
 
 ## Русский
 
-> **0.48.32: гражданские работы РП глубже в Home: уровни, заказы, механик, тарифы такси, оценки.**
-> - «Работа» показывает все 13 работ сервера с вашим уровнем, бонусом к оплате и рейтингом на каждой и нужную
->   лицензию. На смене — заказ (хрупкий, предел скорости, сколько осталось у срочного), что набрано, маршрут автобуса
->   и остановка, уровень с полосой опыта и рабочая машина, которую можно подать ещё раз.
-> - «Опыт и уровни»: уровень на каждой работе, опыт до следующего, бонус, рейтинг, что открыто, машины.
-> - «Заказы»: другой вид заказа, контракт бизнеса или маршрут автобуса — открыт или нет и почему.
-> - «Механик»: вызвать на ремонт или эвакуацию своей машины в гараж; механик на смене берёт вызовы здесь.
-> - Такси: эконом, комфорт или бизнес; поездки для города отмечены в списке водителя. После поездки или работы
->   механика — оценка от 1 до 5 звёзд и чаевые.
+> **0.48.32: ваша раскладка клавиш остаётся; исправляется только перепутанная пара.**
+> - Своя раскладка больше не возвращается к Classic PC. Лаунчер с 0.7.7 до 0.8.25 делал это при первом запуске
+>   каждого нового билда (с окном «Клавиши возвращены к раскладке Classic PC»); лаунчер **0.8.26** так больше не
+>   делает. Если в вашей раскладке удар на Space, а прыжок на Shift (названия кнопок геймпада прочитаны как действия:
+>   «удар прыгает»), билд один раз исправляет только эту пару: Space — прыжок, Shift — бег, удар — B (или средняя
+>   кнопка мыши, если B занята), и в игре появляется короткое уведомление. Раскладку, которую вы сами вернули из
+>   `controls.<билд>.bak.ini`, билд не трогает.
+> - F10 → «Управление»: клавиша машины, которую Classic PC ставит на Q, называется «Смена персонажа (за рулём)», а не
+>   «Радио / меню машины»: за рулём она меняет Джейсона и Люсию. Своей раскладке она сама не добавляется: там Q за
+>   рулём остаётся RB, как на геймпаде, пока вы не назначите эту строку.
 
 > **0.48.31: списки РП пишут, что загружаются; метка на карте ставится сразу.**
 > - «Недвижимость», «Гараж» и автосалон в Home пишут «Загружаем список с сервера…», пока список сервера не пришёл
