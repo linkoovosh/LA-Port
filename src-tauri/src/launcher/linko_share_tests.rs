@@ -544,7 +544,7 @@ fn the_menus_values_are_written_as_the_build_reads_them() {
 #[test]
 fn the_launchers_tables_are_the_builds() {
     let c = contract();
-    assert_eq!(c.build, "0.48.33");
+    assert_eq!(c.build, "0.48.34");
     // The Keys page's controls are the build's, by key, other names and built-in key.
     for g in keymap::GAME {
         let m = c

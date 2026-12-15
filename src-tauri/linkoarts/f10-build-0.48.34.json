@@ -1,5 +1,5 @@
 {
- "build": "0.48.33",
+ "build": "0.48.34",
  "settings": [
   {
    "key": "language",
@@ -4100,7 +4100,7 @@
    "names": [
     "horn"
    ],
-   "default": "none"
+   "default": "G"
   },
   {
    "key": "radio_wheel",
@@ -4116,7 +4116,15 @@
    "names": [
     "headlights"
    ],
-   "default": "none"
+   "default": "H"
+  },
+  {
+   "key": "nitrous",
+   "aliases": [],
+   "names": [
+    "nitrous"
+   ],
+   "default": "N"
   },
   {
    "key": "left_stick_drag",
@@ -4380,6 +4388,10 @@
   [
    "headlights",
    "H"
+  ],
+  [
+   "nitrous",
+   "N"
   ],
   [
    "left_stick_drag",

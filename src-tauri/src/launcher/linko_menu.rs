@@ -968,6 +968,7 @@ const LARP_BINDINGS: &[&str] = &[
     "horn",
     "radio_wheel",
     "headlights",
+    "nitrous",
     "left_stick_drag",
     "right_stick_drag",
     "flight_throttle_up",

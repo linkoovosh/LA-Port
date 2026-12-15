@@ -7,7 +7,7 @@ export const GAME_IDS = [
   "move_up", "move_down", "move_left", "move_right", "sprint", "jump", "reload", "enter_vehicle", "interact",
   "weapon_wheel", "cover", "crouch", "look_behind", "focus", "menu", "view", "dpad_up", "dpad_down", "dpad_left",
   "dpad_right", "shoot_key", "aim_key", "handbrake", "right_stick_mouse", "right_stick_up", "right_stick_down",
-  "right_stick_left", "right_stick_right", "walk", "horn", "radio_wheel", "headlights", "left_stick_drag",
+  "right_stick_left", "right_stick_right", "walk", "horn", "radio_wheel", "headlights", "nitrous", "left_stick_drag",
   "right_stick_drag", "flight_throttle_up", "flight_throttle_down", "flight_yaw_left", "flight_yaw_right",
   "flight_pitch_down", "flight_pitch_up", "flight_roll_left", "flight_roll_right", "flight_fire", "flight_gear",
 ] as const

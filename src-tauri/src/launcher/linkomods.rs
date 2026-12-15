@@ -135,6 +135,41 @@ const MULTI: &[Row] = &[
         default: "1",
         choices: ON_OFF,
     },
+    Row {
+        file: "Multi/settings.ini",
+        key: "nitro",
+        label: ["Нитро", "Nitro"],
+        about: [
+            "Держите клавишу нитро за рулём, на земле, быстрее 20 км/ч. На РП-сервере - только на своей машине с тюнингом из автомастерской.",
+            "Hold the nitro key at the wheel, on the ground, above 20 km/h. On the RP server only on a car of your own with a workshop's tuning.",
+        ],
+        now: true,
+        default: "1",
+        choices: ON_OFF,
+    },
+    Row {
+        file: "Multi/settings.ini",
+        key: "nitro_key",
+        label: ["Клавиша нитро", "Nitro key"],
+        about: [
+            "Какую клавишу держать для нитро. Не E: E - сесть в машину и «Зажмите E» на РП. Своя клавиша - на странице «Раскладка» лаунчера.",
+            "The key to hold for the nitro. Not E: E gets in a car and is an RP place's key. Any other key: the launcher's Keys page.",
+        ],
+        now: true,
+        default: "lshift",
+        choices: &[
+            ("lshift", "Левый Shift", "Left Shift"),
+            ("rshift", "Правый Shift", "Right Shift"),
+            ("lctrl", "Левый Ctrl", "Left Ctrl"),
+            ("alt", "Alt", "Alt"),
+            ("x", "X", "X"),
+            ("c", "C", "C"),
+            ("v", "V", "V"),
+            ("b", "B", "B"),
+            ("n", "N", "N"),
+            ("capslock", "Caps Lock", "Caps Lock"),
+        ],
+    },
 ];
 
 /// A mod's keys, as its card says them (Russian, English), and the settings F10 may change.
