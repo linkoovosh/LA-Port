@@ -1628,8 +1628,8 @@ pub(crate) fn preview(
     }
     // The game saves' profile, as Play sets it (launcher.rs; nothing is asked of a server here).
     let (profile, note) = super::accounts::saves_profile();
+    command.env("VICTORY_SAVES_PROFILE", profile.unwrap_or(""));
     if let Some(profile) = profile {
-        command.env("VICTORY_SAVES_PROFILE", profile);
         command.env("VICTORY_DATA_DIR", mode_data(Some(profile)));
     }
     notes.extend(note);

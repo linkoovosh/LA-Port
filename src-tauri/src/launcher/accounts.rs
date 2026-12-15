@@ -1213,8 +1213,9 @@ pub(crate) fn saves_profile() -> (Option<&'static str>, Option<String>) {
         super::mods::online_on(),
         super::mods::current_server().as_deref(),
     );
-    let note = profile.map(|p| {
-        format!("Saves profile of this start (VICTORY_SAVES_PROFILE={p}): online saves of their own, from the build's shared base; the single-player saves are not touched.")
+    let note = Some(match profile {
+        Some(p) => format!("Saves profile of this start (VICTORY_SAVES_PROFILE={p}): online saves of their own, from the build's shared base; the single-player saves are not touched."),
+        None => "Saves profile of this start: none (VICTORY_SAVES_PROFILE set empty): the single-player saves; the online mod knows the start for a single-player one.".to_owned(),
     });
     (profile, note)
 }

@@ -5096,10 +5096,11 @@ fn play(
         }
         // An online start plays on game saves of their own, so the online character and the
         // single-player game never write over each other (accounts.rs).
+        // Single player: the profile set and empty (the single-player saves), so the online mod
+        // (19 on) knows it is a single-player start; left unset it takes the launcher for an
+        // old one.
         let (profile, note) = accounts::saves_profile();
-        if let Some(profile) = profile {
-            command.env("VICTORY_SAVES_PROFILE", profile);
-        }
+        command.env("VICTORY_SAVES_PROFILE", profile.unwrap_or(""));
         job.lock().unwrap().log.extend(note);
         // A mod that opens its menu on F5 gets the key: the build's F5 would also turn keyboard
         // driving and flight off (build 0.38 and newer read this; older ones ignore it).

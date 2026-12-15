@@ -1695,13 +1695,29 @@ fn deploy_files(records: &[(String, Vec<String>)]) -> BTreeMap<String, String> {
     wanted
 }
 
-/// The mods a start puts in the build: `on`, but the online mod in single player (`single`), and
+/// LinkoArts' release of the online mod that has its own single player (v1.1.1-linkoarts.19): with
+/// the saves profile set and empty it never goes online, takes no F10 online orders and only
+/// passes four times a second, for Home's Jason or Lucia. Older ones go out of a single-player
+/// start ([`for_this_start`]).
+const MULTI_SOLO_RELEASE: u32 = 19;
+
+/// Whether the online mod of `release` (multi_release) goes in a single-player start.
+pub(crate) fn multi_in_single_player(release: u32) -> bool {
+    release >= MULTI_SOLO_RELEASE
+}
+
+/// The mods a start puts in the build: `on`, but the online mod in single player (`single`) when
+/// it is older than its own single player (`release` below [`MULTI_SOLO_RELEASE`]), and
 /// whether it was left out. The owner's word of 15 Dec 2026: "so that single player is fine, the
 /// online mods are simply off in it": the online mod read its own state some 90-185 ms a second
 /// with nobody to play with. It stays on in the launcher; its files go out of the build as those of
 /// any mod turned off (its settings stay, they are the player's), and come back at an online start.
-fn for_this_start(mut on: BTreeSet<String>, single: bool) -> (BTreeSet<String>, bool) {
-    let left_out = single && on.remove(MULTI);
+fn for_this_start(
+    mut on: BTreeSet<String>,
+    single: bool,
+    release: u32,
+) -> (BTreeSet<String>, bool) {
+    let left_out = single && !multi_in_single_player(release) && on.remove(MULTI);
     (on, left_out)
 }
 
@@ -1731,13 +1747,19 @@ pub(crate) fn deploy() -> Vec<String> {
             off.join(", ")
         ));
     }
-    // Single player (online off, or «Single player» picked): the online mod stays out.
-    let (on, multi_out) = for_this_start(on, !online_on());
+    // Single player (online off, or «Single player» picked): the online mod in its own single
+    // player (the saves profile empty, launcher.rs), or out when it is older than that.
+    let single = !online_on();
+    let release = multi_release();
+    let (on, multi_out) = for_this_start(on, single, release);
     if multi_out {
-        notes.push(
-            "Single player: the online mod is off for this start (Multi.asi out of the build; its settings stay, and it is back at an online start)."
-                .into(),
-        );
+        notes.push(format!(
+            "Single player: the online mod (LinkoArts release {release}, older than {MULTI_SOLO_RELEASE}, which has its own single player) is off for this start (Multi.asi out of the build; its settings stay, and it is back at an online start)."
+        ));
+    } else if single && on.contains(MULTI) {
+        notes.push(format!(
+            "Single player: the online mod (LinkoArts release {release}) is in for Home's Jason or Lucia only: the saves profile is empty, so it has no network, lobby or F10 online orders."
+        ));
     }
     let previous: BTreeSet<String> = std::fs::read_to_string(deployed_file())
         .ok()
@@ -3662,7 +3684,7 @@ mod tests {
             .map(|s| (*s).to_owned())
             .collect();
         let plan = |single: bool| {
-            let (on, out) = for_this_start(on.clone(), single);
+            let (on, out) = for_this_start(on.clone(), single, 18);
             let records: Vec<(String, Vec<String>)> =
                 on.iter().map(|id| (id.clone(), files(id))).collect();
             (deploy_files(&records), out)
@@ -3685,6 +3707,36 @@ mod tests {
         assert!(taken_out(&previous, &again).is_empty());
         // The launcher's own switch of the mod is not touched: only this start's list.
         assert!(on.contains(MULTI));
+    }
+
+    #[test]
+    fn the_online_mod_with_its_own_single_player_stays_in_a_single_player_start() {
+        let on: BTreeSet<String> = ["kerosene", MULTI]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        // Release 19 on: in, single player or online.
+        for release in [19, 20] {
+            assert_eq!(
+                for_this_start(on.clone(), true, release),
+                (on.clone(), false)
+            );
+            assert_eq!(
+                for_this_start(on.clone(), false, release),
+                (on.clone(), false)
+            );
+        }
+        // Older, or not ours (0): out of single player, as from launcher 0.8.17.
+        for release in [0, 6, 18] {
+            let (left, out) = for_this_start(on.clone(), true, release);
+            assert!(
+                out && !left.contains(MULTI) && left.contains("kerosene"),
+                "{release}"
+            );
+        }
+        // The mod off in the launcher: nothing to leave out.
+        let without: BTreeSet<String> = ["kerosene".to_owned()].into();
+        assert_eq!(for_this_start(without.clone(), true, 18), (without, false));
     }
 
     #[test]
