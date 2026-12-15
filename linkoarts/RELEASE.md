@@ -15,15 +15,16 @@
 >   service and the rangers; EMS (the medic's page and «Health»); the state (the city, the court, the city hall's
 >   papers).
 > - In all 11 languages. Each page shows once the RP server offers it and the online mod passes it on.
-> - Fixed a crash when «Tinted see-through shadows» was switched while playing: it, and the untested shadow, ray-tracing,
->   queue and buffer switches of its kind, now take effect at the next start. An import, the launcher's write or
->   «Apply changes» of several settings gives the untested ones at the next start too.
+> - The launcher's write or «Apply changes» of several settings gives untested settings at the next start too.
 > - F10 settings: a value you pick is marked «changed» and is taken with **«Apply changes»** (the first row of the
 >   tab, with the count) or Ctrl+S; what needs a restart is named, and leaving F10 with changes not applied asks
 >   Apply / Discard / Stay. Settings, the menu style and keys changed in LinkoArts Launcher while the game runs are
 >   taken within about two seconds.
 
-> **0.48.32: your own key layout is kept; only a crossed pair is put right.**
+> **0.48.32: no crash when shadows are switched while playing; your own key layout is kept.**
+> - Fixed a crash right after switching «Tinted see-through shadows», «Long shadows» or «Particle shadows» in F10
+>   while playing: they, and the untested ray-tracing, queue and buffer switches of their kind, now take effect at
+>   the next start (F10 says so). An import or a preset gives untested settings at the next start too.
 > - A key layout of your own no longer goes back to Classic PC. Launcher 0.7.7 to 0.8.25 did that at the first start
 >   of every new build (with the window «Keys back to Classic PC»); launcher **0.8.26** no longer does. If your
 >   layout has Space on melee and Shift on jump (the pad names read as actions: «the punch key jumps»), the build puts
@@ -566,15 +567,17 @@
 > - Жалобы на сотрудников и служба собственной безопасности; «Криминал» (банды, территории, рынок, ограбления,
 >   отмывание); пожарные и рейнджеры; EMS (страница медика и «Здоровье»); государство (город, суд, документы мэрии).
 > - На всех 11 языках. Каждая страница появляется, когда РП-сервер её предлагает и онлайн-мод передаёт.
-> - Исправлен вылет, когда «Тонированные тени прозрачного» включали на ходу: она и такие же непроверенные переключатели
->   теней, трассировки, очередей и буферов теперь применяются при следующем запуске. Импорт, запись лаунчера и
->   «Применить изменения» нескольких настроек передают непроверенные тоже только при следующем запуске.
+> - Запись лаунчера и «Применить изменения» нескольких настроек тоже передают непроверенные только при следующем запуске.
 > - Настройки F10: выбранное значение отмечено «изменено» и вступает в силу по кнопке **«Применить изменения»**
 >   (первая строка вкладки, со счётчиком) или Ctrl+S; что требует перезапуска, названо, а выход из F10 с
 >   неприменёнными правками спрашивает «Применить / Отменить / Остаться». Настройки, стиль меню и клавиши, изменённые в
 >   LinkoArts Launcher во время игры, подхватываются примерно за две секунды.
 
-> **0.48.32: ваша раскладка клавиш остаётся; исправляется только перепутанная пара.**
+> **0.48.32: нет вылета при переключении теней на ходу; ваша раскладка клавиш остаётся.**
+> - Исправлен вылет сразу после переключения в F10 «Тонированных теней прозрачного», «Длинных теней» или «Теней
+>   частиц» во время игры: они и такие же непроверенные переключатели трассировки, очередей и буферов теперь
+>   применяются при следующем запуске (F10 так и пишет). Импорт или пресет тоже передают непроверенные настройки
+>   только при следующем запуске.
 > - Своя раскладка больше не возвращается к Classic PC. Лаунчер с 0.7.7 до 0.8.25 делал это при первом запуске
 >   каждого нового билда (с окном «Клавиши возвращены к раскладке Classic PC»); лаунчер **0.8.26** так больше не
 >   делает. Если в вашей раскладке удар на Space, а прыжок на Shift (названия кнопок геймпада прочитаны как действия:

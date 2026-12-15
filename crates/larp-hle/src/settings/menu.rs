@@ -2213,6 +2213,17 @@ mod batch_tests {
         assert_eq!(tested.when_in_batch(true), tested.when(true), "a tested option goes the same way in a batch");
     }
 
+    /// The switches the crash at `+0x7b5799` was seen after, from the menu itself (long, particle
+    /// and tinted see-through shadows), take effect at the next start, whatever gives them.
+    #[test]
+    fn the_shadow_switches_seen_before_the_crash_wait_for_the_next_start() {
+        let _g = super::super::test_globals();
+        for key in ["shadow_long_shadows", "shadow_particle_shadows", "shadow_alpha_tinted_shadows"] {
+            let o = opt(key);
+            assert!(matches!(o.when(true), When::Start(_)), "{key}: {:?}", o.when(true));
+        }
+    }
+
     /// «Применить изменения» with two picks gives the tested one and leaves the untested one for
     /// the next start, naming it.
     #[test]
