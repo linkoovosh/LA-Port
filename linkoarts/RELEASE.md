@@ -1,5 +1,25 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.33: all of RP in Home — jobs, businesses, the newcomer's catalog, the city, the police and its departments, complaints, crime, the fire service, EMS, the state.**
+> - «Job»: the server's jobs with your level, pay bonus and rating at each; orders, contracts and bus routes; the
+>   mechanic (repair, tow to the garage); the taxi's tariffs; a ride or a repair rated with 1–5 stars and a tip.
+> - «Businesses»: buy one, its shop and goods, the owner's management (stock, staff, orders, upgrades, the log), the
+>   inventory, supplies for truckers, a robbery.
+> - «Who to be»: the services and paths, who is on duty now; an application with an interview; a leader rejects one
+>   with a reason.
+> - The phone: news and the newsroom, ads, the bank (loans, savings, credit score), work calls, the navigator.
+> - The police: «Tablet» (plates, passports, wanted, 911 calls, warrants, stolen cars, raids, kit and radio, the
+>   bodycam's log), and the department on «Faction»: whose zone you stand in, the divisions, the station's cars and
+>   boats, the department's 911 calls and passing a call or a suspect's case to another department.
+> - Complaints about employees and internal affairs; «Crime» (gangs, turf, the market, heists, laundering); the fire
+>   service and the rangers; EMS (the medic's page and «Health»); the state (the city, the court, the city hall's
+>   papers).
+> - In all 11 languages. Each page shows once the RP server offers it and the online mod passes it on.
+> - F10 settings: a value you pick is marked «changed» and is taken with **«Apply changes»** (the first row of the
+>   tab, with the count) or Ctrl+S; what needs a restart is named, and leaving F10 with changes not applied asks
+>   Apply / Discard / Stay. Settings, the menu style and keys changed in LinkoArts Launcher while the game runs are
+>   taken within about two seconds.
+
 > **0.48.32: your own key layout is kept; only a crossed pair is put right.**
 > - A key layout of your own no longer goes back to Classic PC. Launcher 0.7.7 to 0.8.25 did that at the first start
 >   of every new build (with the window «Keys back to Classic PC»); launcher **0.8.26** no longer does. If your
@@ -529,6 +549,24 @@
 ---
 
 ## Русский
+
+> **0.48.33: весь РП в Home — работы, бизнесы, каталог новичка, город, полиция и её департаменты, жалобы, криминал, пожарные, EMS, государство.**
+> - «Работа»: работы сервера с вашим уровнем, надбавкой и рейтингом в каждой; заказы, контракты и маршруты автобуса;
+>   механик (ремонт, эвакуация в гараж); тарифы такси; поездку или ремонт можно оценить от 1 до 5 звёзд и чаевыми.
+> - «Бизнесы»: покупка, магазин и товары, управление владельца (склад, сотрудники, заказы, улучшения, журнал),
+>   инвентарь, поставки для дальнобойщиков, ограбление.
+> - «Кем быть»: службы и пути, кто сейчас на службе; заявление с собеседованием; начальник отклоняет его с причиной.
+> - Телефон: новости и редакция, объявления, банк (кредиты, вклады, кредитный рейтинг), рабочие вызовы, навигатор.
+> - Полиция: «Планшет» (номера, паспорта, розыск, вызовы 911, ордера, угоны, штурм, снаряжение и рация, журнал
+>   бодикамеры) и департамент на странице «Фракция»: чья зона вокруг, подразделения, машины и катера станции, вызовы
+>   911 департамента, передача вызова или дела задержанного другому департаменту.
+> - Жалобы на сотрудников и служба собственной безопасности; «Криминал» (банды, территории, рынок, ограбления,
+>   отмывание); пожарные и рейнджеры; EMS (страница медика и «Здоровье»); государство (город, суд, документы мэрии).
+> - На всех 11 языках. Каждая страница появляется, когда РП-сервер её предлагает и онлайн-мод передаёт.
+> - Настройки F10: выбранное значение отмечено «изменено» и вступает в силу по кнопке **«Применить изменения»**
+>   (первая строка вкладки, со счётчиком) или Ctrl+S; что требует перезапуска, названо, а выход из F10 с
+>   неприменёнными правками спрашивает «Применить / Отменить / Остаться». Настройки, стиль меню и клавиши, изменённые в
+>   LinkoArts Launcher во время игры, подхватываются примерно за две секунды.
 
 > **0.48.32: ваша раскладка клавиш остаётся; исправляется только перепутанная пара.**
 > - Своя раскладка больше не возвращается к Classic PC. Лаунчер с 0.7.7 до 0.8.25 делал это при первом запуске
