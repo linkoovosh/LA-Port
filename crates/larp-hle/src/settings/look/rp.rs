@@ -341,6 +341,21 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "lawyer_asked",
         "bad_model",
         "too_fast",
+        // LinkoArts: complaints about employees, internal affairs (15 Dec 2026).
+        "not_employee",
+        "self_complaint",
+        "already",
+        "bad_time",
+        "no_complaint",
+        "not_ia",
+        "not_taken",
+        "decided",
+        "need_admin",
+        "bad_verdict",
+        "not_party",
+        "no_appeal",
+        "appeal_late",
+        "in_court",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()

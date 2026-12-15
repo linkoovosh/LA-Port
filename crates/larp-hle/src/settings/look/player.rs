@@ -37,6 +37,9 @@ use super::super::welcome;
 use super::greet::tokens_text;
 use super::*;
 
+/// LinkoArts: complaints about faction employees and internal affairs (15 Dec 2026).
+mod complaints;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -144,6 +147,12 @@ pub(in crate::settings) enum Page {
     Case,
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
+    /// LinkoArts (complaints, 15 Dec 2026): the complaints, one complaint, a new one, the
+    /// departments' numbers (`complaints`).
+    Complaints,
+    Complaint,
+    ComplaintNew,
+    ComplaintStats,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -161,6 +170,8 @@ enum Write {
     Announce,
     Chief,
     Apply { faction: String, title: String },
+    /// A complaint's passport, text, evidence, appeal or reason (`complaints`).
+    Complaint(complaints::Field),
 }
 
 impl Write {
@@ -171,6 +182,7 @@ impl Write {
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
             Write::Apply { .. } => Page::Main,
+            Write::Complaint(f) => complaints::home(f),
         }
     }
 }
@@ -374,6 +386,8 @@ pub(in crate::settings) struct Menu {
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
+    /// The complaint looked at and the one being written (`complaints`).
+    complaint: complaints::Draft,
 }
 
 /// What a row does.
@@ -423,6 +437,8 @@ enum Kind {
     LawyerPick(linkomods::RpLawyerCall),
     SuspectPick(linkomods::RpSuspect),
     ChargeToggle(String),
+    /// A row of the complaints' pages (`complaints`).
+    Complaint(complaints::Do),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -653,6 +669,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.suspects.is_empty() {
                     out.push(Row { icon: "shield", sub: sub("rp.case.sub"), ..row(t("rp.case.list"), tf("rp.case.count", &[&rp.suspects.len()]), Kind::Go(Page::Suspects)) });
                 }
+                out.extend(complaints::main_row(rp));
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -835,6 +852,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::Complaints | Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => {
+            complaints::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -1383,6 +1403,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
                 Some(Write::Apply { title, .. }) => tf("rp.write.apply", &[title]),
+                Some(Write::Complaint(f)) => complaints::write_what(f, m, rp),
                 None => String::new(),
             };
             vec![
@@ -1981,6 +2002,8 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_mayor_chief", vec![("passport", number)], t("rp.mayor.chief_set").to_owned())
         }
         Write::Apply { faction, title } => ("rp_faction_apply", vec![("faction", faction.clone()), ("text", text)], tf("rp.apply.sent", &[title])),
+        // Kept in the draft or sent by `complaints::typed`.
+        Write::Complaint(_) => return Err(String::new()),
     })
 }
 
@@ -2022,6 +2045,8 @@ fn title(page: Page) -> &'static str {
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::CarShop => "rp.car_shop",
+        Page::Complaints | Page::Complaint | Page::ComplaintNew => "rp.complaint",
+        Page::ComplaintStats => "rp.complaint.stats",
     })
 }
 
@@ -2119,6 +2144,7 @@ fn back(s: &mut State) {
         Page::Case => go(m, Page::Suspects),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
+        Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => go(m, Page::Complaints),
         _ => go(m, Page::Main),
     }
 }
@@ -2219,7 +2245,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Page::CarShop => "rp_car_shop",
                 Page::Garage => "rp_vehicles",
                 Page::Property => "rp_properties",
-                _ => "",
+                _ => complaints::ask(page),
             };
             if !ask.is_empty() && linkomods::multi_command(ask, &[]).is_ok() {
                 m.list_asked = Some(Instant::now());
@@ -2321,8 +2347,12 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.write = Some(w);
             go(m, Page::Write);
         }
+        Kind::Complaint(d) => complaints::choose(s, d),
         Kind::WriteSend => {
             let Some(w) = m.write.clone() else { return };
+            if let Write::Complaint(f) = w {
+                return complaints::typed(s, f);
+            }
             match write_order(&w, &m.search) {
                 Err(why) => s.menu.note = Some(why),
                 Ok((cmd, keys, done)) => {
