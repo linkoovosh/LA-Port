@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.31: RP lists say they are loading; the map mark is set at once.**
+> - «Property», «Garage» and the car dealer in Home say «Loading the list from the server…» until the server's list
+>   comes (it is asked for each time the page opens), not «Nothing is for sale» while it is on its way.
+> - «Show on the map» says the mark is set right away: the mod sets it itself, nothing waits for the server; only its
+>   refusal is said.
+
 > **0.48.30: the greeting says what Home has on this server; RP rules from the pack.**
 > - The greeting's «Home» line names what Home opens here: on an RP server «job, papers, money, transport», on a
 >   server that sells no teleport «transport, balance» (it promised the teleport everywhere).
@@ -512,6 +518,12 @@
 ---
 
 ## Русский
+
+> **0.48.31: списки РП пишут, что загружаются; метка на карте ставится сразу.**
+> - «Недвижимость», «Гараж» и автосалон в Home пишут «Загружаем список с сервера…», пока список сервера не пришёл
+>   (его спрашивают при каждом открытии страницы), а не «Сервер пока ничего не продаёт», пока он в пути.
+> - «Показать на карте» сразу говорит, что метка стоит: её ставит сам мод, сервера ждать нечего; говорится только
+>   отказ.
 
 > **0.48.30: приветствие называет, что есть в Home на этом сервере; правила РП из пакета.**
 > - Строка «Home» в приветствии говорит, что откроется здесь: на РП-сервере «работа, документы, деньги, транспорт», на
