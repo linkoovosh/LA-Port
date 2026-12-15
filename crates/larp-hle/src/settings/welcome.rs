@@ -45,6 +45,8 @@ pub(super) enum Poll {
     /// The server refused this game for files it does not allow (`auth_error = forbidden_mods`):
     /// the welcome window opens on what they are and what to do.
     Forbidden,
+    /// A place's menu (world-sync's `open`): the player menu opens at this page.
+    Page(super::look::player::Page),
 }
 
 /// The server's refusal for mods it does not allow (world-sync 1220c36).
@@ -118,6 +120,9 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     let lobby = linkomods::lobby();
     // The player menu's purchase waiting for the server, and the «Home — меню» hint.
     super::look::player::poll(s, lobby.as_ref(), now);
+    if let Some(page) = super::look::player::asked_page(s, lobby.as_ref()) {
+        return Poll::Page(page);
+    }
     super::look::player::hint(s, lobby.as_ref());
     super::look::hud::poll(s, lobby.as_ref(), now);
     super::look::rp::poll(s, lobby.as_ref(), now);

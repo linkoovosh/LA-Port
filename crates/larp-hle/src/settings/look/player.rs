@@ -139,6 +139,8 @@ pub(in crate::settings) enum Page {
     LawyerCall,
     Suspects,
     Case,
+    /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
+    CarShop,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -360,6 +362,9 @@ pub(in crate::settings) struct Menu {
     lawyer_call: Option<linkomods::RpLawyerCall>,
     suspect: Option<linkomods::RpSuspect>,
     charges_picked: Vec<String>,
+    /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
+    /// was first read.
+    open_seen: Option<u64>,
 }
 
 /// What a row does.
@@ -813,7 +818,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write => {
             life_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
-        Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo => {
+        Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo | Page::CarShop => {
             city_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
@@ -1514,6 +1519,43 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             if out.is_empty() {
                 out.push(Row { dim: true, ..row(t("rp.garage.none"), "", Kind::Info) });
             }
+            if let (Some(used), Some(slots)) = (rp.garage_used, rp.garage_slots) {
+                out.insert(0, Row { icon: "building", dim: used >= slots, ..row(t("rp.garage.slots"), tf("rp.garage.slots_value", &[&used, &slots]), Kind::Info) });
+            }
+            if !rp.cars.is_empty() {
+                out.push(Row { icon: "wallet", rule_above: true, sub: t("rp.car_shop.sub").to_owned(), ..row(t("rp.car_shop"), "", Kind::Go(Page::CarShop)) });
+            }
+            out
+        }
+        Page::CarShop => {
+            let mut out = Vec::new();
+            let full = matches!((rp.garage_used, rp.garage_slots), (Some(u), Some(s)) if u >= s);
+            let mut last: Option<&str> = None;
+            for c in &rp.cars {
+                let head = (last != Some(c.group.as_str()) && !c.group.is_empty()).then(|| c.group.clone());
+                last = Some(c.group.as_str());
+                let name = if c.name.is_empty() { c.model.clone() } else { c.name.clone() };
+                out.push(Row {
+                    icon: "car",
+                    head,
+                    dim: full,
+                    reason: full.then(|| t("rp.refused.no_room").to_owned()),
+                    ..row(name.clone(), format!("$ {}", grouped(c.price)), if full { Kind::Info } else { act("rp_vehicle_buy", vec![("model", c.model.clone())], true, tf("rp.car.bought", &[&name])) })
+                });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.car.none"), "", Kind::Info) });
+            }
+            let mut head = Some(t("rp.car.sell_head").to_owned());
+            for v in rp.vehicles.iter().filter(|v| v.sell_price.is_some()) {
+                let price = v.sell_price.unwrap_or(0);
+                out.push(Row {
+                    icon: "logout",
+                    head: head.take(),
+                    sub: v.plate.clone(),
+                    ..row(v.name.clone(), format!("$ {}", grouped(price)), act("rp_vehicle_sell", vec![("id", v.id.clone())], true, tf("rp.car.sold", &[&v.name])))
+                });
+            }
             out
         }
         Page::Vehicle => {
@@ -1857,6 +1899,23 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 ..row(t("rp.case.book"), "", if none { Kind::Info } else { act("rp_case_book", vec![("uid", x.uid.clone()), ("charges", picked.join(","))], false, tf("rp.case.booked", &[&x.name])) })
             });
             out.push(Row { icon: "logout", ..row(t("rp.case.release"), "", act("rp_case_release", vec![("uid", x.uid.clone())], false, tf("rp.case.released", &[&x.name]))) });
+            // The convoy: lead them, seat them in the car, take them out.
+            let uid = || vec![("uid", x.uid.clone())];
+            out.push(Row {
+                icon: "users",
+                rule_above: true,
+                toggle: Some(x.escort),
+                ..row(
+                    t("rp.case.escort"),
+                    "",
+                    act("rp_escort", vec![("uid", x.uid.clone()), ("on", if x.escort { "0" } else { "1" }.to_owned())], false, tf(if x.escort { "rp.case.escort_off" } else { "rp.case.escort_on" }, &[&x.name])),
+                )
+            });
+            if x.seated {
+                out.push(Row { icon: "door", ..row(t("rp.case.unseat"), "", act("rp_unseat", uid(), false, tf("rp.case.unseated", &[&x.name]))) });
+            } else {
+                out.push(Row { icon: "car", ..row(t("rp.case.seat"), "", act("rp_seat", uid(), false, tf("rp.case.seated", &[&x.name]))) });
+            }
             out
         }
         _ => Vec::new(),
@@ -1944,6 +2003,7 @@ fn title(page: Page) -> &'static str {
         Page::Arrest => "rp.arrest",
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
+        Page::CarShop => "rp.car_shop",
     })
 }
 
@@ -1971,8 +2031,33 @@ pub(in crate::settings) fn open(s: &mut State) {
         no_ask: old.no_ask,
         air: old.air,
         grant_seen: old.grant_seen,
+        open_seen: old.open_seen,
         ..Menu::default()
     };
+}
+
+/// The page a place's menu asks for (world-sync: `open` at a bank, the licences, a dealer), once
+/// each time `open_seq` grows; not the one already in the file when the game began.
+pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> Option<Page> {
+    let rp = lobby.and_then(|l| l.rp.as_ref())?;
+    let before = s.menu.look.player.open_seen.replace(rp.open_seq);
+    if !before.is_some_and(|b| b != rp.open_seq) || rp.open_seq == 0 {
+        return None;
+    }
+    match rp.open.as_str() {
+        "bank" => Some(Page::Money),
+        "licenses" => Some(Page::Documents),
+        "car_shop" => Some(Page::CarShop),
+        _ => None,
+    }
+}
+
+/// Opens the menu (or keeps it open) at `page`, as if it were chosen.
+pub(in crate::settings) fn open_at(s: &mut State, page: Page) {
+    if !s.menu.look.player.open {
+        open(s);
+    }
+    choose(s, Kind::Go(page), &Account::default());
 }
 
 fn go(m: &mut Menu, page: Page) {
@@ -2097,9 +2182,17 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
     match kind {
         Kind::Go(page) => {
             go(m, page);
-            // «Деньги»: the server asked for the money as it is now.
-            if page == Page::Money {
-                let _ = linkomods::multi_command("rp_refresh", &[]);
+            // «Деньги»: the server asked for the money as it is now; the dealer's cars, one's cars
+            // and property likewise.
+            let ask = match page {
+                Page::Money => "rp_refresh",
+                Page::CarShop => "rp_car_shop",
+                Page::Garage => "rp_vehicles",
+                Page::Property => "rp_properties",
+                _ => "",
+            };
+            if !ask.is_empty() {
+                let _ = linkomods::multi_command(ask, &[]);
             }
         }
         Kind::GiveTo(uid, name) => {
@@ -2138,6 +2231,8 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_property_buy" => "rp.confirm_buy",
                         "rp_property_sell" => "rp.confirm_sell",
                         "rp_elect_vote" => "rp.confirm_vote",
+                        "rp_vehicle_buy" => "rp.confirm_buy",
+                        "rp_vehicle_sell" => "rp.confirm_sell",
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
                         _ => "rp.confirm",
                     })
@@ -4916,9 +5011,9 @@ mod tests {
             rp.owned = vec![linkomods::RpOwned { id: "f2".into(), name: "Квартира".into(), kind: "flat".into(), tax_day: Some(200), tax_left_s: Some(-60), tax_due: Some(200), sell_price: Some(60_000) }];
             rp.garage = true;
             rp.vehicles = vec![
-                linkomods::RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 1".into(), state: "garage".into(), fee: None },
-                linkomods::RpVehicle { id: "8".into(), name: "Пикап".into(), plate: "LA 2".into(), state: "impound".into(), fee: Some(300) },
-                linkomods::RpVehicle { id: "9".into(), name: "Купе".into(), plate: "LA 3".into(), state: "out".into(), fee: None },
+                linkomods::RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 1".into(), state: "garage".into(), fee: None , ..Default::default() },
+                linkomods::RpVehicle { id: "8".into(), name: "Пикап".into(), plate: "LA 2".into(), state: "impound".into(), fee: Some(300) , ..Default::default() },
+                linkomods::RpVehicle { id: "9".into(), name: "Купе".into(), plate: "LA 3".into(), state: "out".into(), fee: None , ..Default::default() },
             ];
             rp.places = vec![
                 linkomods::RpPlace { id: "p3".into(), kind: "pier".into(), kind_title: "Причалы".into(), name: "Пирс".into(), dist_m: None },
@@ -5112,7 +5207,7 @@ mod tests {
         // The police: a suspect's case; book only with a charge picked.
         {
             let rp = l.rp.as_mut().unwrap();
-            rp.suspects = vec![linkomods::RpSuspect { uid: "12".into(), name: "Пётр".into(), passport: "444444".into(), stars: 3, reason: "Угон".into(), dist_m: Some(4), held: true }];
+            rp.suspects = vec![linkomods::RpSuspect { uid: "12".into(), name: "Пётр".into(), passport: "444444".into(), stars: 3, reason: "Угон".into(), dist_m: Some(4), held: true, ..Default::default() }];
             rp.charge_kinds = vec![
                 linkomods::RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None },
                 linkomods::RpCharge { code: "12".into(), title: "Побег".into(), term_s: Some(300), fine: None },
@@ -5140,6 +5235,86 @@ mod tests {
         }
         assert_eq!((left_text(3700), left_text(-5)), (tf("rp.time.hm", &[&1, &1]), tf("rp.time.ms", &[&0, &0])));
         assert_eq!(wrap("a bb ccc", 4), vec!["a bb", "ccc"]);
+    }
+
+    #[test]
+    fn a_places_menu_opens_its_page_and_the_dealer_and_the_convoy() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        s.menu.look.player.open = false;
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        // The one in the file when the game began opens nothing; each new one opens its page.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.open = "bank".into();
+            rp.open_seq = 3;
+        }
+        assert_eq!(asked_page(&mut s, Some(&l)), None);
+        assert_eq!(asked_page(&mut s, Some(&l)), None, "the same: nothing");
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.open = "car_shop".into();
+            rp.open_seq = 4;
+        }
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::CarShop));
+        l.rp.as_mut().unwrap().open_seq = 5;
+        l.rp.as_mut().unwrap().open = "licenses".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Documents));
+        l.rp.as_mut().unwrap().open_seq = 6;
+        l.rp.as_mut().unwrap().open = "bank".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Money));
+        l.rp.as_mut().unwrap().open_seq = 7;
+        l.rp.as_mut().unwrap().open = "casino".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), None, "a menu F10 does not have");
+        // Opened at the dealer: the menu and its page; what was seen kept.
+        open_at(&mut s, Page::CarShop);
+        assert!(s.menu.look.player.open);
+        assert_eq!((s.menu.look.player.page, s.menu.look.player.open_seen), (Page::CarShop, Some(7)));
+        // The dealer: cars by group, bought for $ (twice); one's cars sold; a full garage buys none.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.cars = vec![
+                linkomods::RpCar { model: "sedan".into(), name: "Седан".into(), group: "Седаны".into(), price: 18_000 },
+                linkomods::RpCar { model: "suv".into(), name: "Внедорожник".into(), group: "Внедорожники".into(), price: 30_000 },
+            ];
+            rp.vehicles = vec![linkomods::RpVehicle { id: "7".into(), name: "Пикап".into(), plate: "LA 2".into(), state: "garage".into(), sell_price: Some(9000), ..Default::default() }];
+            rp.garage_slots = Some(3);
+            rp.garage_used = Some(1);
+        }
+        let now = list(&s, &l);
+        assert_eq!(now[0].head.as_deref(), Some("Седаны"));
+        assert!(matches!(&now[0].kind, Kind::RpAct { cmd: "rp_vehicle_buy", cost: true, keys, .. } if keys == &vec![("model", "sedan".to_owned())]));
+        assert_eq!(now[0].value, format!("$ {}", grouped(18_000)));
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_vehicle_sell", cost: true, keys, .. } if keys == &vec![("id", "7".to_owned())])));
+        l.rp.as_mut().unwrap().garage_used = Some(3);
+        assert!(list(&s, &l)[0].dim && list(&s, &l)[0].kind == Kind::Info, "no room");
+        // The garage says its places and leads to the dealer.
+        go(&mut s.menu.look.player, Page::Garage);
+        let now = list(&s, &l);
+        assert_eq!(now[0].value, tf("rp.garage.slots_value", &[&3, &3]));
+        assert_eq!(now.last().unwrap().kind, Kind::Go(Page::CarShop));
+        // The convoy on a suspect's case: lead (a toggle), seat, then take out.
+        l.rp.as_mut().unwrap().suspects = vec![linkomods::RpSuspect { uid: "12".into(), name: "Пётр".into(), stars: 2, ..Default::default() }];
+        s.menu.look.player.suspect = Some(l.rp.as_ref().unwrap().suspects[0].clone());
+        go(&mut s.menu.look.player, Page::Case);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_escort", keys, .. } if keys == &vec![("uid", "12".to_owned()), ("on", "1".to_owned())]) && r.toggle == Some(false)));
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_seat", .. })));
+        {
+            let x = &mut l.rp.as_mut().unwrap().suspects[0];
+            x.escort = true;
+            x.seated = true;
+        }
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_escort", keys, .. } if keys[1].1 == "0")));
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_unseat", .. })));
+        assert!(!now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_seat", .. })));
+        for page in [Page::CarShop, Page::Garage, Page::Case] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
     }
 
     /// Backspace's page: [`back`], and where it went.

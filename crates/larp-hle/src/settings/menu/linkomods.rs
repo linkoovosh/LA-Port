@@ -423,6 +423,23 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) lawyer_calls: Vec<RpLawyerCall>,
     pub(in crate::settings) suspects: Vec<RpSuspect>,
     pub(in crate::settings) charge_kinds: Vec<RpCharge>,
+    /// LinkoArts (world-sync's places, 15 Dec 2026): a place's menu the player held E at
+    /// (`open`: bank, licenses, car_shop; `open_seq` grows with each), the garage's places
+    /// (`garage_slots`, `garage_used`) and the dealer's cars (`[rp_car]`, from `car_shop`).
+    pub(in crate::settings) open: String,
+    pub(in crate::settings) open_seq: u64,
+    pub(in crate::settings) garage_slots: Option<i64>,
+    pub(in crate::settings) garage_used: Option<i64>,
+    pub(in crate::settings) cars: Vec<RpCar>,
+}
+
+/// A car the dealer sells (`[rp_car]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCar {
+    pub(in crate::settings) model: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) group: String,
+    pub(in crate::settings) price: i64,
 }
 
 /// The mayor's election (`stage`: nominate, vote, done; empty: none) and the mayor's panel.
@@ -531,6 +548,9 @@ pub(in crate::settings) struct RpSuspect {
     pub(in crate::settings) reason: String,
     pub(in crate::settings) dist_m: Option<i64>,
     pub(in crate::settings) held: bool,
+    /// Led by this policeman, seated in his car (when the mod says).
+    pub(in crate::settings) escort: bool,
+    pub(in crate::settings) seated: bool,
 }
 
 /// Property for sale (`[rp_property]`): `sold`, someone else's already.
@@ -568,6 +588,8 @@ pub(in crate::settings) struct RpVehicle {
     pub(in crate::settings) plate: String,
     pub(in crate::settings) state: String,
     pub(in crate::settings) fee: Option<i64>,
+    pub(in crate::settings) model: String,
+    pub(in crate::settings) sell_price: Option<i64>,
 }
 
 /// A place of the RP map (`[rp_place]`): its kind (`kind_title` for one F10 does not know).
@@ -1277,6 +1299,11 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_charge_kind";
                 continue;
             }
+            "[rp_car]" => {
+                lobby.rp.get_or_insert_with(Rp::default).cars.push(RpCar::default());
+                section = "rp_car";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1524,6 +1551,10 @@ fn parse_lobby(text: &str) -> Lobby {
                     "lawyer_name" => r.arrest.lawyer_name = whole(),
                     "silent" => r.arrest.silent = v == "1",
                     "lawyer" => r.lawyer = v == "1",
+                    "open" => r.open = v,
+                    "open_seq" => r.open_seq = v.parse().unwrap_or(0),
+                    "garage_slots" => r.garage_slots = number(&v),
+                    "garage_used" => r.garage_used = number(&v),
                     _ => {}
                 }
             }
@@ -1662,6 +1693,8 @@ fn parse_lobby(text: &str) -> Lobby {
                             "plate" => c.plate = v,
                             "state" => c.state = v,
                             "fee" => c.fee = number(&v),
+                            "model" => c.model = v,
+                            "sell_price" => c.sell_price = number(&v),
                             _ => {}
                         }
                     }
@@ -1755,9 +1788,22 @@ fn parse_lobby(text: &str) -> Lobby {
                             "reason" => x.reason = whole,
                             "dist_m" => x.dist_m = number(&v),
                             "held" => x.held = v == "1",
+                            "escort" => x.escort = v == "1",
+                            "seated" => x.seated = v == "1",
                             _ => {}
                         }
                     }
+                }
+            }
+            ("rp_car", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(c) = lobby.rp.as_mut().and_then(|r| r.cars.last_mut()) else { continue };
+                match k {
+                    "model" => c.model = v,
+                    "name" => c.name = whole,
+                    "group" => c.group = whole,
+                    "price" => c.price = number(&v).unwrap_or(0),
+                    _ => {}
                 }
             }
             ("rp_passport_shown", _) => {
@@ -2842,7 +2888,10 @@ mod tests {
                 sell_price: Some(60_000)
             }]
         );
-        assert_eq!(rp.vehicles, vec![RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 123".into(), state: "impound".into(), fee: Some(300) }]);
+        assert_eq!(
+            rp.vehicles,
+            vec![RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 123".into(), state: "impound".into(), fee: Some(300), ..RpVehicle::default() }]
+        );
         assert_eq!(rp.places.len(), 2);
         assert_eq!((rp.places[1].kind_title.as_str(), rp.places[1].dist_m), ("Причал", None));
         assert_eq!(rp.keys, vec![RpKey { key: "E".into(), text: "Действие = в круге".into() }]);
@@ -2898,6 +2947,17 @@ mod tests {
         assert!(rp.lawyer && rp.lawyer_calls[0].mine && rp.lawyer_calls[0].bail == Some(2000));
         assert_eq!((rp.suspects[0].stars, rp.suspects[0].held, rp.suspects[0].dist_m), (3, true, Some(4)));
         assert_eq!(rp.charge_kinds, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None }]);
+        // A place's menu, the garage's room, the dealer's cars, the convoy (world-sync, 15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nopen=car_shop\nopen_seq=4\ngarage_slots=3\ngarage_used=1\n[rp_vehicle]\nid=7\nmodel=sedan\nsell_price=9000\n\
+             [rp_car]\nmodel=sedan\nname=Седан = люкс\ngroup=Седаны\nprice=18000\n[rp_suspect]\nuid=12\nescort=1\nseated=0\n",
+        )
+        .rp
+        .unwrap();
+        assert_eq!((rp.open.as_str(), rp.open_seq, rp.garage_slots, rp.garage_used), ("car_shop", 4, Some(3), Some(1)));
+        assert_eq!((rp.vehicles[0].model.as_str(), rp.vehicles[0].sell_price), ("sedan", Some(9000)));
+        assert_eq!(rp.cars, vec![RpCar { model: "sedan".into(), name: "Седан = люкс".into(), group: "Седаны".into(), price: 18_000 }]);
+        assert!(rp.suspects[0].escort && !rp.suspects[0].seated);
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

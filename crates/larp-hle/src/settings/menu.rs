@@ -552,6 +552,18 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                 open_ours(s, held);
                 return true;
             }
+            // A place's menu (a bank, the licences, a dealer): the player menu at its page, unless
+            // another window of F10's is open.
+            super::welcome::Poll::Page(page) if !open || s.menu.look.player.open => {
+                super::look::player::open_at(s, page);
+                if open {
+                    show(s);
+                } else {
+                    open_ours(s, held);
+                }
+                return true;
+            }
+            super::welcome::Poll::Page(_) => {}
             super::welcome::Poll::Repaint => show(s),
             super::welcome::Poll::Nothing => {}
         }
