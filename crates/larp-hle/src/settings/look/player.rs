@@ -59,6 +59,9 @@ mod complaints;
 #[path = "player_ems.rs"]
 mod ems;
 
+/// LinkoArts: the RP state on Home: the city, the court, the documents (15 Dec 2026).
+mod gov;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -234,6 +237,19 @@ pub(in crate::settings) enum Page {
     EmsPatient,
     EmsReports,
     Health,
+    /// LinkoArts (the RP state, 15 Dec 2026; `gov`): the city, its treasury's log, the laws and
+    /// bills, one article being changed, the mayor's and deputies' panel; the court, one case, the
+    /// judge's decision, a claim / a charge / a warrant being written; the city hall's papers.
+    City,
+    CityBudget,
+    CityLaws,
+    CityLaw,
+    CityRule,
+    Court,
+    CourtCase,
+    CourtVerdict,
+    CourtForm,
+    Papers,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -269,6 +285,8 @@ enum Write {
     Police(police::Ask),
     /// A complaint's passport, text, evidence, appeal or reason (`complaints`).
     Complaint(complaints::Field),
+    /// What is typed for the city, the court and the papers (`gov`).
+    Gov(gov::Field),
 }
 
 impl Write {
@@ -286,6 +304,7 @@ impl Write {
             Write::City(c) => c.home(),
             Write::Police(a) => a.home(),
             Write::Complaint(f) => complaints::home(f),
+            Write::Gov(f) => gov::home(f),
         }
     }
 }
@@ -574,6 +593,8 @@ pub(in crate::settings) struct Menu {
     city_pick: Option<linkomods::CityRow>,
     /// The complaint looked at and the one being written (`complaints`).
     complaint: complaints::Draft,
+    /// What the city's, the court's and the papers' pages keep (`gov`).
+    gov: gov::Draft,
 }
 
 /// What a row does.
@@ -649,6 +670,8 @@ enum Kind {
     EmsPatient(String),
     /// An officer, a call or a case on the department's pages.
     DeptPick(dept::Pick),
+    /// A row of the city's, the court's and the papers' pages (`gov`).
+    Gov(gov::Do),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -909,6 +932,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 out.extend(complaints::main_row(rp));
                 // EMS deeper: a medic's page, one's own health (`player_ems.rs`).
                 ems::main_rows(&rp, &mut out);
+                out.extend(gov::main_rows(rp));
                 out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
@@ -1116,6 +1140,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Ems | Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports | Page::Health => {
             ems::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::City | Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::Court | Page::CourtCase | Page::CourtVerdict | Page::CourtForm | Page::Papers => {
+            gov::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -2194,6 +2221,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::City(c)) => c.what(),
                 Some(Write::Police(a)) => a.prompt(),
                 Some(Write::Complaint(f)) => complaints::write_what(f, m, rp),
+                Some(Write::Gov(f)) => gov::write_what(f, rp),
                 None => String::new(),
             };
             // The form's first lines go on to the next («Далее»); experience may be left empty, and a
@@ -3414,6 +3442,8 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
         Write::Police(a) => return a.order(text),
         // Kept in the draft or sent by `complaints::typed`.
         Write::Complaint(_) => return Err(String::new()),
+        // Kept in the draft or sent by `gov::typed`.
+        Write::Gov(_) => return Err(String::new()),
     })
 }
 
@@ -3488,6 +3518,7 @@ fn title(page: Page) -> &'static str {
         Page::ComplaintStats => "rp.complaint.stats",
         Page::Ems | Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports => "rp.ems",
         Page::Health => "rp.health",
+        Page::City | Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::Court | Page::CourtCase | Page::CourtVerdict | Page::CourtForm | Page::Papers => gov::title(page),
     })
 }
 
@@ -3631,6 +3662,7 @@ fn back(s: &mut State) {
             go(m, page);
         }
         Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => go(m, Page::Complaints),
+        Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::CourtCase | Page::CourtVerdict | Page::CourtForm => gov::back(m),
         _ => go(m, Page::Main),
     }
 }
@@ -3732,7 +3764,7 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::Police(police::View::Journal) => ("rp_bodycam_log", Vec::new()),
         // The part `department` again: the divisions, the fleet, the calls as they are now.
         Page::Dept(_) => ("rp_department", Vec::new()),
-        _ => match [citylife::asks(page), complaints::ask(page)].into_iter().find(|a| !a.is_empty()) {
+        _ => match [citylife::asks(page), complaints::ask(page), gov::ask(page)].into_iter().find(|a| !a.is_empty()) {
             Some(ask) => (ask, Vec::new()),
             None => return None,
         },
@@ -3847,7 +3879,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_biz_rob" => "rp.confirm_rob",
                         "rp_gang_kick" | "rp_gang_rank" | "rp_gang_leave" | "rp_gang_disband" | "rp_war_declare" | "rp_heist_surrender" | "rp_wanted_clear" => crime::confirm(cmd),
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
-                        _ => "rp.confirm",
+                        _ => gov::confirm(cmd).unwrap_or("rp.confirm"),
                     })
                     .to_owned(),
                 );
@@ -3967,6 +3999,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             go(m, Page::Write);
         }
         Kind::Complaint(d) => complaints::choose(s, d),
+        Kind::Gov(d) => gov::choose(s, d),
         Kind::WriteSend => {
             // The form's first two lines: kept, and the next asked for.
             if let Some(Write::Apply { step, why, exp, .. }) = m.write.as_mut()
@@ -3986,6 +4019,9 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             let Some(w) = m.write.clone() else { return };
             if let Write::Complaint(f) = w {
                 return complaints::typed(s, f);
+            }
+            if let Write::Gov(f) = w {
+                return gov::typed(s, f);
             }
             match write_order(&w, &m.search) {
                 Err(why) => s.menu.note = Some(why),

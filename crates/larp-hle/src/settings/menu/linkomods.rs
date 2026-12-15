@@ -497,6 +497,11 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) crime: RpCrime,
     /// LinkoArts (EMS deeper, 15 Dec 2026): a medic's calls, patients, kit; one's own wounds.
     pub(in crate::settings) ems: super::rpems::RpEms,
+    /// LinkoArts (the RP state: the city, the court, the documents; the server's `gov/`, 15 Dec
+    /// 2026): the state's keys of `[rp]` ([`gov_key`]) that no other page reads, and its sections
+    /// ([`GOV_SECTIONS`]), as they come; read by the menu's pages «Город», «Суд», «Документы».
+    pub(in crate::settings) gov_keys: Vec<(String, String)>,
+    pub(in crate::settings) gov_sections: Vec<(String, Vec<(String, String)>)>,
 }
 
 /// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
@@ -934,6 +939,36 @@ impl RpCity {
     pub(in crate::settings) fn rows<'a>(&'a self, section: &'a str) -> impl Iterator<Item = &'a CityRow> + 'a {
         self.rows.iter().filter(move |r| r.section == section)
     }
+}
+
+/// The sections of the RP state (the parts `city`, `budget`, `docs`, `court`, `court_case` of the
+/// server's `rp_panel`), by their exact names: `[rp_charge]`, `[rp_charge_kind]` and the like are
+/// other pages'.
+const GOV_SECTIONS: [&str; 14] = [
+    "rp_official",
+    "rp_law",
+    "rp_bill",
+    "rp_budget_line",
+    "rp_business_reg",
+    "rp_permit",
+    "rp_doc_kind",
+    "rp_permit_request",
+    "rp_gun_request",
+    "rp_court_case",
+    "rp_warrant_request",
+    "rp_case_charge",
+    "rp_case_evidence",
+    "rp_case_line",
+];
+
+/// Whether `[rp]`'s key `k` is the RP state's. Asked only of a key no other page reads (the
+/// mayor's `tax`, `tax_min`, `tax_max`, the arrest's `bail`, `lawyer` and the rest keep theirs).
+fn gov_key(k: &str) -> bool {
+    matches!(
+        k,
+        "city" | "tax_property" | "benefit" | "office" | "office_title" | "council" | "judge" | "prosecutor" | "bonus_max" | "spend_left"
+            | "budget" | "docs" | "gun" | "biz_fee" | "biz_max" | "court" | "appeal_fee" | "claim_max" | "bail_min" | "bail_max"
+    ) || ["city_", "tax_income", "tax_business", "salary_", "benefit_", "budget_", "doc_", "gun_", "court_", "case_"].iter().any(|p| k.starts_with(p))
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -2223,6 +2258,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_ems";
                 continue;
             }
+            _ if line.starts_with('[') && line.ends_with(']') && GOV_SECTIONS.contains(&&line[1..line.len() - 1]) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).gov_sections.push((name, Vec::new()));
+                section = "rp_gov";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -2536,6 +2577,8 @@ fn parse_lobby(text: &str) -> Lobby {
                     _ if RpCity::is_key(k) => r.city.keys.push((k.to_owned(), whole())),
                     _ if RpDept::is_key(k) => r.dept.keys.push((k.to_owned(), whole())),
                     _ if RpTablet::is_key(k) => r.tablet.keys.push((k.to_owned(), v)),
+                    // The RP state's, as they come: only what no page above reads.
+                    _ if gov_key(k) => r.gov_keys.push((k.to_owned(), v)),
                     _ => {
                         r.ems.rp_key(k, whole());
                     }
@@ -2557,6 +2600,10 @@ fn parse_lobby(text: &str) -> Lobby {
                 if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.tablet.rows.last_mut()) {
                     row.push((k.to_owned(), v));
                 }
+            }
+            ("rp_gov", _) => {
+                let Some(list) = lobby.rp.as_mut().and_then(|r| r.gov_sections.last_mut()) else { continue };
+                list.1.push((k.to_owned(), v));
             }
             ("rp_job_kind", _) => {
                 let Some(j) = lobby.rp.as_mut().and_then(|r| r.job_kinds.last_mut()) else { continue };
@@ -4763,5 +4810,35 @@ mod tests {
         // A server without the services: nothing of them.
         let rp = parse_lobby("state=connected\n[rp]\npassport=1\n").rp.expect("an RP server");
         assert_eq!(rp.service, RpDuty::default());
+    }
+
+    #[test]
+    fn the_states_keys_and_sections_are_kept_as_they_come() {
+        let l = parse_lobby(
+            "state=connected\n[rp]\npassport=123456\ncity=1\ncity_budget=50000\ntax=20\ntax_min=10\ntax_max=40\ntax_income=5\ntax_income_max=15\n\
+             tax_property=20\nsalary_pct=100\nbenefit=500\nbenefit_why=\noffice=judge\noffice_title=Судья = города\nbail=700\nbail_min=500\n\
+             bail_max=50000\nlawyer=1\njudge=1\ncourt=1\ncourt_role=judge\ncase_id=7\ncase_text=Иск = о долге\ndocs=1\ndoc_here=0\ngun=pending\n\
+             biz_fee=2500\nbusiness=1\nbudget=1\nbudget_in_day=300\nanswer=1:x:ok\n\
+             [rp_law]\ncode=theft\nkind=crime\ntitle=Кража\n[rp_charge_kind]\nid=theft\ntitle=Кража\n[rp_court_case]\nid=7\nstate=filed\n\
+             [rp_case_line]\nwho=Иван\ntext=Слово = в протокол\n[rp_charge]\nid=theft\n[rp_business]\nid=1\n[rp_business_reg]\nid=3\nname=Кафе\n\
+             [rp_car]\nmodel=x\n[rp_law]\ncode=murder\n",
+        );
+        let rp = l.rp.unwrap();
+        let key = |k: &str| rp.gov_keys.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!((key("city"), key("city_budget"), key("tax_income"), key("tax_income_max"), key("tax_property")), (Some("1"), Some("50000"), Some("5"), Some("15"), Some("20")));
+        assert_eq!((key("office_title"), key("case_text"), key("benefit_why")), (Some("Судья = города"), Some("Иск = о долге"), Some("")));
+        assert_eq!((key("bail_min"), key("bail_max"), key("court_role"), key("gun"), key("biz_fee"), key("budget_in_day")), (Some("500"), Some("50000"), Some("judge"), Some("pending"), Some("2500"), Some("300")));
+        // The mayor's tax, the arrest's bail and the lawyer's flag stay the other pages'.
+        assert_eq!((key("tax"), key("tax_min"), key("tax_max"), key("bail"), key("lawyer"), key("business"), key("passport")), (None, None, None, None, None, None, None));
+        assert_eq!((rp.election.tax, rp.election.tax_min, rp.election.tax_max, rp.arrest.bail, rp.lawyer), (Some(20), Some(10), Some(40), Some(700), true));
+        let names: Vec<&str> = rp.gov_sections.iter().map(|s| s.0.as_str()).collect();
+        assert_eq!(names, vec!["rp_law", "rp_court_case", "rp_case_line", "rp_business_reg", "rp_law"]);
+        assert_eq!(rp.gov_sections[0].1, vec![("code".to_owned(), "theft".to_owned()), ("kind".to_owned(), "crime".to_owned()), ("title".to_owned(), "Кража".to_owned())]);
+        assert_eq!(rp.gov_sections[2].1[1], ("text".to_owned(), "Слово = в протокол".to_owned()));
+        assert_eq!(rp.gov_sections[4].1, vec![("code".to_owned(), "murder".to_owned())]);
+        // The other pages' sections are theirs still.
+        assert_eq!((rp.charge_kinds.len(), rp.charges.len(), rp.cars.len()), (1, 1, 1));
+        assert_eq!(rp.charge_kinds[0].title, "Кража");
+        assert_eq!(rp.answer, "1:x:ok");
     }
 }
