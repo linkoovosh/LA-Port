@@ -1,5 +1,13 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.24: taxi, factions, homes and the phone in Home.**
+> - F10 → Home on an RP server: «Taxi» (call one and see its state and fare, or drive one: on duty, the open calls,
+>   the ride's end; also under «Job»), «Faction» (rank, duty, members online; ranks 4–5 take in, promote, demote and
+>   remove), «Home» (rent a motel or hotel for 1–14 days, extend, move out), «Phone» (your number, calls to the police,
+>   EMS and taxi, contacts, SMS received and answered, calls to your service). Messages are typed in the line above the
+>   list.
+> - Each shows once the server offers it and the online mod passes it on.
+
 > **0.48.23: RP jobs and papers in Home.**
 > - F10 → Home on an RP server: «Job» (start or end a shift, where to go, what it pays, what the shift earned and what
 >   may still be earned this hour); in «Documents», licences (driving, pilot's, firearms) bought for $ and fines paid,
@@ -466,6 +474,14 @@
 ---
 
 ## Русский
+
+> **0.48.24: такси, фракции, жильё и телефон в Home.**
+> - F10 → Home на РП-сервере: «Такси» (вызвать и видеть, где водитель и сколько на счётчике, или возить самому: выйти
+>   на линию, принять вызов, завершить поездку; есть и в «Работе»), «Фракция» (ранг, служба, кто в игре; ранги 4–5
+>   принимают, повышают, понижают и исключают), «Жильё» (снять мотель или отель на 1–14 дней, продлить, съехать),
+>   «Телефон» (ваш номер, вызов полиции, EMS и такси, контакты, полученные SMS и ответ на них, вызовы вашей службе).
+>   Текст набирается в строке над списком.
+> - Каждый пункт появится, когда его даст сервер и передаст онлайн-мод.
 
 > **0.48.23: работа и документы РП в Home.**
 > - F10 → Home на РП-сервере: «Работа» (начать или закончить смену, куда ехать, сколько платят, сколько заработано за
