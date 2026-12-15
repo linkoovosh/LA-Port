@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.28: a place's menu opens Home, the car dealer, the convoy.**
+> - Holding E at a bank, the licence office or a car dealer opens Home on that page («Money», «Papers», «Car dealer»).
+> - «Car dealer»: cars by group for $ (second press), sell your own; a full garage buys none. «Garage» says how many
+>   places are taken.
+> - The police: «Lead them», «Seat them in the car», «Take them out» on a suspect's case.
+
 > **0.48.27: elections, licence tests, applications, arrests and lawyers in Home.**
 > - F10 → Home on an RP server: «Elections» (the stage and time left, candidates with their programs, stand for mayor
 >   for a fee, vote with a second press, the results; the mayor's panel: the tax within bounds, an announcement, the
@@ -496,6 +502,13 @@
 ---
 
 ## Русский
+
+> **0.48.28: меню мест открывает Home, автосалон, конвой.**
+> - Зажатая E у банка, пункта лицензий или автосалона открывает Home на нужной странице («Деньги», «Документы»,
+>   «Автосалон»).
+> - «Автосалон»: машины по группам за $ (по второму нажатию), продать свою; при полном гараже купить нельзя. В «Гараже»
+>   видно, сколько мест занято.
+> - Полиции в деле подозреваемого: «Вести за собой», «Посадить в машину», «Высадить».
 
 > **0.48.27: выборы, тест на лицензию, заявления, задержание и адвокат в Home.**
 > - F10 → Home на РП-сервере: «Выборы» (этап и сколько осталось, кандидаты с программой, «Выдвинуться» за взнос,
