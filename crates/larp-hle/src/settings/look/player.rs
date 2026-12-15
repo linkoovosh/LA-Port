@@ -44,6 +44,9 @@ use super::*;
 #[path = "newcomer.rs"]
 mod newcomer;
 
+/// The phone's apps of the city's life (rp-city-life).
+mod citylife;
+
 /// The shop's items for things done in the world (the online mod's `crate::shop`).
 const SPAWN_CAR: &str = "spawn_car";
 const SPAWN_AIR: &str = "spawn_air";
@@ -182,6 +185,20 @@ pub(in crate::settings) enum Page {
     Application,
     InterviewWhen,
     InterviewWhere,
+    /// LinkoArts (the city's life, rp-city-life, 15 Dec 2026): the news and an item, an ad's
+    /// category, the news desk and one ad or draft on it; the bank, a loan, savings; one's
+    /// service's calls and one call; the navigator ([`citylife`]).
+    News,
+    NewsItem,
+    AdCat,
+    NewsDesk,
+    AdOne,
+    Bank,
+    Loan,
+    Savings,
+    Work,
+    WorkCall,
+    Nav,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -209,6 +226,8 @@ enum Write {
     Mech { kind: &'static str, vehicle: String, title: String },
     /// The passport's number of the one hired into the business `id` as `role` (manager, worker).
     Hire { id: String, role: &'static str },
+    /// The city's life: an ad, a news item, a loan's or savings' amount ([`citylife`]).
+    City(citylife::CityWrite),
 }
 
 impl Write {
@@ -222,6 +241,7 @@ impl Write {
             Write::Mech { .. } => Page::Mechanic,
             Write::Hire { .. } => Page::BizStaff,
             Write::Reject { .. } => Page::Applications,
+            Write::City(c) => c.home(),
         }
     }
 }
@@ -501,6 +521,8 @@ pub(in crate::settings) struct Menu {
     service: Option<linkomods::RpService>,
     application: Option<linkomods::RpApplication>,
     interview_min: i64,
+    /// What the city's life's item, ad and call pages are of.
+    city_pick: Option<linkomods::CityRow>,
 }
 
 /// What a row does.
@@ -567,6 +589,8 @@ enum Kind {
     ServicePick(linkomods::RpService),
     ApplicationPick(linkomods::RpApplication),
     InterviewWhen(i64),
+    /// An entry of the city's life (a news item, an ad to review, a call): its page.
+    CityPick(Page, linkomods::CityRow),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -1016,6 +1040,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         | Page::Application
         | Page::InterviewWhen
         | Page::InterviewWhere => newcomer::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::News | Page::NewsItem | Page::AdCat | Page::NewsDesk | Page::AdOne | Page::Bank | Page::Loan | Page::Savings | Page::Work | Page::WorkCall | Page::Nav => {
+            citylife::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
     }
 }
 
@@ -1127,6 +1154,7 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
                 Row { icon: "building", sub: t("rp.deposit.sub").to_owned(), ..row(t("rp.deposit"), "", Kind::Deposit) },
                 Row { icon: "wallet", sub: t("rp.withdraw.sub").to_owned(), ..row(t("rp.withdraw"), "", Kind::Withdraw) },
             ];
+            out.extend(citylife::money_rows(&rp));
             let mut head = Some(t("rp.log.head").to_owned());
             for l in rp.log.iter().rev() {
                 let (what, under) = log_words(l);
@@ -1982,6 +2010,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         }
         Page::Phone => {
             let mut out = vec![Row { icon: "chat", ..row(t("rp.phone.number"), super::rp::passport_text(&rp.passport), Kind::Info) }];
+            out.extend(citylife::apps(rp));
             for (service, key) in [("police", "rp.phone.call_police"), ("ems", "rp.phone.call_ems"), ("taxi", "rp.phone.call_taxi")] {
                 let head = (service == "police").then(|| t("rp.phone.calls").to_owned());
                 out.push(Row { icon: "alert", head, ..row(t(key), "", Kind::WriteTo(Write::Call { service })) });
@@ -2027,6 +2056,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Reject { name, .. }) => tf("rp.apply.reject_why", &[name]),
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
+                Some(Write::City(c)) => c.what(),
                 None => String::new(),
             };
             // The form's first lines go on to the next («Далее»); experience may be left empty, and a
@@ -3222,6 +3252,7 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             let done = tf("rp.biz.hired", &[&super::rp::passport_text(&number)]);
             ("rp_biz_hire", vec![("id", id.clone()), ("passport", number), ("role", (*role).to_owned())], done)
         }
+        Write::City(c) => return citylife::write_order(c, &text),
     })
 }
 
@@ -3283,6 +3314,11 @@ fn title(page: Page) -> &'static str {
         Page::Services | Page::Service => "rp.services",
         Page::MyApply => "rp.myapply",
         Page::Application | Page::InterviewWhen | Page::InterviewWhere => "rp.apply.list",
+        Page::News | Page::NewsItem | Page::AdCat => "rp.city.news",
+        Page::NewsDesk | Page::AdOne => "rp.city.desk",
+        Page::Bank | Page::Loan | Page::Savings => "rp.city.bank",
+        Page::Work | Page::WorkCall => "rp.city.work",
+        Page::Nav => "rp.city.nav",
     })
 }
 
@@ -3410,6 +3446,11 @@ fn back(s: &mut State) {
         Page::Application => go(m, Page::Applications),
         Page::InterviewWhen => go(m, Page::Application),
         Page::InterviewWhere => go(m, Page::InterviewWhen),
+        Page::News | Page::Bank | Page::Work | Page::Nav => go(m, Page::Phone),
+        Page::NewsItem | Page::AdCat | Page::NewsDesk => go(m, Page::News),
+        Page::AdOne => go(m, Page::NewsDesk),
+        Page::Loan | Page::Savings => go(m, Page::Bank),
+        Page::WorkCall => go(m, Page::Work),
         _ => go(m, Page::Main),
     }
 }
@@ -3508,7 +3549,10 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::BizManage => ("rp_biz_manage", of()),
         Page::Inventory => ("rp_inventory", Vec::new()),
         Page::Supply => ("rp_supply_orders", Vec::new()),
-        _ => return None,
+        _ => match citylife::asks(page) {
+            "" => return None,
+            ask => (ask, Vec::new()),
+        },
     })
 }
 
@@ -3713,6 +3757,10 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             } else {
                 m.charges_picked.push(code);
             }
+        }
+        Kind::CityPick(page, r) => {
+            m.city_pick = Some(r);
+            go(m, page);
         }
         Kind::WriteTo(w) => {
             m.write = Some(w);
@@ -7922,5 +7970,75 @@ mod tests {
             std::fs::write(dir.join(format!("{name}.bmp")), super::super::tests::bmp(w, h, &shown)).unwrap();
         }
         larp_core::i18n::set_language(None);
+    }
+
+    /// The phone's apps of the city's life (rp-city-life): shown where the server has them, their
+    /// rows send the right orders.
+    #[test]
+    fn the_phones_news_bank_work_and_navigator() {
+        use linkomods::CityRow;
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let row_of = |r: &[(&str, &str)], section: &'static str| CityRow { section, kv: r.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.phone = true;
+            let c = &mut rp.city;
+            for (k, v) in [("news_seq", "3"), ("news_ad_price", "250"), ("news_ad_wait_min", "15"), ("bank_app", "1"), ("bank_score", "500"), ("bank_grade", "C"), ("bank_max", "7500"), ("nav", "2"), ("work_service", "police"), ("work_calls", "1"), ("event", "1")] {
+                c.keys.push((k.into(), v.into()));
+            }
+            c.rows = vec![
+                row_of(&[("id", "news3"), ("n", "3"), ("kind", "ad"), ("cat", "sale"), ("text", "Продам седан"), ("author", "Анна"), ("passport", "222222"), ("at", "1")], "rp_news"),
+                row_of(&[("id", "ev7"), ("title", "Раздача"), ("place", "Площадь"), ("left_s", "300"), ("reward", "1500"), ("dist_m", "800")], "rp_event"),
+                row_of(&[("days", "7"), ("rate", "12"), ("rate_secured", "6")], "rp_loan_term"),
+                row_of(&[("id", "property:flat_1"), ("name", "Квартира"), ("max", "30000")], "rp_pledge"),
+                row_of(&[("days", "7"), ("rate_bp", "400")], "rp_savings_term"),
+                row_of(&[("id", "call4"), ("n", "4"), ("service", "police"), ("name", "Пётр"), ("text", "Ограбление"), ("dist_m", "300")], "rp_work_call"),
+                row_of(&[("id", "atm_downtown"), ("kind", "atm"), ("name", "Банкомат"), ("dist_m", "2500")], "rp_nav"),
+                row_of(&[("id", "bank_downtown"), ("kind", "bank"), ("name", "Банк"), ("dist_m", "90")], "rp_nav"),
+            ];
+        }
+        go(&mut s.menu.look.player, Page::Phone);
+        let pages: Vec<Page> = list(&s, &l).iter().filter_map(|r| if let Kind::Go(p) = r.kind { Some(p) } else { None }).collect();
+        for p in [Page::News, Page::Bank, Page::Work, Page::Nav] {
+            assert!(pages.contains(&p), "{p:?} on the phone");
+        }
+        // News: an ad's category, the event marked, an ad answered by SMS.
+        go(&mut s.menu.look.player, Page::News);
+        let r = list(&s, &l);
+        assert!(r.iter().any(|x| matches!(&x.kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys.contains(&("id", "ev7".to_owned())))));
+        let item = r.iter().find_map(|x| if let Kind::CityPick(Page::NewsItem, row) = &x.kind { Some(row.clone()) } else { None }).unwrap();
+        s.menu.look.player.city_pick = Some(item);
+        go(&mut s.menu.look.player, Page::NewsItem);
+        assert!(list(&s, &l).iter().any(|x| matches!(&x.kind, Kind::WriteTo(Write::Sms { to, .. }) if to == "222222")));
+        // An ad typed goes as `rp_ad_submit` with its category.
+        let w = Write::City(citylife::CityWrite::Ad { cat: "sale".into() });
+        let (cmd, keys, _) = write_order(&w, "продам седан").unwrap();
+        assert_eq!((cmd, keys), ("rp_ad_submit", vec![("cat", "sale".to_owned()), ("text", "Продам седан".to_owned())]));
+        let (cmd, keys, _) = write_order(&Write::City(citylife::CityWrite::News { here: true }), "пожар: горит склад").unwrap();
+        assert_eq!((cmd, keys[0].1.as_str(), keys[1].1.as_str(), keys[2].1.as_str()), ("rp_news_post", "Пожар", "Горит склад", "1"));
+        // The bank: a loan of 7 days without a pledge and against the flat; over the limit refused.
+        go(&mut s.menu.look.player, Page::Loan);
+        let loans: Vec<_> = list(&s, &l).into_iter().filter_map(|x| if let Kind::WriteTo(Write::City(w)) = x.kind { Some(w) } else { None }).collect();
+        assert_eq!(loans.len(), 2);
+        let (cmd, keys, _) = write_order(&Write::City(loans[1].clone()), "20 000").unwrap();
+        assert_eq!((cmd, keys.len()), ("rp_loan_take", 3));
+        assert!(write_order(&Write::City(loans[0].clone()), "9000").is_err());
+        // Work: the call taken; the navigator nearest first, a mark on the place.
+        go(&mut s.menu.look.player, Page::Work);
+        let call = list(&s, &l).iter().find_map(|x| if let Kind::CityPick(Page::WorkCall, row) = &x.kind { Some(row.clone()) } else { None }).unwrap();
+        s.menu.look.player.city_pick = Some(call);
+        go(&mut s.menu.look.player, Page::WorkCall);
+        assert!(list(&s, &l).iter().any(|x| matches!(&x.kind, Kind::RpAct { cmd: "rp_call_accept", keys, .. } if keys == &vec![("id", "4".to_owned())])));
+        go(&mut s.menu.look.player, Page::Nav);
+        let nav = list(&s, &l);
+        assert_eq!(nav[0].label, "Банк");
+        assert!(matches!(&nav[0].kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys == &vec![("what", "place".to_owned()), ("id", "bank_downtown".to_owned())]));
+        // Back: the app's page, then the phone.
+        back(&mut s);
+        assert_eq!(s.menu.look.player.page, Page::Phone);
     }
 }

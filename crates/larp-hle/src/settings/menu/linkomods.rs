@@ -473,6 +473,11 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) careers: Vec<RpCareer>,
     pub(in crate::settings) services: Vec<RpService>,
     pub(in crate::settings) my_apply: RpMyApply,
+    /// LinkoArts (server-core's city's life, rp-city-life, 15 Dec 2026): the news, the bank's
+    /// loans and savings, the city's events, calls to one's service, the navigator, as the
+    /// server's `rp_panel` parts give them (`news_*`, `bank_*`, `loan*`, `savings_*`, `event*`,
+    /// `work_*`, `my_call*`, `nav`; [`RpCity::SECTIONS`]).
+    pub(in crate::settings) city: RpCity,
 }
 
 /// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
@@ -837,6 +842,79 @@ pub(in crate::settings) struct RpMyApply {
     pub(in crate::settings) result_title: String,
     pub(in crate::settings) result_reason: String,
     pub(in crate::settings) result_at: Option<u64>,
+}
+
+/// One entry of a section of the city's life, its keys as the mod wrote them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct CityRow {
+    pub(in crate::settings) section: &'static str,
+    pub(in crate::settings) kv: Vec<(String, String)>,
+}
+
+impl CityRow {
+    pub(in crate::settings) fn get(&self, k: &str) -> &str {
+        self.kv.iter().find(|(x, _)| x == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    pub(in crate::settings) fn num(&self, k: &str) -> Option<i64> {
+        self.get(k).parse().ok()
+    }
+
+    pub(in crate::settings) fn flag(&self, k: &str) -> bool {
+        self.get(k) == "1"
+    }
+}
+
+/// The city's life: its keys of `[rp]` and its sections' entries, in the file's order.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCity {
+    pub(in crate::settings) keys: Vec<(String, String)>,
+    pub(in crate::settings) rows: Vec<CityRow>,
+}
+
+impl RpCity {
+    pub(in crate::settings) const SECTIONS: [&'static str; 13] = [
+        "rp_news",
+        "rp_ad_review",
+        "rp_news_review",
+        "rp_loan_term",
+        "rp_pledge",
+        "rp_loan_pay",
+        "rp_savings_term",
+        "rp_savings",
+        "rp_credit",
+        "rp_event",
+        "rp_work_call",
+        "rp_nav",
+        "rp_nav_more",
+    ];
+
+    /// The section of a `[rp_…]` line, when it is one of the city's.
+    pub(in crate::settings) fn section(line: &str) -> Option<&'static str> {
+        let name = line.strip_prefix('[')?.strip_suffix(']')?;
+        Self::SECTIONS.iter().copied().find(|s| *s == name)
+    }
+
+    /// Whether a key of `[rp]` is the city's.
+    pub(in crate::settings) fn is_key(k: &str) -> bool {
+        ["news_", "bank_", "loan", "savings_", "event", "work_", "my_call", "nav"].iter().any(|p| k.starts_with(p))
+    }
+
+    pub(in crate::settings) fn get(&self, k: &str) -> &str {
+        self.keys.iter().find(|(x, _)| x == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    pub(in crate::settings) fn num(&self, k: &str) -> Option<i64> {
+        self.get(k).parse().ok()
+    }
+
+    pub(in crate::settings) fn flag(&self, k: &str) -> bool {
+        self.get(k) == "1"
+    }
+
+    pub(in crate::settings) fn rows<'a>(&'a self, section: &'a str) -> impl Iterator<Item = &'a CityRow> + 'a {
+        self.rows.iter().filter(move |r| r.section == section)
+    }
 }
 
 /// A car the dealer sells (`[rp_car]`).
@@ -1875,6 +1953,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_service";
                 continue;
             }
+            _ if RpCity::section(line).is_some() => {
+                let name = RpCity::section(line).unwrap_or_default();
+                lobby.rp.get_or_insert_with(Rp::default).city.rows.push(CityRow { section: name, kv: Vec::new() });
+                section = "rp_city";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -2168,7 +2252,14 @@ fn parse_lobby(text: &str) -> Lobby {
                     "biz_rob_left_s" => r.biz_rob_left_s = number(&v),
                     "inventory_max" => r.inventory_max = number(&v),
                     "supply_mine" => r.supply_mine = v,
+                    _ if RpCity::is_key(k) => r.city.keys.push((k.to_owned(), whole())),
                     _ => {}
+                }
+            }
+            ("rp_city", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                if let Some(row) = lobby.rp.as_mut().and_then(|r| r.city.rows.last_mut()) {
+                    row.kv.push((k.to_owned(), whole));
                 }
             }
             ("rp_job_kind", _) => {
@@ -4197,5 +4288,27 @@ mod tests {
         assert_eq!(changed, "# Kerosene Multi\r\nenabled=1\r\nname = Ann\r\n");
         let added = ini_set("a=1\n", "hud_key", "f3");
         assert_eq!(added, "a=1\nhud_key=f3\n");
+    }
+
+    /// The city's life (server-core rp-city-life, 15 Dec 2026): its keys of `[rp]` and its
+    /// sections, whatever else is around them.
+    #[test]
+    fn the_city_lifes_keys_and_sections_are_kept_as_written() {
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nbank=4500\nbank_app=1\nbank_score=510\nbank_grade=C\nloan=3\nloan_left=7840\nnews_seq=12\nevent=1\nnav=40\n\
+             [rp_news]\nid=news12\nkind=ad\ntext=Продам = седан\npassport=222222\n[rp_nav]\nid=bank_downtown\nkind=bank\nname=Банк\ndist_m=120\n\
+             [rp_member]\nuid=5\nname=Ия\n[rp_loan_pay]\nn=1\namount=1120\npaid=0\nlate=1\n",
+        )
+        .rp
+        .unwrap();
+        assert_eq!(rp.bank, Some(4500));
+        let c = &rp.city;
+        assert_eq!((c.flag("bank_app"), c.num("bank_score"), c.get("bank_grade"), c.num("loan_left")), (true, Some(510), "C", Some(7840)));
+        assert_eq!((c.num("news_seq"), c.num("event"), c.num("nav")), (Some(12), Some(1), Some(40)));
+        let news: Vec<_> = c.rows("rp_news").collect();
+        assert_eq!((news.len(), news[0].get("text"), news[0].get("passport")), (1, "Продам = седан", "222222"));
+        assert_eq!(c.rows("rp_nav").next().unwrap().num("dist_m"), Some(120));
+        assert!(c.rows("rp_loan_pay").next().unwrap().flag("late"));
+        assert_eq!(rp.members.len(), 1);
     }
 }
