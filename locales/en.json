@@ -1492,6 +1492,7 @@
         "rp.car_shop.sub": "Buy a car for $ or sell yours",
         "rp.car.bought": "{0} is yours: it is in the garage.",
         "rp.car.none": "The dealer has nothing yet.",
+        "rp.list.loading": "Loading the list from the server…",
         "rp.car.sell_head": "Sell yours",
         "rp.car.sold": "{0} sold.",
         "rp.garage.slots": "Garage places",

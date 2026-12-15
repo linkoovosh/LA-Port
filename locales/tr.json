@@ -1492,6 +1492,7 @@
         "rp.car_shop.sub": "$ ile araç al veya kendini sat",
         "rp.car.bought": "{0} sizin: garajda.",
         "rp.car.none": "Galeri henüz boş.",
+        "rp.list.loading": "Liste sunucudan yükleniyor…",
         "rp.car.sell_head": "Kendininkini sat",
         "rp.car.sold": "{0} satıldı.",
         "rp.garage.slots": "Garaj yeri",

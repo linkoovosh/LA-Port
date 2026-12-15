@@ -1494,6 +1494,7 @@
         "rp.car_shop.sub": "用 $ 買車或賣掉你的車",
         "rp.car.bought": "{0} 歸你了：在車庫裡。",
         "rp.car.none": "經銷商暫無車輛。",
+        "rp.list.loading": "正在從伺服器載入清單…",
         "rp.car.sell_head": "賣掉你的車",
         "rp.car.sold": "{0} 已售出。",
         "rp.garage.slots": "車庫車位",

@@ -1495,6 +1495,7 @@
         "rp.car_shop.sub": "Auto für $ kaufen oder deins verkaufen",
         "rp.car.bought": "{0} gehört dir: sie steht in der Garage.",
         "rp.car.none": "Das Autohaus hat noch nichts.",
+        "rp.list.loading": "Liste wird vom Server geladen…",
         "rp.car.sell_head": "Deins verkaufen",
         "rp.car.sold": "{0} verkauft.",
         "rp.garage.slots": "Garagenplätze",

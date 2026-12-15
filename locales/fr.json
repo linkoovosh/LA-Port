@@ -1495,6 +1495,7 @@
         "rp.car_shop.sub": "Acheter une voiture en $ ou vendre la vôtre",
         "rp.car.bought": "{0} est à vous : au garage.",
         "rp.car.none": "Le concessionnaire est encore vide.",
+        "rp.list.loading": "Chargement de la liste depuis le serveur…",
         "rp.car.sell_head": "Vendre la vôtre",
         "rp.car.sold": "{0} vendue.",
         "rp.garage.slots": "Places de garage",

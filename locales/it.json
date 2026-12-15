@@ -1492,6 +1492,7 @@
         "rp.car_shop.sub": "Compra un'auto in $ o vendi la tua",
         "rp.car.bought": "{0} è tua: è in garage.",
         "rp.car.none": "Il concessionario è ancora vuoto.",
+        "rp.list.loading": "Caricamento dell'elenco dal server…",
         "rp.car.sell_head": "Vendi la tua",
         "rp.car.sold": "{0} venduta.",
         "rp.garage.slots": "Posti in garage",

@@ -78,6 +78,9 @@ const NO_ASK_UP_TO: i64 = 5;
 
 /// How long the server is waited for, and how long «Готово» stays before the menu shuts.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
+/// How long an empty list of the server's (property, garage, car dealer) is said as loading
+/// after it was asked for: the mod writes the answer within a second or two.
+const LIST_WAIT: Duration = Duration::from_secs(8);
 const DONE_FOR: Duration = Duration::from_millis(600);
 
 /// The pages of the menu.
@@ -334,6 +337,9 @@ pub(in crate::settings) struct Menu {
     /// An RP order of the jobs' and papers' rows waiting for the server: its id, command, what to
     /// say when it is done, since when.
     rp_asked: Option<(u64, &'static str, String, Instant)>,
+    /// When the server's list of the page opened (property, garage, car dealer) was last asked
+    /// for: until it comes, or for [`LIST_WAIT`], an empty list is said as loading.
+    list_asked: Option<Instant>,
     /// A row that costs money pressed once: pressed again within [`PAY_AGAIN`] it is sent.
     rp_confirm: Option<(Kind, Instant)>,
     /// The admin's panel: the player and the report looked at, when the lists were last asked
@@ -346,6 +352,9 @@ pub(in crate::settings) struct Menu {
     grant_seen: String,
     /// An RP server's raising of another player, waiting for the server.
     revive_asked: Option<(u64, Instant)>,
+    /// «Показать на карте»: the mod puts the mark itself (nothing goes to the server), so it is
+    /// said at once and only a refusal is said after.
+    mark_asked: Option<(u64, Instant)>,
     /// The last passport shown to this player that was said (`[rp_passport_shown] seq`); `None`
     /// before the status was first read (the one there then was shown before this game).
     shown_seq: Option<u64>,
@@ -1411,6 +1420,12 @@ fn days_hours(s: i64) -> String {
 
 /// The rows of the property, the garage, the RP map and how to play on RP.
 fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+    // The lists come only when asked for (each time the page opens): until then an empty one is
+    // not yet the server's word.
+    let empty = |none: &str| {
+        let loading = m.list_asked.is_some_and(|at| at.elapsed() < LIST_WAIT);
+        Row { dim: true, ..row(t(if loading { "rp.list.loading" } else { none }), "", Kind::Info) }
+    };
     let mark = |what: &str, id: &str, name: &str| Row {
         icon: "pin",
         ..row(t("rp.mark"), "", act("rp_mark", vec![("what", what.to_owned()), ("id", id.to_owned())], false, tf("rp.mark.set", &[&name])))
@@ -1453,7 +1468,7 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 });
             }
             if out.is_empty() {
-                out.push(Row { dim: true, ..row(t("rp.property.none"), "", Kind::Info) });
+                out.push(empty("rp.property.none"));
             }
             out
         }
@@ -1520,7 +1535,7 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 })
                 .collect();
             if out.is_empty() {
-                out.push(Row { dim: true, ..row(t("rp.garage.none"), "", Kind::Info) });
+                out.push(empty("rp.garage.none"));
             }
             if let (Some(used), Some(slots)) = (rp.garage_used, rp.garage_slots) {
                 out.insert(0, Row { icon: "building", dim: used >= slots, ..row(t("rp.garage.slots"), tf("rp.garage.slots_value", &[&used, &slots]), Kind::Info) });
@@ -1547,7 +1562,7 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 });
             }
             if out.is_empty() {
-                out.push(Row { dim: true, ..row(t("rp.car.none"), "", Kind::Info) });
+                out.push(empty("rp.car.none"));
             }
             let mut head = Some(t("rp.car.sell_head").to_owned());
             for v in rp.vehicles.iter().filter(|v| v.sell_price.is_some()) {
@@ -2179,6 +2194,18 @@ fn chips(m: &Menu, list: &[Perk]) -> Vec<(String, usize)> {
     out
 }
 
+/// An RP order handed to the mod: what to say now, and what to wait for.
+fn rp_sent(m: &mut Menu, id: u64, cmd: &'static str, done: String) -> String {
+    if cmd == "rp_mark" {
+        // The mod marks the map itself, at once: no server to wait for.
+        m.mark_asked = Some((id, Instant::now()));
+        done
+    } else {
+        m.rp_asked = Some((id, cmd, done, Instant::now()));
+        t("rp.going").to_owned()
+    }
+}
+
 /// Enter on a row.
 fn choose(s: &mut State, kind: Kind, a: &Account) {
     let m = &mut s.menu.look.player;
@@ -2194,8 +2221,8 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Page::Property => "rp_properties",
                 _ => "",
             };
-            if !ask.is_empty() {
-                let _ = linkomods::multi_command(ask, &[]);
+            if !ask.is_empty() && linkomods::multi_command(ask, &[]).is_ok() {
+                m.list_asked = Some(Instant::now());
             }
         }
         Kind::GiveTo(uid, name) => {
@@ -2246,10 +2273,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.rp_confirm = None;
             let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
             s.menu.note = Some(match linkomods::multi_command(cmd, &pairs) {
-                Ok(id) => {
-                    m.rp_asked = Some((id, cmd, done, Instant::now()));
-                    t("rp.going").to_owned()
-                }
+                Ok(id) => rp_sent(m, id, cmd, done),
                 Err(e) => e,
             });
         }
@@ -3205,6 +3229,20 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             .or_else(|| (now.saturating_duration_since(since) >= ANSWER_WAIT).then(|| Err(super::rp::refusal("timeout"))));
         if got.is_some() {
             s.menu.look.player.revive_asked = None;
+        }
+        if let Some(Err(why)) = got {
+            if s.menu.look.player.open {
+                s.menu.note = Some(why);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), why, now);
+            }
+        }
+    }
+    // A mark on the map: said when pressed; only the mod's refusal (`no_place`) is said after.
+    if let Some((id, since)) = s.menu.look.player.mark_asked {
+        let got = lobby.and_then(|l| super::rp::answer_of(l, id, "rp_mark"));
+        if got.is_some() || now.saturating_duration_since(since) >= ANSWER_WAIT {
+            s.menu.look.player.mark_asked = None;
         }
         if let Some(Err(why)) = got {
             if s.menu.look.player.open {
@@ -4988,6 +5026,55 @@ mod tests {
             s.menu.look.player.search = if page == Page::Write { "a".repeat(120) } else { String::new() };
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
+    }
+
+    #[test]
+    fn rp_lists_loading_and_the_mark_said_at_once() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        {
+            let rp = l.rp.as_mut().unwrap();
+            (rp.property, rp.garage) = (true, true);
+        }
+        let first = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a).into_iter().next().unwrap();
+        // The lists come only when asked for (the mod forgets them when it greets the server
+        // again): asked a moment ago and not here yet, an empty list is loading, not «nothing».
+        for (page, none) in [(Page::Property, "rp.property.none"), (Page::Garage, "rp.garage.none"), (Page::CarShop, "rp.car.none")] {
+            go(&mut s.menu.look.player, page);
+            s.menu.look.player.list_asked = Some(Instant::now());
+            let r = first(&s, &l);
+            assert_eq!((r.label.as_str(), r.dim, r.kind.clone()), (t("rp.list.loading"), true, Kind::Info), "{page:?}");
+            s.menu.look.player.list_asked = Instant::now().checked_sub(LIST_WAIT + Duration::from_secs(1));
+            assert_eq!(first(&s, &l).label, t(none), "{page:?}: no answer for long, the server has none");
+            s.menu.look.player.list_asked = None;
+            assert_eq!(first(&s, &l).label, t(none), "{page:?}: never asked");
+        }
+        // Asked, and here: the list.
+        go(&mut s.menu.look.player, Page::Property);
+        s.menu.look.player.list_asked = Some(Instant::now());
+        l.rp.as_mut().unwrap().properties = vec![linkomods::RpProperty { id: "h1".into(), name: "Дом".into(), kind: "house".into(), price: 1, ..Default::default() }];
+        assert!(matches!(first(&s, &l).kind, Kind::PropertyPick(p) if p.id == "h1"));
+        // «Показать на карте»: the mod's own, said at once; nothing waits for the server.
+        let said = rp_sent(&mut s.menu.look.player, 71, "rp_mark", "Метка на карте: Дом.".into());
+        assert_eq!(said, "Метка на карте: Дом.");
+        assert_eq!(s.menu.look.player.rp_asked, None);
+        assert!(matches!(s.menu.look.player.mark_asked, Some((71, _))));
+        // The mod's ok: nothing more said.
+        s.menu.note = Some(said);
+        l.rp.as_mut().unwrap().answer = "71:rp_mark:ok".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!((s.menu.look.player.mark_asked, s.menu.note.as_deref()), (None, Some("Метка на карте: Дом.")));
+        // Its refusal: said.
+        let _ = rp_sent(&mut s.menu.look.player, 72, "rp_mark", "Метка на карте: Дом.".into());
+        l.rp.as_mut().unwrap().answer = "72:rp_mark:error:no_place".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!(s.menu.look.player.mark_asked, None);
+        assert_eq!(s.menu.note, Some(super::super::rp::refusal("no_place")));
+        // A server's order still waits for the server.
+        assert_eq!(rp_sent(&mut s.menu.look.player, 73, "rp_property_buy", "куплено".into()), t("rp.going"));
+        assert!(matches!(s.menu.look.player.rp_asked, Some((73, "rp_property_buy", _, _))));
     }
 
     #[test]

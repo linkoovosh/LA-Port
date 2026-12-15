@@ -1493,6 +1493,7 @@
         "rp.car_shop.sub": "Compra un coche por $ o vende el tuyo",
         "rp.car.bought": "{0} es tuyo: está en el garaje.",
         "rp.car.none": "El concesionario aún está vacío.",
+        "rp.list.loading": "Cargando la lista del servidor…",
         "rp.car.sell_head": "Vender el tuyo",
         "rp.car.sold": "{0} vendido.",
         "rp.garage.slots": "Plazas de garaje",
