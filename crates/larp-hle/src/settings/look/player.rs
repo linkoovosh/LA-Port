@@ -1383,7 +1383,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
 }
 
 /// The order the RP map's places are listed in, by kind (the others after, as they come).
-const PLACE_KINDS: [&str; 14] = ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "home", "shop", "bank", "spawn"];
+const PLACE_KINDS: [&str; 16] = ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "dealer", "home", "shop", "bank", "jail", "spawn"];
 
 /// A place's kind in words: F10's own for those it knows, else the mod's `kind_title`, else as is.
 fn place_kind(p: &linkomods::RpPlace) -> String {
@@ -5066,6 +5066,9 @@ mod tests {
         assert_eq!(now[1].head.as_deref(), Some(t("rp.place.hospital")));
         assert_eq!(now[2].head, None);
         assert_eq!(now[3].head.as_deref(), Some("Причалы"));
+        // server-core's own kinds: the dealer and the jail in F10's words, before the homes and after.
+        let kind = |k: &str| place_kind(&linkomods::RpPlace { kind: k.into(), ..Default::default() });
+        assert_eq!((kind("dealer"), kind("jail")), (t("rp.place.dealer").to_owned(), t("rp.place.jail").to_owned()));
         assert!(matches!(&now[1].kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys == &vec![("what", "place".to_owned()), ("id", "p1".to_owned())]));
         // How to play: F10's keys, E unless the mod names its own, the tips.
         go(&mut s.menu.look.player, Page::HowTo);
