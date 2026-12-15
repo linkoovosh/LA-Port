@@ -212,7 +212,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     (
         "look.tab.frames",
         &[
-            ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend"]),
+            ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend", "+defer_lists"]),
             ("look.section.compat", &["+mfg_unlocker"]),
             ("look.section.latency", &["reflex", "antilag2"]),
             ("look.section.blur", &["motion_blur", "motion_blur_limit", "motion_blur_scale"]),

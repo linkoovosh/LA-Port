@@ -190,6 +190,13 @@ pub(super) const STARTS: &[Start] = &[
     // LinkoArts: every picture waits for the screen's refresh (`LARP_NO_TEARING=1`): no tearing on a
     // screen without G-SYNC or FreeSync, most seen with frame generation's several pictures a frame.
     Start { key: "vsync", store: Store::Menu, values: OFF_ON, first: Some("LARP_NO_TEARING") },
+    // LinkoArts (0.48.21): VODKA's deferred lists; Авто = on while frame generation is off.
+    Start {
+        key: "defer_lists",
+        store: Store::Menu,
+        values: &[("auto", "menu.choice.auto"), ("1", "menu.choice.on"), ("0", "menu.choice.off")],
+        first: Some("LARP_DEFER_LISTS"),
+    },
     Start {
         key: "stream_budget",
         store: Store::Menu,
@@ -1032,6 +1039,14 @@ mod tests {
         assert_eq!(val("vsync", "1"), Some("1"));
         assert_eq!(val("vsync", "on"), Some("1"));
         assert_eq!(val("vsync", "0"), Some("0"));
+
+        // LARP_DEFER_LISTS: auto (the default, frame generation decides), 1 / on, 0 / off.
+        assert_eq!(by_key("defer_lists").values[0].0, "auto", "auto by default");
+        assert_eq!(val("defer_lists", "auto"), Some("auto"));
+        assert_eq!(val("defer_lists", "1"), Some("1"));
+        assert_eq!(val("defer_lists", "on"), Some("1"));
+        assert_eq!(val("defer_lists", "0"), Some("0"));
+        assert_eq!(val("defer_lists", "off"), Some("0"));
 
         assert_eq!(val("mfg_unlocker", "1"), Some("1"));
         assert_eq!(val("mfg_unlocker", "true"), Some("1"));

@@ -283,6 +283,8 @@
         "look.start.stream_budget.label": "Budget de streaming",
         "look.start.stretch.about": "Remplit toute la fenêtre au lieu de garder les proportions avec des bandes.",
         "look.start.stretch.label": "Étirer à la fenêtre",
+        "look.start.defer_lists.about": "Les listes de commandes de la carte graphique sont écrites par nos threads plutôt que par ceux du jeu : plus d'images là où le processeur est freiné par leur enregistrement. Auto : activé tant que la génération d'images est désactivée (avec elle, il y a moins d'images), et désactivé pour un démarrage après un plantage avec lui. Prend effet au prochain démarrage.",
+        "look.start.defer_lists.label": "Enregistrement multithread des commandes",
         "look.start.vsync.about": "Chaque image attend le rafraîchissement de l'écran : l'image ne se déchire pas. À activer si vous voyez des déchirures sur un écran sans G-SYNC ni FreeSync, surtout avec la génération d'images. Un peu plus de latence. Prend effet au prochain lancement.",
         "look.start.vsync.label": "Synchronisation verticale",
         "look.start.vehicle_auto_center.about": "La caméra revient derrière le véhicule après un mouvement de souris.",

@@ -280,6 +280,8 @@
         "look.start.stream_budget.label": "Akış bütçesi",
         "look.start.stretch.about": "Oranını şeritlerle korumak yerine tüm pencereyi görüntüyle doldurur.",
         "look.start.stretch.label": "Pencereye uzat",
+        "look.start.defer_lists.about": "Ekran kartının komut listelerini oyunun iş parçacıkları yerine bizimkiler yazar: işlemcinin kayıtta takıldığı yerlerde daha çok kare. Otomatik: kare üretimi kapalıyken açık (onunla kare sayısı düşer) ve onunla bir çökmeden sonra bir başlatma boyunca kapalı. Bir sonraki başlatmada geçerli olur.",
+        "look.start.defer_lists.label": "Çok iş parçacıklı komut kaydı",
         "look.start.vsync.about": "Her kare ekranın yenilenmesini bekler, görüntü yırtılmaz. G-SYNC veya FreeSync olmayan bir ekranda, çoğunlukla kare oluşturma ile yırtılma görürseniz açın. Gecikme biraz artar. Bir sonraki başlatmada geçerli olur.",
         "look.start.vsync.label": "Dikey senkronizasyon",
         "look.start.vehicle_auto_center.about": "Fareyle hareket ettirildikten sonra kamera aracın arkasına döner.",

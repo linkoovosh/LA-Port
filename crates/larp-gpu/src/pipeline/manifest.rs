@@ -51,7 +51,7 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 42] = [
+const RUNTIME_ONLY: [&str; 43] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -98,6 +98,7 @@ const RUNTIME_ONLY: [&str; 42] = [
     "LARP_LIST_GUARDS",
     "LARP_NO_TEARING",
     "LARP_D3D12_DRED",
+    "LARP_DEFER_LISTS",
     // The CPU convolution reverb's bypass (`larp_hle` `dsp`) and the title's
     // recording-thread count (`apps/larp` `subrender`): neither reaches a
     // pipeline's description, so live A/B of either keeps the manifest.
@@ -887,7 +888,7 @@ mod tests {
                 "LARP_COMMITTED_RT_PLACED_TEST={value} changed the identity"
             );
             // LinkoArts' switches of 0.48.19 keep it too.
-            for name in ["LARP_FG_FLIGHT", "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_NO_TEARING", "LARP_D3D12_DRED"] {
+            for name in ["LARP_FG_FLIGHT", "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_NO_TEARING", "LARP_D3D12_DRED", "LARP_DEFER_LISTS"] {
                 assert_eq!(with(Some((name, value))), base, "{name}={value} changed the identity");
             }
         }

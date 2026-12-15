@@ -280,6 +280,8 @@
         "look.start.stream_budget.label": "Streaming budget",
         "look.start.stretch.about": "Fills the whole window with the picture instead of keeping its shape with bars.",
         "look.start.stretch.label": "Stretch to the window",
+        "look.start.defer_lists.about": "The graphics card's command lists are written by threads of ours instead of the game's: more frames where the processor is held up recording them. Auto: on while frame generation is off (with it there are fewer frames), and off for one start after a crash with it. Takes effect at the next start.",
+        "look.start.defer_lists.label": "Multithreaded command recording",
         "look.start.vsync.about": "Every picture waits for the screen's refresh, so the image does not tear. Turn it on if you see tearing on a screen without G-SYNC or FreeSync, most often with frame generation. A little more latency. Takes effect at the next start.",
         "look.start.vsync.label": "Vertical sync",
         "look.start.vehicle_auto_center.about": "The camera turns back behind the vehicle after the mouse moves it.",

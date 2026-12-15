@@ -279,6 +279,8 @@
         "look.start.stream_budget.label": "Limite de streaming",
         "look.start.stretch.about": "Preenche toda a janela com a imagem em vez de manter a proporção com barras.",
         "look.start.stretch.label": "Esticar para a janela",
+        "look.start.defer_lists.about": "As listas de comandos da placa de vídeo são escritas por threads nossas em vez das do jogo: mais quadros onde o processador fica preso gravando-as. Auto: ligado enquanto a geração de quadros estiver desligada (com ela há menos quadros), e desligado por uma inicialização após um travamento com ele. Vale na próxima inicialização.",
+        "look.start.defer_lists.label": "Gravação de comandos multithread",
         "look.start.vsync.about": "Cada imagem espera a atualização da tela e a imagem não se rasga. Ative se vir cortes numa tela sem G-SYNC nem FreeSync, principalmente com geração de quadros. Um pouco mais de latência. Vale a partir da próxima inicialização.",
         "look.start.vsync.label": "Sincronização vertical",
         "look.start.vehicle_auto_center.about": "A câmera volta para trás do veículo depois que o mouse a move.",

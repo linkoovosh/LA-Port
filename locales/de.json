@@ -283,6 +283,8 @@
         "look.start.stream_budget.label": "Streaming-Budget",
         "look.start.stretch.about": "Füllt das ganze Fenster mit dem Bild, statt das Seitenverhältnis mit Balken zu halten.",
         "look.start.stretch.label": "An Fenster strecken",
+        "look.start.defer_lists.about": "Die Befehlslisten der Grafikkarte schreiben eigene Threads statt der des Spiels: mehr Bilder, wo der Prozessor beim Aufzeichnen bremst. Auto: an, solange die Bildgenerierung aus ist (mit ihr gibt es weniger Bilder), und nach einem Absturz damit für einen Start aus. Gilt ab dem nächsten Start.",
+        "look.start.defer_lists.label": "Mehrkern-Befehlsaufzeichnung",
         "look.start.vsync.about": "Jedes Bild wartet auf die Bildwiederholung des Bildschirms, das Bild reißt nicht. Einschalten, wenn auf einem Bildschirm ohne G-SYNC oder FreeSync Risse zu sehen sind, meist mit Frame Generation. Etwas mehr Latenz. Gilt ab dem nächsten Start.",
         "look.start.vsync.label": "Vertikale Synchronisierung",
         "look.start.vehicle_auto_center.about": "Die Kamera dreht nach Mausbewegung zurück hinter das Fahrzeug.",

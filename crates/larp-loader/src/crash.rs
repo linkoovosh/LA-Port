@@ -701,6 +701,16 @@ fn stacks_at_kill() -> bool {
         && !DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// LinkoArts: told of an unhandled exception after it is reported ([`on_unhandled`]).
+static ON_UNHANDLED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// LinkoArts: `f` is called on the faulting thread once an unhandled exception that ends the
+/// process has been reported (`larp_gpu::lastrun::crashed`: the next run knows it crashed). It
+/// must not wait for a lock. The first call stands.
+pub fn on_unhandled(f: fn()) {
+    let _ = ON_UNHANDLED.set(f);
+}
+
 /// For an unhandled-exception filter: reports the exception that is about
 /// to end the process, and appends it to the crash log.
 ///
@@ -709,6 +719,9 @@ fn stacks_at_kill() -> bool {
 pub unsafe fn report_unhandled(info: *const EXCEPTION_POINTERS) {
     // SAFETY: forwarded from the caller.
     unsafe { report("unhandled exception", info, true) };
+    if let Some(f) = ON_UNHANDLED.get() {
+        f();
+    }
 }
 
 /// The bytes at `at` as hex, as many as the longest x86 instruction (15),

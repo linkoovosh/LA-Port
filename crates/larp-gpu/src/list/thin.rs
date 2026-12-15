@@ -38,9 +38,17 @@
 //! list through `with_state` / `host_list`, which wait until the stream so
 //! far is translated and give it the list of ours ([`for_external`]).
 //!
-//! `LARP_DEFER_LISTS=auto`: lists are written down, and whether threads of
-//! ours or the title's own translate them is tried and chosen while the
-//! title runs ([`adapt`]).
+//! `LARP_DEFER_LISTS=adapt` (VODKA's `auto`): lists are written down, and
+//! whether threads of ours or the title's own translate them is tried and
+//! chosen while the title runs ([`adapt`]).
+//!
+//! LinkoArts (0.48.21): on by default while frame generation is off
+//! ([`Asked::Rule`], F10 «Многопоточная запись команд» = Авто). With frame
+//! generation it was a loss (MVFG 2x: the title's frames fell from 34 to 18 on
+//! an RTX 4060, 12 Dec 2026), so it is off for a run that starts with frame
+//! generation, and the title's threads translate again while frame generation
+//! is turned on later in the run. After a run that crashed or lost the GPU with
+//! them, the next run does without (`crate::lastrun`), unless asked for.
 //!
 //! Translating threads: the logical processors less two, at most 8 (the
 //! best of 4, 8, 16 and 32 at a heavy spot; more contend inside
@@ -67,27 +75,72 @@ fn chunk() -> usize {
 /// more share the last.
 const MOST_THREADS: usize = 32;
 
-/// Whether list calls are only written down (`LARP_DEFER_LISTS=1`, with a
-/// host device).
+/// What `LARP_DEFER_LISTS` asks for (F10 «Многопоточная запись команд»).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// Unset, `auto`: on while frame generation is off, and not after a run
+    /// that ended badly with them (F10: Авто).
+    Rule,
+    /// `1`, `on`: always, threads of ours translating (F10: Вкл.).
+    On,
+    /// `0`, `off` and anything unknown: never (F10: Выкл.).
+    Off,
+    /// `adapt`: written down, who translates tried and chosen ([`adapt`]).
+    Adapt,
+}
+
+pub(crate) fn asked_from(value: Option<&str>) -> Asked {
+    match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        None | Some("" | "auto" | "rule") => Asked::Rule,
+        Some("1" | "on" | "true" | "yes") => Asked::On,
+        Some("adapt") => Asked::Adapt,
+        Some(_) => Asked::Off,
+    }
+}
+
+/// Whether the lists are written down this run, and why, for the log: as
+/// asked, frame generation asked for at the start (`fg`, frames generated to
+/// each of the title's) and whether the run before crashed or lost the GPU
+/// with them (`held`).
+pub(crate) fn decide(asked: Asked, fg: u32, held: bool) -> (bool, &'static str) {
+    match asked {
+        Asked::On => (true, "asked for (LARP_DEFER_LISTS=1, F10: on)"),
+        Asked::Adapt => (true, "asked for (LARP_DEFER_LISTS=adapt): who translates is tried while the title runs"),
+        Asked::Off => (false, "turned off (LARP_DEFER_LISTS=0, F10: off)"),
+        Asked::Rule if held => (
+            false,
+            "the last run with them crashed or lost the GPU: off for this run (F10 «Многопоточная запись команд» = on keeps them)",
+        ),
+        Asked::Rule if fg > 0 => (
+            false,
+            "frame generation is on at the start: off for this run (with MVFG 2x the title's frames fell from 34 to 18, 12 Dec 2026)",
+        ),
+        Asked::Rule => (true, "frame generation is off: on (F10 «Многопоточная запись команд» = off turns them off)"),
+    }
+}
+
+/// Whether list calls are only written down (`LARP_DEFER_LISTS`, [`decide`];
+/// with a host device). Said once, with why.
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
-        let auto = asked.as_deref() == Some("auto");
-        // On in VODKA by default; off in LinkoArts unless asked (`1`, `on`, `auto`): on an
-        // RTX 4060 it gave no frames over a CI build of 0.46, and with MVFG 2x the title's
-        // frames fell from 34 to 18 (12 Dec 2026).
-        let enabled = matches!(asked.as_deref(), Some("1" | "on" | "true" | "yes" | "auto"));
+        let asked = asked_from(std::env::var("LARP_DEFER_LISTS").ok().as_deref());
+        let held = asked == Asked::Rule && crate::lastrun::deferred_lists_held();
+        let (enabled, why) = decide(asked, crate::dlssfg::asked_count(), held);
         if !enabled {
+            tracing::info!("deferred lists (multithreaded list recording): off: {why}");
             return false;
         }
         // Asked for but no host device yet: said, so a tester does not take a run without it
         // for one with it (jfm1894 on #3863; every caller today comes after the device).
         if crate::host::host().is_none() {
-            tracing::warn!(asked = asked.as_deref(), "LARP_DEFER_LISTS asked for before the host device was made: off for this run");
+            tracing::warn!(?asked, "deferred lists asked for before the host device was made: off for this run");
             return false;
         }
-        let _ = AUTO.set(auto);
+        tracing::info!("deferred lists (multithreaded list recording): on: {why}");
+        let _ = AUTO.set(asked == Asked::Adapt);
+        let _ = RULE.set(asked == Asked::Rule);
+        crate::lastrun::deferred_lists();
         start();
         true
     })
@@ -95,10 +148,12 @@ pub(crate) fn on() -> bool {
 
 mod adapt;
 
-/// `LARP_DEFER_LISTS=auto` ([`adapt`]).
+/// `LARP_DEFER_LISTS=adapt` ([`adapt`]).
 static AUTO: OnceLock<bool> = OnceLock::new();
+/// [`Asked::Rule`]: threads of ours translate only while frame generation is off ([`frame`]).
+static RULE: OnceLock<bool> = OnceLock::new();
 /// Whether threads of ours translate what is handed over now (always with
-/// `LARP_DEFER_LISTS=1`; as [`adapt`] decides with `auto`).
+/// `LARP_DEFER_LISTS=1`; as [`adapt`] decides with `adapt`; by frame generation with the rule).
 static DEFERRING: AtomicBool = AtomicBool::new(true);
 static ADAPT: Mutex<Option<adapt::Adapt>> = Mutex::new(None);
 
@@ -107,8 +162,21 @@ fn deferring() -> bool {
 }
 
 /// A frame the title presented (`crate::host`'s meter): with
-/// `LARP_DEFER_LISTS=auto`, tells [`adapt`], which may switch who translates.
+/// `LARP_DEFER_LISTS=adapt`, tells [`adapt`], which may switch who translates;
+/// by [`Asked::Rule`], the title's threads translate while frame generation is
+/// on (turned on in the menu during the run).
 pub(crate) fn frame(now: std::time::Instant) {
+    if RULE.get().copied().unwrap_or(false) {
+        let ours = rule_ours(crate::dlssfg::asked_count(), crate::dlssfg::generated_each());
+        if DEFERRING.swap(ours, Relaxed) != ours {
+            tracing::info!(
+                "deferred lists: {} (frame generation {})",
+                if ours { "threads of ours translate again" } else { "the title's threads translate" },
+                if ours { "off" } else { "on" }
+            );
+        }
+        return;
+    }
     if !AUTO.get().copied().unwrap_or(false) {
         return;
     }
@@ -130,6 +198,12 @@ pub(crate) fn frame(now: std::time::Instant) {
             adapt::HOLD.as_secs(),
         );
     }
+}
+
+/// By [`Asked::Rule`]: whether threads of ours translate, from the frames asked
+/// to be generated and those generated now.
+fn rule_ours(asked: u32, generated: u32) -> bool {
+    asked == 0 && generated == 0
 }
 
 fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -706,7 +780,7 @@ fn start() {
             tracing::warn!(error = %e, "deferred lists: a thread less to translate them");
         }
     }
-    tracing::info!(threads = n, "deferred lists: list calls are written down and translated by threads of ours (LARP_DEFER_LISTS=1, or auto: as tried)");
+    tracing::info!(threads = n, "deferred lists: list calls are written down and translated by threads of ours (LARP_DEFER_LISTS: auto = while frame generation is off, 1 = always, adapt = as tried)");
 }
 
 /// The front of a title list whose calls are written down.
@@ -1656,6 +1730,39 @@ const MINE: [(usize, *const ()); 56] = [
     (73, super::ignored_state as *const ()),
     (124, super::ignored_state as *const ()),
 ];
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    /// 0.48.21: on by default only without frame generation, not after a bad run with them
+    /// unless asked for; F10's Вкл. / Выкл. and VODKA's tryout as asked.
+    #[test]
+    fn deferred_lists_follow_frame_generation_unless_asked() {
+        for v in [None, Some(""), Some("auto"), Some(" AUTO ")] {
+            assert_eq!(asked_from(v), Asked::Rule, "{v:?}");
+        }
+        for v in ["1", "on", "true", "yes"] {
+            assert_eq!(asked_from(Some(v)), Asked::On, "{v}");
+        }
+        for v in ["0", "off", "no", "nonsense"] {
+            assert_eq!(asked_from(Some(v)), Asked::Off, "{v}");
+        }
+        assert_eq!(asked_from(Some("adapt")), Asked::Adapt);
+
+        assert!(decide(Asked::Rule, 0, false).0);
+        assert!(!decide(Asked::Rule, 1, false).0, "MVFG / DLSS FG at the start");
+        assert!(!decide(Asked::Rule, 0, true).0, "after a crash with them");
+        assert!(decide(Asked::On, 3, true).0, "asked for: frame generation and a crash do not stop it");
+        assert!(decide(Asked::Adapt, 1, true).0);
+        assert!(!decide(Asked::Off, 0, false).0);
+
+        // Frame generation turned on during the run: the title's threads translate.
+        assert!(rule_ours(0, 0));
+        assert!(!rule_ours(1, 0));
+        assert!(!rule_ours(0, 1));
+    }
+}
 
 #[cfg(test)]
 mod pool_tests {

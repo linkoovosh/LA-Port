@@ -133,7 +133,7 @@ mod tests {
     use super::*;
 
     fn lost(short_tdr: bool, started: u64) -> Option<Outcome> {
-        Some(Outcome { started, in_world: true, removed: true, building: false, short_tdr, hung: false })
+        Some(Outcome { started, in_world: true, removed: true, building: false, short_tdr, hung: false, ..Outcome::default() })
     }
 
     #[test]

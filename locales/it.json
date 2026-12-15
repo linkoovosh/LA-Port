@@ -280,6 +280,8 @@
         "look.start.stream_budget.label": "Budget di streaming",
         "look.start.stretch.about": "Riempie tutta la finestra con l'immagine invece di mantenerne le proporzioni con delle barre.",
         "look.start.stretch.label": "Riempimento finestra",
+        "look.start.defer_lists.about": "Le liste di comandi della scheda video le scrivono thread nostri invece di quelli del gioco: più fotogrammi dove il processore è frenato dalla loro registrazione. Auto: attivo finché la generazione di fotogrammi è disattivata (con essa i fotogrammi sono meno), e disattivato per un avvio dopo un crash con esso attivo. Vale dal prossimo avvio.",
+        "look.start.defer_lists.label": "Registrazione comandi multithread",
         "look.start.vsync.about": "Ogni immagine attende l'aggiornamento dello schermo e l'immagine non si strappa. Attivala se vedi strappi su uno schermo senza G-SYNC o FreeSync, soprattutto con la generazione di fotogrammi. Un po' più di latenza. Vale dal prossimo avvio.",
         "look.start.vsync.label": "Sincronizzazione verticale",
         "look.start.vehicle_auto_center.about": "La telecamera torna dietro al veicolo dopo che il mouse l'ha spostata.",

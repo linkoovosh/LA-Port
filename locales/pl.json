@@ -279,6 +279,8 @@
         "look.start.stream_budget.label": "Budżet strumieniowania",
         "look.start.stretch.about": "Wypełnia obrazem całe okno zamiast zachowywać proporcje z czarnymi pasami.",
         "look.start.stretch.label": "Rozciągnij do okna",
+        "look.start.defer_lists.about": "Listy poleceń karty graficznej zapisują nasze wątki zamiast wątków gry: więcej klatek tam, gdzie procesor hamuje ich zapis. Auto: włączone, dopóki generowanie klatek jest wyłączone (z nim klatek jest mniej), i wyłączone na jedno uruchomienie po awarii z nim. Działa od następnego uruchomienia.",
+        "look.start.defer_lists.label": "Wielowątkowy zapis poleceń",
         "look.start.vsync.about": "Każdy obraz czeka na odświeżenie ekranu, więc obraz się nie rozrywa. Włącz, jeśli widzisz rozrywanie na ekranie bez G-SYNC lub FreeSync, najczęściej z generowaniem klatek. Nieco większe opóźnienie. Działa od następnego uruchomienia.",
         "look.start.vsync.label": "Synchronizacja pionowa",
         "look.start.vehicle_auto_center.about": "Kamera wraca za pojazd po obróceniu jej myszą.",

@@ -3286,7 +3286,7 @@ pub(crate) fn thin_on() -> bool {
     thin::on()
 }
 
-/// A frame the title presented (`LARP_DEFER_LISTS=auto` chooses who translates from them).
+/// A frame the title presented (`LARP_DEFER_LISTS=adapt` chooses who translates from them; by default, frame generation does).
 pub(crate) fn thin_frame(now: std::time::Instant) {
     thin::frame(now);
 }
