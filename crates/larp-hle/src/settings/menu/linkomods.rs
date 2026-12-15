@@ -485,6 +485,8 @@ pub(in crate::settings) struct Rp {
     /// `[rp_complaint*]` as they come, read by the menu's complaints pages.
     pub(in crate::settings) complaint_keys: Vec<(String, String)>,
     pub(in crate::settings) complaint_sections: Vec<(String, Vec<(String, String)>)>,
+    /// LinkoArts (the RP criminal world, 15 Dec 2026): «Криминал».
+    pub(in crate::settings) crime: RpCrime,
 }
 
 /// A job's experience (`[rp_work]`): the level, the experience and the next level's (`None` at
@@ -931,6 +933,68 @@ pub(in crate::settings) struct RpCar {
     pub(in crate::settings) name: String,
     pub(in crate::settings) group: String,
     pub(in crate::settings) price: i64,
+}
+
+/// The criminal world of an RP server (gangs, territories, robberies, the black market, and for
+/// the police on duty the incidents), as the server sends it and the online mod writes it: the
+/// keys of `[rp]` that are its own ([`RpCrime::is_key`]) and its sections in the file's order
+/// ([`RpCrime::SECTIONS`]), each a row of keys. Read by name (`look::player::crime`): a key the
+/// server adds needs nothing here.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpCrime {
+    pub(in crate::settings) keys: Vec<(String, String)>,
+    pub(in crate::settings) rows: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl RpCrime {
+    pub(in crate::settings) const SECTIONS: [&'static str; 14] = [
+        "rp_crime_item",
+        "rp_home_alarm",
+        "rp_gang_member",
+        "rp_gang_stash",
+        "rp_gang_log",
+        "rp_gang_base",
+        "rp_turf",
+        "rp_market_item",
+        "rp_heist_talk",
+        "rp_incident",
+        "rp_crime_wanted",
+        "rp_evidence",
+        "rp_incident_suspect",
+        "rp_frisk_item",
+    ];
+
+    /// Whether `[rp]`'s key `k` is the criminal world's.
+    pub(in crate::settings) fn is_key(k: &str) -> bool {
+        const EXACT: [&str; 13] = ["crime", "crimes", "dirty", "mask", "launder_pct", "gang", "mafia_price", "war", "market", "heist", "incident", "run_to", "run_left_s"];
+        const STARTS: [&str; 7] = ["crime_", "gang_", "war_", "market_", "heist_", "incident_", "frisk_"];
+        EXACT.contains(&k) || STARTS.iter().any(|p| k.starts_with(p))
+    }
+
+    /// Whether the server sent the key at all (`gang =` is a player without a gang).
+    pub(in crate::settings) fn has(&self, k: &str) -> bool {
+        self.keys.iter().any(|(name, _)| name == k)
+    }
+
+    /// The key's value, empty when the server sent none. Two parts may carry one key (`dirty` is
+    /// the bag's and the market's): the mod writes the part that came last after the others.
+    pub(in crate::settings) fn key(&self, k: &str) -> &str {
+        self.keys.iter().rev().find(|(name, _)| name == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    /// A yes: the mod writes a boolean as `1`.
+    pub(in crate::settings) fn flag(&self, k: &str) -> bool {
+        matches!(self.key(k), "1" | "true")
+    }
+
+    pub(in crate::settings) fn num(&self, k: &str) -> Option<i64> {
+        self.key(k).parse().ok()
+    }
+
+    /// The rows of the section `name` (`rp_turf`), in the file's order.
+    pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
+        self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
+    }
 }
 
 /// The mayor's election (`stage`: nominate, vote, done; empty: none) and the mayor's panel.
@@ -1900,6 +1964,12 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_charge_kind";
                 continue;
             }
+            _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpCrime::SECTIONS.contains(&name)) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).crime.rows.push((name, Vec::new()));
+                section = "rp_crime";
+                continue;
+            }
             "[rp_car]" => {
                 lobby.rp.get_or_insert_with(Rp::default).cars.push(RpCar::default());
                 section = "rp_car";
@@ -2309,6 +2379,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "lawyer" => r.lawyer = v == "1",
                     "open" => r.open = v,
                     "open_seq" => r.open_seq = v.parse().unwrap_or(0),
+                    _ if RpCrime::is_key(k) => r.crime.keys.push((k.to_owned(), v)),
                     "garage_slots" => r.garage_slots = number(&v),
                     "garage_used" => r.garage_used = number(&v),
                     "business" => r.business = v == "1",
@@ -2584,6 +2655,11 @@ fn parse_lobby(text: &str) -> Lobby {
                             _ => {}
                         }
                     }
+                }
+            }
+            ("rp_crime", _) => {
+                if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.crime.rows.last_mut()) {
+                    row.push((k.to_owned(), v));
                 }
             }
             ("rp_car", _) => {
@@ -4239,6 +4315,33 @@ mod tests {
         assert!(!none.business && none.biz.is_empty() && none.biz_card.is_none() && none.biz_manage.is_none());
         assert!(none.biz_goods.is_empty() && none.items.is_empty() && none.supply.is_empty() && none.biz_job == RpBizJob::default());
         assert_eq!((none.biz_rob.as_str(), none.supply_mine.as_str(), none.inventory_max), ("", "", None));
+    }
+
+    /// The criminal world's parts (15 Dec 2026) as the online mod writes them: keys of `[rp]`
+    /// between the others, a boolean as `1`, a section a row, `dist_m` where the row has a place.
+    #[test]
+    fn the_criminal_world_s_keys_and_sections_are_read_by_name() {
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\ncrime=1\ncrime_stars=3\ncrime_wanted_reason=Ограбление = магазин\ndirty=2500\nmask=1\n\
+             gang=Vagos\ngang_lead=0\ngarage_slots=2\nbail=5\nopen=crime\nopen_seq=4\nwar=0\ndirty=900\ngang_invite=\n\
+             [rp_turf]\nid=grove\nname=Гроув = стрит\nmine=1\ndist_m=120\n[rp_suspect]\nuid=12\n[rp_turf]\nid=docks\n[rp_gang_log]\nat=1797350400\n",
+        )
+        .rp
+        .unwrap();
+        let c = &rp.crime;
+        assert!(c.flag("crime") && c.flag("mask") && !c.flag("gang_lead") && !c.flag("war"));
+        assert_eq!((c.num("crime_stars"), c.key("crime_wanted_reason"), c.key("gang")), (Some(3), "Ограбление = магазин", "Vagos"));
+        // The later part's value is the one read; a key sent empty is there, one not sent is not.
+        assert_eq!((c.num("dirty"), c.has("gang_invite"), c.has("gang_price"), c.key("gang_price")), (Some(900), true, false, ""));
+        let turfs: Vec<&[(String, String)]> = c.section("rp_turf").collect();
+        assert_eq!(turfs.len(), 2);
+        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(turfs[0], [pair("id", "grove"), pair("name", "Гроув = стрит"), pair("mine", "1"), pair("dist_m", "120")]);
+        assert_eq!(c.section("rp_gang_log").count(), 1);
+        // The other keys and sections as they were.
+        assert_eq!((rp.garage_slots, rp.arrest.bail, rp.open.as_str(), rp.open_seq, rp.suspects.len()), (Some(2), Some(5), "crime", 4, 1));
+        assert!(!c.has("bail") && !c.has("garage_slots") && !c.has("open"));
+        assert_eq!(parse_lobby("state=connected\n[rp]\npassport=1\n").rp.unwrap().crime, RpCrime::default());
     }
 
     #[test]
