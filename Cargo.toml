@@ -70,7 +70,11 @@ opt-level = 2
 debug = "line-tables-only"
 # Across crates: every title call enters `larp-hle` and crosses into
 # `larp-gpu`, and without this nothing is inlined over that line.
-lto = "thin"
+# LinkoArts (0.48.21): whole-program LTO in one code unit, as VODKA builds
+# (skuza-oss/vodka); no target-cpu, so processors without AVX2 still start.
+# A clean build on 4 jobs: 5.4 min and 5.2 GB at most (thin: see RELEASE).
+lto = "fat"
+codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p larp --features diagnostics`),
