@@ -1,5 +1,16 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.32: your own key layout is kept; only a crossed pair is put right.**
+> - A key layout of your own no longer goes back to Classic PC. Launcher 0.7.7 to 0.8.25 did that at the first start
+>   of every new build (with the window «Keys back to Classic PC»); launcher **0.8.26** no longer does. If your
+>   layout has Space on melee and Shift on jump (the pad names read as actions: «the punch key jumps»), the build puts
+>   right only that pair, once: Space jumps, Shift runs, melee goes to B (or the middle mouse button if B is taken),
+>   and a short notice says so in the game. A layout you put back yourself from `controls.<build>.bak.ini` is left
+>   as it is.
+> - F10, Controls: the vehicle key Classic PC puts on Q is named «Character swap (at the wheel)», not «Radio /
+>   vehicle menu»: at the wheel it swaps Jason and Lucia. A layout of your own does not get it by itself; there Q at
+>   the wheel stays RB, as on a gamepad, until you bind the row.
+
 > **0.48.31: RP lists say they are loading; the map mark is set at once.**
 > - «Property», «Garage» and the car dealer in Home say «Loading the list from the server…» until the server's list
 >   comes (it is asked for each time the page opens), not «Nothing is for sale» while it is on its way.
@@ -518,6 +529,17 @@
 ---
 
 ## Русский
+
+> **0.48.32: ваша раскладка клавиш остаётся; исправляется только перепутанная пара.**
+> - Своя раскладка больше не возвращается к Classic PC. Лаунчер с 0.7.7 до 0.8.25 делал это при первом запуске
+>   каждого нового билда (с окном «Клавиши возвращены к раскладке Classic PC»); лаунчер **0.8.26** так больше не
+>   делает. Если в вашей раскладке удар на Space, а прыжок на Shift (названия кнопок геймпада прочитаны как действия:
+>   «удар прыгает»), билд один раз исправляет только эту пару: Space — прыжок, Shift — бег, удар — B (или средняя
+>   кнопка мыши, если B занята), и в игре появляется короткое уведомление. Раскладку, которую вы сами вернули из
+>   `controls.<билд>.bak.ini`, билд не трогает.
+> - F10 → «Управление»: клавиша машины, которую Classic PC ставит на Q, называется «Смена персонажа (за рулём)», а не
+>   «Радио / меню машины»: за рулём она меняет Джейсона и Люсию. Своей раскладке она сама не добавляется: там Q за
+>   рулём остаётся RB, как на геймпаде, пока вы не назначите эту строку.
 
 > **0.48.31: списки РП пишут, что загружаются; метка на карте ставится сразу.**
 > - «Недвижимость», «Гараж» и автосалон в Home пишут «Загружаем список с сервера…», пока список сервера не пришёл
