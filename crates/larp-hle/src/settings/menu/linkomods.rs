@@ -425,7 +425,7 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) charge_kinds: Vec<RpCharge>,
     /// LinkoArts (the fire service, the police's units, the park's rangers, 15 Dec 2026), each
     /// only where the server has it: the unit on duty (`unit`, `unit_title`, `[rp_unit]`), the
-    /// 911 calls kept for this player's service (`[rp_call]`), the cars and boats of the station
+    /// 911 calls kept for this player's service (`[rp_service_call]`), the cars and boats of the station
     /// the player stands at (`[rp_fleet]`), the fire near (`fire_id`, `fire_name`, `fire_hp`,
     /// `fire_dist_m`).
     pub(in crate::settings) service: RpDuty,
@@ -1116,7 +1116,7 @@ pub(in crate::settings) struct RpUnit {
     pub(in crate::settings) on: bool,
 }
 
-/// A 911 call kept for this player's service (`[rp_call]`): `taken` by someone, `mine` by this
+/// A 911 call kept for this player's service (`[rp_service_call]`): `taken` by someone, `mine` by this
 /// player, `by` who took it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpCall {
@@ -2090,12 +2090,9 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_unit";
                 continue;
             }
-            "[rp_call]" => {
-                let rp = lobby.rp.get_or_insert_with(Rp::default);
-                rp.service.calls.push(RpCall::default());
-                // The same 911 calls are the police's tablet's section too.
-                rp.tablet.rows.push(("rp_call".to_owned(), Vec::new()));
-                section = "rp_call";
+            "[rp_service_call]" => {
+                lobby.rp.get_or_insert_with(Rp::default).service.calls.push(RpCall::default());
+                section = "rp_service_call";
                 continue;
             }
             "[rp_fleet]" => {
@@ -2869,13 +2866,8 @@ fn parse_lobby(text: &str) -> Lobby {
                     row.push((k.to_owned(), v));
                 }
             }
-            ("rp_unit" | "rp_call" | "rp_fleet", _) => {
+            ("rp_unit" | "rp_service_call" | "rp_fleet", _) => {
                 let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
-                if section == "rp_call"
-                    && let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.tablet.rows.last_mut())
-                {
-                    row.push((k.to_owned(), v.clone()));
-                }
                 let Some(sv) = lobby.rp.as_mut().map(|r| &mut r.service) else { continue };
                 match section {
                     "rp_unit" => {
@@ -2888,7 +2880,7 @@ fn parse_lobby(text: &str) -> Lobby {
                             _ => {}
                         }
                     }
-                    "rp_call" => {
+                    "rp_service_call" => {
                         let Some(c) = sv.calls.last_mut() else { continue };
                         match k {
                             "id" => c.id = v,
@@ -4478,6 +4470,7 @@ mod tests {
         assert_eq!((tb.key("plate"), tb.key("person_name"), tb.key("police_chief"), tb.key("bail")), ("LE00007", "Пётр = Иванов", "", ""));
         let calls: Vec<&[(String, String)]> = tb.section("rp_call").collect();
         assert_eq!(calls.len(), 2);
+        assert!(rp.service.calls.is_empty(), "the police's [rp_call] are not the services' [rp_service_call]");
         assert_eq!(calls[0], [("id".to_owned(), "3".to_owned()), ("text".to_owned(), "Ограбление = банк".to_owned()), ("mine".to_owned(), "1".to_owned())]);
         assert_eq!((tb.section("rp_person_property").count(), rp.suspects.len(), rp.election.police_chief.as_str()), (1, 1, "Олег"));
         // Any other server: none.
@@ -4781,7 +4774,7 @@ mod tests {
         let rp = parse_lobby(
             "state=connected\n[rp]\npassport=1\nfaction=fire\non_duty=1\nunit=rescue\nunit_title=Спасатели = вода\nfires=1\nfire_id=fire_3\nfire_name=АЗС Xero, Салтон\n\
              fire_hp=60\nfire_dist_m=42\n[rp_unit]\nid=engine\ntitle=Расчёт\nopen=1\non=0\n[rp_unit]\nid=rescue\ntitle=Спасатели\nopen=1\non=1\n\
-             [rp_call]\nid=c12\nkind=crash\ntitle=ДТП\ntext=Две машины = в лоб\nname=Анна Смирнова\nage_min=2\ntaken=1\nmine=0\nby=Иван Петров\ndist_m=350\n\
+             [rp_service_call]\nid=c12\nkind=crash\ntitle=ДТП\ntext=Две машины = в лоб\nname=Анна Смирнова\nage_min=2\ntaken=1\nmine=0\nby=Иван Петров\ndist_m=350\n\
              [rp_fleet]\nkind=engine\ntitle=Пожарная машина\nmodel=firetruk2\nopen=1\n[rp_fleet]\nkind=fire_boat\ntitle=Катер\nmodel=dinghy\nopen=0\n",
         )
         .rp
@@ -4806,6 +4799,7 @@ mod tests {
             }]
         );
         assert_eq!(sv.fleet.len(), 2);
+        assert_eq!(rp.tablet.section("rp_call").count(), 0, "the services' calls are not the tablet's");
         assert_eq!((sv.fleet[1].kind.as_str(), sv.fleet[1].model.as_str(), sv.fleet[1].open), ("fire_boat", "dinghy", false));
         // A server without the services: nothing of them.
         let rp = parse_lobby("state=connected\n[rp]\npassport=1\n").rp.expect("an RP server");
