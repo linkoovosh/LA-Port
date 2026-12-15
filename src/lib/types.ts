@@ -659,6 +659,17 @@ export interface SavesList {
   favorites: SaveOption[]
 }
 
+/** A copy of the game saves the launcher made by itself (save_backups.rs), as `save_backups` lists it. */
+export interface SaveBackup {
+  name: string
+  /** When, by the player's clock (null where the system cannot say). */
+  time: string | null
+  reason: "online" | "rp" | "daily" | "restore" | string
+  /** The saves folders in it: `saves`, `saves-online`, `saves-rp`. */
+  folders: string[]
+  bytes: number
+}
+
 export interface PlayChoice {
   options: { title: string; detail: string }[]
   recommended: number | null
@@ -863,6 +874,8 @@ export type Action =
   | { type: "set_linko_keys"; keys: Record<string, number> }
   | { type: "set_linko_version"; tag: string | null }
   | { type: "use_save"; repo: string; path: string }
+  | { type: "save_backups" }
+  | { type: "restore_save_backup"; name: string }
 
 export interface UpdateNotes {
   base: string

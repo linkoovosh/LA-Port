@@ -1190,48 +1190,31 @@ pub(crate) const ONLINE_SAVES: &str = "online";
 /// the official server's), from the same shared base.
 pub(crate) const RP_SAVES: &str = "rp";
 
-/// The saves profile for a start whose online mod joins `address` (none: online off, or
-/// ROCKNITE's shared servers): [`RP_SAVES`] on LinkoArts' RP server, [`ONLINE_SAVES`] on another
-/// server with accounts (the official one always, another as its `welcome` says), none on this
-/// PC's own server and on one without accounts, which play as before.
-fn saves_profile_for(address: Option<&str>, accounts: &str) -> Option<&'static str> {
-    let address = address?;
-    if is_own(address) {
+/// The saves profile of a start (`online`: the online mod is in it; `address`: the server it
+/// joins, none for ROCKNITE's shared servers): [`RP_SAVES`] on LinkoArts' RP server,
+/// [`ONLINE_SAVES`] on any other (the official one, one with or without accounts, this PC's own,
+/// ROCKNITE's). Only a single-player start plays on the single-player saves: what a server puts on
+/// the player (a place, money, a look) never reaches them.
+fn saves_profile_for(online: bool, address: Option<&str>) -> Option<&'static str> {
+    if !online {
         return None;
     }
-    if super::host::is_rp(address) {
-        return Some(RP_SAVES);
-    }
-    (is_official(address) || matches!(accounts, "optional" | "required")).then_some(ONLINE_SAVES)
+    Some(if address.is_some_and(super::host::is_rp) {
+        RP_SAVES
+    } else {
+        ONLINE_SAVES
+    })
 }
 
 /// The saves profile of the coming start (see [`saves_profile_for`]), and a line for the job's
-/// log. With `ask`, a server whose `welcome` the launcher has not seen yet is asked for it first (a
-/// few seconds at most), so a first start there does not write into the single-player saves
-/// (`--print-launch` asks nothing).
-pub(crate) fn saves_profile(ask: bool) -> (Option<&'static str>, Option<String>) {
-    let server = super::mods::current_server().filter(|_| super::mods::online_on());
-    let Some(address) = server else {
-        return (None, None);
-    };
-    let known = with_store(|s| s.get(&address).map(|e| e.accounts.clone())).unwrap_or_default();
-    let ours = is_official(&address) || super::host::is_rp(&address);
-    let accounts = if ask && known.is_empty() && !is_own(&address) && !ours {
-        match talk(&address, None) {
-            Ok(t) => {
-                if let Some(w) = &t.welcome {
-                    with_store(|s| s.take_welcome(&address, w));
-                }
-                with_store(|s| s.get(&address).map(|e| e.accounts.clone())).unwrap_or_default()
-            }
-            Err(_) => String::new(),
-        }
-    } else {
-        known
-    };
-    let profile = saves_profile_for(Some(&address), &accounts);
+/// log.
+pub(crate) fn saves_profile() -> (Option<&'static str>, Option<String>) {
+    let profile = saves_profile_for(
+        super::mods::online_on(),
+        super::mods::current_server().as_deref(),
+    );
     let note = profile.map(|p| {
-        format!("Saves profile of this server (VICTORY_SAVES_PROFILE={p}): the same start for every player, from the build's shared base; the single-player saves are not touched.")
+        format!("Saves profile of this start (VICTORY_SAVES_PROFILE={p}): online saves of their own, from the build's shared base; the single-player saves are not touched.")
     });
     (profile, note)
 }
@@ -1289,18 +1272,20 @@ mod tests {
     }
 
     #[test]
-    fn a_server_with_accounts_plays_on_saves_of_its_own() {
+    fn every_online_start_plays_on_saves_of_its_own() {
         let official = super::super::host::OFFICIAL_ADDRESS;
-        // The official server: always, even before its welcome was seen.
-        assert_eq!(saves_profile_for(Some(official), ""), Some("online"));
-        assert_eq!(saves_profile_for(Some(A), "optional"), Some("online"));
-        assert_eq!(saves_profile_for(Some(A), "required"), Some("online"));
-        // A server without accounts (a host's), one not known, this PC's own, no online:
-        // the single-player saves, as before.
-        assert_eq!(saves_profile_for(Some(A), "off"), None);
-        assert_eq!(saves_profile_for(Some(A), ""), None);
-        assert_eq!(saves_profile_for(Some("127.0.0.1:7790"), "required"), None);
-        assert_eq!(saves_profile_for(None, "required"), None);
+        // Any online start, whatever the server: the official one, one with or without accounts,
+        // one whose welcome was never seen, this PC's own, ROCKNITE's shared ones (no address).
+        // Only a single-player start plays on the single-player saves.
+        assert_eq!(saves_profile_for(true, Some(official)), Some(ONLINE_SAVES));
+        assert_eq!(saves_profile_for(true, Some(A)), Some(ONLINE_SAVES));
+        assert_eq!(
+            saves_profile_for(true, Some("127.0.0.1:7790")),
+            Some(ONLINE_SAVES)
+        );
+        assert_eq!(saves_profile_for(true, None), Some(ONLINE_SAVES));
+        assert_eq!(saves_profile_for(false, Some(official)), None);
+        assert_eq!(saves_profile_for(false, None), None);
     }
 
     #[test]
@@ -1320,11 +1305,11 @@ mod tests {
     #[test]
     fn the_rp_server_plays_on_saves_of_its_own() {
         let rp = super::super::host::rp_address();
-        // Apart from the official server's, whatever its welcome said or before it said one.
-        assert_eq!(saves_profile_for(Some(&rp), ""), Some(RP_SAVES));
-        assert_eq!(saves_profile_for(Some(&rp), "off"), Some(RP_SAVES));
+        // Apart from the official server's.
+        assert_eq!(saves_profile_for(true, Some(&rp)), Some(RP_SAVES));
+        assert_eq!(saves_profile_for(false, Some(&rp)), None);
         assert_eq!(
-            saves_profile_for(Some(super::super::host::OFFICIAL_ADDRESS), ""),
+            saves_profile_for(true, Some(super::super::host::OFFICIAL_ADDRESS)),
             Some(ONLINE_SAVES)
         );
         assert_ne!(RP_SAVES, ONLINE_SAVES);

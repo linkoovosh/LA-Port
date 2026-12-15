@@ -2453,6 +2453,49 @@ fn init_submodules(job: &Arc<Mutex<Job>>, ctx: &Ctx, dir: &std::path::Path) -> R
     )
 }
 
+/// Where the launcher's own copies of the game saves are (save_backups.rs).
+fn save_backups_root() -> PathBuf {
+    workspace().join("backups").join("saves")
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// A new copy of the game saves in `data` (save_backups.rs), named by the player's clock.
+fn copy_saves(data: &Path, reason: &str) -> std::io::Result<Option<PathBuf>> {
+    let now = unix_now();
+    let name = crate::save_backups::folder_name(crate::platform::local_time(now).as_deref(), now);
+    crate::save_backups::make(data, &save_backups_root(), &name, now, reason)
+}
+
+/// Before a start of LinkoArts build: a copy of the game saves before every online start
+/// (`profile`: `online` or `rp`) and once a day. A copy that fails is said and the game starts.
+fn back_up_saves(job: &Arc<Mutex<Job>>, data: &Path, profile: Option<&str>) {
+    let reason = match profile {
+        Some(profile) => profile,
+        None if crate::save_backups::daily_due(&save_backups_root(), unix_now()) => "daily",
+        None => return,
+    };
+    let line = match copy_saves(data, reason) {
+        Ok(Some(path)) => format!(
+            "Saves copied ({reason}) to {}; the last {} copies are kept (Saves tab: restore).",
+            path.display(),
+            crate::save_backups::KEEP
+        ),
+        Ok(None) => {
+            format!("Saves copy ({reason}): no saves yet, or none changed since the last copy.")
+        }
+        Err(error) => {
+            format!("Could not copy the saves ({reason}): {error}. The game starts anyway.")
+        }
+    };
+    job.lock().unwrap().log.push(line);
+}
+
 /// Protect the active managed save before an update or rollback.
 fn backup_before_port_change(
     job: &Arc<Mutex<Job>>,
@@ -5038,9 +5081,9 @@ fn play(
                     .join(", ")
             ));
         }
-        // On a server with accounts the game saves go to a profile of their own, so the online
-        // character and the single-player game never write over each other (accounts.rs).
-        let (profile, note) = accounts::saves_profile(true);
+        // An online start plays on game saves of their own, so the online character and the
+        // single-player game never write over each other (accounts.rs).
+        let (profile, note) = accounts::saves_profile();
         if let Some(profile) = profile {
             command.env("VICTORY_SAVES_PROFILE", profile);
         }
@@ -5088,6 +5131,9 @@ fn play(
                 file.display()
             ));
         }
+    }
+    if ours {
+        back_up_saves(job, &data, accounts::saves_profile().0);
     }
     if data != project_data {
         c.env("VICTORY_DATA_DIR", data);

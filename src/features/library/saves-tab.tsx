@@ -1,14 +1,14 @@
-import { Download, FolderOpen, Star, Trash2, Upload } from "lucide-react"
+import { Download, FolderOpen, History, Star, Trash2, Upload } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Group, Row } from "@/components/ui/group"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import { useT } from "@/i18n"
+import { formatBytes, useT } from "@/i18n"
 import { pickFile, saveFile } from "@/lib/api"
 import { run, useStore } from "@/lib/store"
-import type { Project, SaveOption, SavesList } from "@/lib/types"
+import type { Project, SaveBackup, SaveOption, SavesList } from "@/lib/types"
 
 type Entry = SaveOption & { group: "checkpoint" | "earlier" | "other"; folder: string }
 
@@ -25,9 +25,14 @@ export function SavesTab({ project: p }: { project: Project }) {
   const [naming, setNaming] = useState<string | null>(null)
   // The entry waiting for its second click on Delete.
   const [armed, setArmed] = useState<string | null>(null)
+  const [backups, setBackups] = useState<SaveBackup[] | null>(null)
+  // The copy waiting for its second click on Restore.
+  const [restoring, setRestoring] = useState<string | null>(null)
   const load = useCallback(async () => {
     const next = await run<SavesList>({ type: "saves_list", repo: p.repo })
     if (next) setList(next)
+    const copies = await run<SaveBackup[]>({ type: "save_backups" })
+    if (copies) setBackups(copies)
   }, [p.repo])
   useEffect(() => {
     void load()
@@ -82,6 +87,26 @@ export function SavesTab({ project: p }: { project: Project }) {
     void load()
   }
 
+  const folderName = (folder: string) =>
+    folder === "saves"
+      ? t("linko.saves.backups.folder.single")
+      : folder === "saves-online"
+        ? t("linko.saves.backups.folder.online")
+        : folder === "saves-rp"
+          ? t("linko.saves.backups.folder.rp")
+          : folder
+  const reasonName = (reason: string) =>
+    reason === "online" || reason === "rp" || reason === "daily" || reason === "restore" ? t(`linko.saves.backups.reason.${reason}`) : reason
+  const restore = async (copy: SaveBackup) => {
+    if (restoring !== copy.name) {
+      setRestoring(copy.name)
+      return
+    }
+    setRestoring(null)
+    const done = await run({ type: "restore_save_backup", name: copy.name }, t("linko.saves.backups.restored", { time: copy.time ?? copy.name }))
+    if (done !== undefined) void load()
+  }
+
   return (
     <div className="max-w-[760px] space-y-8">
       <Group title={t("linko.saves.current.title")} description={t("linko.saves.current.description")}>
@@ -134,6 +159,27 @@ export function SavesTab({ project: p }: { project: Project }) {
             </Button>
             <Button size="sm" variant="ghost" className="text-bad hover:text-bad" disabled={busy} onClick={() => void remove(entry)} aria-label={t("common.delete")}>
               {armed === entry.folder ? t("common.confirm") : <Trash2 />}
+            </Button>
+          </Row>
+        ))}
+      </Group>
+
+      <Group title={t("linko.saves.backups.title")} description={t("linko.saves.backups.description")}>
+        {backups && backups.length === 0 && <p className="px-4 py-6 text-center text-secondary text-fg-3">{t("linko.saves.backups.empty")}</p>}
+        {backups?.map((copy) => (
+          <Row
+            key={copy.name}
+            label={copy.time ?? copy.name}
+            hint={`${t("linko.saves.backups.inside", { reason: reasonName(copy.reason), list: copy.folders.map(folderName).join(", ") })} · ${formatBytes(copy.bytes)}`}
+          >
+            <Button size="sm" disabled={busy} onClick={() => void restore(copy)}>
+              {restoring === copy.name ? (
+                t("common.confirm")
+              ) : (
+                <>
+                  <History /> {t("linko.saves.backups.restore")}
+                </>
+              )}
             </Button>
           </Row>
         ))}

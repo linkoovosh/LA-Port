@@ -496,6 +496,12 @@ pub(crate) enum Action {
         repo: String,
         path: String,
     },
+    /// The copies of the game saves the launcher made (save_backups.rs), the newest first.
+    SaveBackups,
+    /// Puts the saves of a listed copy back, after a copy of what is there now.
+    RestoreSaveBackup {
+        name: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -1578,6 +1584,34 @@ impl App {
                 self.system_languages = languages.into_iter().take(16).collect();
                 self.apply_language();
                 Value::Null
+            }
+            Action::SaveBackups => {
+                let list: Vec<Value> = crate::save_backups::list(&save_backups_root())
+                    .into_iter()
+                    .map(|b| {
+                        json!({
+                            "name": b.name,
+                            "time": crate::platform::local_time(b.time),
+                            "reason": b.reason,
+                            "folders": b.folders.iter().map(|f| f.rsplit('/').next().unwrap_or(f)).collect::<Vec<_>>(),
+                            "bytes": b.bytes,
+                        })
+                    })
+                    .collect();
+                json!(list)
+            }
+            Action::RestoreSaveBackup { name } => {
+                if self.job_running().0 {
+                    return Err(msg_str!("Wait for the current job to finish.").into());
+                }
+                let root = project_data(linko::REPO);
+                let data = saves::active_data(&root).unwrap_or(root);
+                let restored =
+                    crate::save_backups::restore(&data, &save_backups_root(), &name, || {
+                        copy_saves(&data, "restore").map(|_| ())
+                    })
+                    .map_err(|error| msg!("Could not restore the saves: {error}"))?;
+                json!(restored.len())
             }
             Action::DeleteSave { path } => {
                 // The build's saves are outside the launcher's folder (where its own scripts keep

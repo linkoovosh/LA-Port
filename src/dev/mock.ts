@@ -33,7 +33,7 @@ function mockAccount(address: string): OnlineAccountView {
     murchat: { used: official, connected: true, problem: null },
   }
 }
-import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
+import type { Action, CleanupPart, CleanupView, Graphics, LinkoMode, LogView, MacRunner, ModsView, ModView, OnlineAccountView, OnlinePageView, Project, ResponsibilityId, SaveBackup, Snapshot, StageKind, StorageView, UpdateNotes } from "@/lib/types"
 
 const REPO = "linkoovosh/LinkoArts-build"
 // A picture for the preview's MurCHAT people (a violet paw, as MurCHAT's).
@@ -229,6 +229,13 @@ const state = {
   selected: REPO,
   checkpoints: mode === "fresh" ? [] : ["Intro complete"],
   earlier: [] as string[],
+  backups: (mode === "fresh"
+    ? []
+    : [
+        { name: "2026-12-15_14-05", time: "2026-12-15 14:05", reason: "rp", folders: ["saves", "saves-online", "saves-rp"], bytes: 3_723_900 },
+        { name: "2026-12-14_20-12", time: "2026-12-14 20:12", reason: "online", folders: ["saves", "saves-online"], bytes: 3_380_100 },
+        { name: "2026-12-13_11-30", time: "2026-12-13 11:30", reason: "daily", folders: ["saves"], bytes: 3_036_400 },
+      ]) as SaveBackup[],
   notice: params.get("notice") !== "0",
   skipUpdateWarning: false,
   saveProtection: false,
@@ -699,6 +706,13 @@ async function act(a: Action): Promise<unknown> {
       state.checkpoints = [...state.checkpoints, "Imported save"]
       changed()
       return "Imported save"
+    case "save_backups":
+      return state.backups
+    case "restore_save_backup": {
+      const now = { name: "2026-12-15_18-40", time: "2026-12-15 18:40", reason: "restore", folders: ["saves", "saves-online"], bytes: 361_200 }
+      state.backups = [now, ...state.backups].slice(0, 10)
+      return 2
+    }
     case "use_save":
       state.earlier = [`Previous save ${state.earlier.length + 1}`, ...state.earlier]
       break

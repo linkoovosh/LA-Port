@@ -142,7 +142,7 @@ fn contains_files(path: &Path) -> bool {
         })
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -226,7 +226,7 @@ pub fn checkpoint(root: &Path, name: &str, source: &Path) -> io::Result<PathBuf>
 
 // Hash every file and include directories, rejecting links and reparse points.
 // A backup is only published after the source and copy agree.
-type SaveFingerprint = std::collections::BTreeMap<PathBuf, Option<[u8; 32]>>;
+pub(crate) type SaveFingerprint = std::collections::BTreeMap<PathBuf, Option<[u8; 32]>>;
 
 fn checked_metadata(path: &Path) -> io::Result<fs::Metadata> {
     let metadata = fs::symlink_metadata(path)?;
@@ -239,7 +239,7 @@ fn checked_metadata(path: &Path) -> io::Result<fs::Metadata> {
     Ok(metadata)
 }
 
-fn fingerprint(root: &Path) -> io::Result<SaveFingerprint> {
+pub(crate) fn fingerprint(root: &Path) -> io::Result<SaveFingerprint> {
     fn walk(root: &Path, dir: &Path, entries: &mut SaveFingerprint) -> io::Result<()> {
         use std::io::Read;
         if !checked_metadata(dir)?.is_dir() {

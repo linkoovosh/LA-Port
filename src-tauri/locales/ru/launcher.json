@@ -80,6 +80,7 @@
   "No update is ready.": "Нет готового обновления.",
   "Could not save the checkpoint: {error}": "Не удалось сохранить контрольную точку: {error}",
   "Could not import the save: {error}": "Не удалось импортировать сохранение: {error}",
+  "Could not restore the saves: {error}": "Не удалось восстановить сохранения: {error}",
   "Could not export the save: {error}": "Не удалось экспортировать сохранение: {error}",
   "Could not delete the save: {error}": "Не удалось удалить сохранение: {error}",
   "That folder is outside the install folder.": "Эта папка находится за пределами папки установки.",

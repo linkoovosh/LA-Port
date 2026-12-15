@@ -677,6 +677,21 @@ export default {
       earlierKind: "Earlier save",
       otherKind: "A save of another build",
     },
+    backups: {
+      title: "Restore saves from a copy",
+      description: "The launcher copies the game saves by itself: before every online and RP start, and once a day. The last 10 copies are kept. Restore puts the copy's saves back (single player, online, RP); the saves you have now are copied first, so a restore can be undone.",
+      empty: "No copies yet. The first one is made at the next start.",
+      restore: "Restore",
+      restored: "The saves are back as they were at {time}",
+      inside: "{reason}. In it: {list}",
+      reason: {
+        online: "Before an online start",
+        rp: "Before an RP start",
+        daily: "Daily copy",
+        restore: "Before a restore",
+      },
+      folder: { single: "single player", online: "online", rp: "RP" },
+    },
   },
   /** Texts the general ones are replaced by for LinkoArts build (it is not built here, and has a Mode tab). */
   own: {
