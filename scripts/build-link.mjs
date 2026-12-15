@@ -43,6 +43,11 @@ const run = (cmd, argv, opts = {}) => {
 
 // 1. The copy.
 if (!existsSync(copy)) run("git", ["-C", larp, "worktree", "add", "--detach", copy, tag])
+else {
+  // A tag moved to a new commit: the copy goes there (the tests put in before are put in again).
+  const at = (rev) => execFileSync("git", ["-C", copy, "rev-parse", rev], { encoding: "utf8" }).trim()
+  if (at("HEAD") !== at(`${tag}^{commit}`)) run("git", ["-C", copy, "checkout", "-f", "--detach", tag])
+}
 const hle = join(copy, "crates", "larp-hle", "src")
 const put = (from, to, file, after) => {
   copyFileSync(join(root, "scripts", "build-link", from), join(hle, to))

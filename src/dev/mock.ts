@@ -881,7 +881,7 @@ async function act(a: Action): Promise<unknown> {
         // ?playing: the game runs while the file is imported.
         later: ["resolution", "directional_shadow_quality", "menu.prompts"],
         playing: params.has("playing"),
-        untested_now: params.has("playing") ? ["shadow_alpha_tinted_shadows"] : [],
+        untested_now: params.has("playing") ? ["desired_fps"] : [],
         frames: ["mvfg", "3x"],
       }
     case "forget_f10_import":

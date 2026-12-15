@@ -962,13 +962,38 @@ fn an_import_while_playing_says_what_waits_for_the_next_start() {
         ]
     );
     assert!(plan.untested_now.is_empty(), "{:?}", plan.untested_now);
+    // The tinted see-through shadows wait for the next start (0x7b5799), even alone.
+    assert_eq!(when("shadow_alpha_tinted_shadows"), "start");
     let tinted = plan_with(
         "[larp-settings]\nversion = 1\n[settings]\nshadow_alpha_tinted_shadows = on\n",
         &rows(),
         &Now::default(),
     )
     .unwrap();
-    assert_eq!(tinted.untested_now, ["shadow_alpha_tinted_shadows"]);
+    assert!(tinted.untested_now.is_empty());
+    assert_eq!(tinted.later, ["shadow_alpha_tinted_shadows"]);
+    // An untested option taken at once: alone it goes in at once (and the window says so); in a
+    // batch with another key, at the next start.
+    let untested = contract()
+        .settings
+        .iter()
+        .find(|o| o.section == "untested" && o.when == "now")
+        .unwrap();
+    let value = &untested.choices.last().unwrap().0;
+    let alone = format!(
+        "[larp-settings]\nversion = 1\n[settings]\n{} = {value}\n",
+        untested.key
+    );
+    let alone = plan_with(&alone, &rows(), &Now::default()).unwrap();
+    assert_eq!(alone.untested_now, std::slice::from_ref(&untested.key));
+    assert!(alone.later.is_empty());
+    let batch = format!(
+        "[larp-settings]\nversion = 1\n[settings]\n{} = {value}\nreflex = on\n",
+        untested.key
+    );
+    let batch = plan_with(&batch, &rows(), &Now::default()).unwrap();
+    assert!(batch.untested_now.is_empty());
+    assert_eq!(batch.later, std::slice::from_ref(&untested.key));
     // What it leaves F10's frame generation at, for the window's warning on an RTX 20 or 30.
     assert_eq!(
         plan.frames,

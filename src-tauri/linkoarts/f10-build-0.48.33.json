@@ -1509,7 +1509,7 @@
    "key": "async_compute_enabled",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Asynchronous compute",
    "choices": [
     [
@@ -2564,7 +2564,7 @@
    "key": "rt_lod_light_shadows",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Ray-traced distant lights",
    "choices": [
     [
@@ -2581,7 +2581,7 @@
    "key": "rt_dynamic_shadows",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Ray-traced moving shadows",
    "choices": [
     [
@@ -2623,7 +2623,7 @@
    "key": "shadow_alpha_tinted_shadows",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Tinted see-through shadows",
    "choices": [
     [
@@ -2665,7 +2665,7 @@
    "key": "shadow_long_shadows",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Long shadows",
    "choices": [
     [
@@ -2682,7 +2682,7 @@
    "key": "shadow_particle_shadows",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Particle shadows",
    "choices": [
     [
@@ -2790,7 +2790,7 @@
    "key": "transfer_queues_enabled",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Transfer queues",
    "choices": [
     [
@@ -2832,7 +2832,7 @@
    "key": "tree_tessellation_enabled",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Tree tessellation",
    "choices": [
     [
@@ -3032,7 +3032,7 @@
    "key": "water_reflection_res_x",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Water reflection width",
    "choices": [
     [
@@ -3057,7 +3057,7 @@
    "key": "water_reflection_res_y",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Water reflection height",
    "choices": [
     [
@@ -3082,7 +3082,7 @@
    "key": "water_reflection_ssr",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Water screen-space reflection",
    "choices": [
     [
@@ -3224,7 +3224,7 @@
    "key": "map_msaa",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Map multisampling",
    "choices": [
     [
@@ -3241,7 +3241,7 @@
    "key": "vrs_enabled",
    "section": "untested",
    "env": null,
-   "when": "now",
+   "when": "start",
    "label": "Variable-rate shading",
    "choices": [
     [

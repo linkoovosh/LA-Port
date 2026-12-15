@@ -790,10 +790,18 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
     plan.controls.extend(options);
     plan.controls.extend(binds);
     plan.controls.extend(other);
+    // More than one key of settings.ini changed at once: the build takes its untested options of
+    // such a batch only at its next start (0.48.33).
+    let batch = plan
+        .changes
+        .iter()
+        .filter(|c| c.place == "settings")
+        .count()
+        > 1;
     plan.later = plan
         .changes
         .iter()
-        .filter(|c| !taken_while_playing(c))
+        .filter(|c| !taken_while_playing(c, batch))
         .map(|c| match c.place {
             "settings" => c.key.clone(),
             place => format!("{place}.{}", c.key),
@@ -802,7 +810,9 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
     plan.untested_now = plan
         .changes
         .iter()
-        .filter(|c| c.place == "settings" && c.section == "untested" && taken_while_playing(c))
+        .filter(|c| {
+            c.place == "settings" && c.section == "untested" && taken_while_playing(c, batch)
+        })
         .map(|c| c.key.clone())
         .collect();
     let frame = |key: &str| {
@@ -830,19 +840,21 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
 }
 
 /// Whether a game that runs (build 0.48.33 and newer: it reads F10's files again while it plays)
-/// takes a change at once, as the build does when it reads a file again: an option of
-/// `settings.ini` as when picked in F10 (its `When`: `now` at once; `reset` and `start` at the
-/// next start); of its own file the look at once and the start options it applies while playing
+/// takes a change at once, as the build does when it reads a file again (agreed with the build,
+/// 15 Dec 2026, after 0x7b5799): an option of `settings.ini` whose `When` is `now`, of its
+/// picture page, or of its untested page when it is the one key changed (`batch`: more than one,
+/// and the untested ones wait); `reset` and `start` at the next start (a frame reset in play
+/// ended the game; the build applies it at the next start); of its own file the look at once and the start options it applies while playing
 /// (`extra::live_now`); the keys and the mouse at once (`mouse::reload_controls`), the car
 /// camera's alignment at the next start (its hook is put in at the start). A key the build does
 /// not have does nothing now.
-fn taken_while_playing(c: &Change) -> bool {
+fn taken_while_playing(c: &Change, batch: bool) -> bool {
     match c.place {
         "settings" => contract()
             .settings
             .iter()
             .find(|o| o.key == c.key)
-            .is_some_and(|o| o.when == "now"),
+            .is_some_and(|o| o.when == "now" && (o.section == "picture" || !batch)),
         "menu" => {
             matches!(
                 c.key.as_str(),
