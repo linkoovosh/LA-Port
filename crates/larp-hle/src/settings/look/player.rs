@@ -263,6 +263,8 @@ pub(in crate::settings) struct Menu {
     spawn_asked: Option<u64>,
     /// «Сменить персонажа» (Jason <-> Lucia), waiting for the mod's answer.
     lead_asked: Option<u64>,
+    /// «Мои облики»: a saved look being put on, waiting for the mod's answer.
+    look_asked: Option<u64>,
     /// The admin's panel: the player and the report looked at, when the lists were last asked
     /// for, the order waiting for the server.
     admin_player: Option<(String, String)>,
@@ -287,6 +289,8 @@ enum Kind {
     SpawnPoint,
     /// Jason <-> Lucia where the player stands (`switch_lead`: the mod asks Kerosene).
     SwitchLead,
+    /// LinkoArts: a saved look of the account's, put on again for free (`look_use`, its id).
+    WearLook(String),
     /// A row of the welcome page's character section.
     Welcome(Item),
     Player(String),
@@ -553,6 +557,8 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 .collect();
             // Jason <-> Lucia, after the look's rows.
             out.push(Row { rule_above: true, ..lead_row(a) });
+            // The looks this account saved, worn again for free, on a server that keeps them.
+            out.extend(look_rows(a));
             out
         }
         Page::Balance => {
@@ -1015,6 +1021,19 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Ok(id) => {
                     m.lead_asked = Some(id);
                     t("player.lead.going").to_owned()
+                }
+                Err(e) => e,
+            });
+        }
+        Kind::WearLook(id) => {
+            if a.looks.iter().any(|l| l.id == id && l.worn) {
+                s.menu.note = Some(t("player.looks.already").to_owned());
+                return;
+            }
+            s.menu.note = Some(match linkomods::multi_command("look_use", &[("look", &id)]) {
+                Ok(asked) => {
+                    m.look_asked = Some(asked);
+                    t("player.looks.going").to_owned()
                 }
                 Err(e) => e,
             });
@@ -1482,6 +1501,49 @@ fn lead_row(a: &Account) -> Row {
     Row { icon: "users", sub: t("player.lead.sub").to_owned(), dim: reason.is_some(), reason, ..row(t("player.lead"), to, Kind::SwitchLead) }
 }
 
+/// «Мои облики»: the account's saved looks (paid for, or its first), each put on again for free;
+/// the one on now dim. None on a server that keeps no list (`looks_most` unsaid).
+fn look_rows(a: &Account) -> Vec<Row> {
+    let Some(most) = a.looks_most else { return Vec::new() };
+    let head = larp_core::i18n::format("player.looks.head", &[&a.looks.len(), &most]);
+    if a.looks.is_empty() {
+        return vec![Row { head: Some(head), dim: true, ..row(t("player.looks.none"), "", Kind::Info) }];
+    }
+    a.looks
+        .iter()
+        .enumerate()
+        .map(|(i, look)| {
+            let whose = match look.lead.as_str() {
+                "jason" => t("player.looks.jason"),
+                "lucia" => t("player.looks.lucia"),
+                _ => "",
+            };
+            let name = if look.name.is_empty() { larp_core::i18n::format("player.looks.unnamed", &[&(i + 1)]) } else { look.name.clone() };
+            Row {
+                icon: "user",
+                head: (i == 0).then(|| head.clone()),
+                sub: whose.to_owned(),
+                dim: look.worn,
+                ..row(name, if look.worn { t("player.looks.worn") } else { "" }, Kind::WearLook(look.id.clone()))
+            }
+        })
+        .collect()
+}
+
+/// Why a saved look could not be put on: the mod's or the server's codes, else their words.
+fn look_refusal(why: &str) -> String {
+    match why {
+        "downed" => t("player.lead.downed").to_owned(),
+        "jailed" => t("player.lead.jailed").to_owned(),
+        "in_vehicle" => t("player.lead.in_vehicle").to_owned(),
+        "no_modmee" => t("player.looks.no_modmee").to_owned(),
+        "unknown_look" => t("player.looks.gone").to_owned(),
+        "busy" => t("player.refused.busy").to_owned(),
+        "not_in_world" => t("player.refused.not_in_world").to_owned(),
+        other => larp_core::i18n::format("player.looks.failed", &[&other]),
+    }
+}
+
 /// Why the swap could not be: the mod's codes, or Kerosene's own words.
 fn lead_refusal(why: &str) -> String {
     match why {
@@ -1756,6 +1818,28 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
                 s.menu.note = Some(text);
             } else if ok {
                 super::hud::push(s, super::hud::Kind::Ok, t("player.lead").to_owned(), text, now);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), text, now);
+            }
+        }
+    }
+    // «Мои облики»: refused by the mod at once, or the answer once the look is on.
+    if let Some(id) = s.menu.look.player.look_asked {
+        let prefix = format!("{id}:");
+        let at_once = lobby.and_then(|l| l.command.strip_prefix(&prefix)).and_then(|r| r.strip_prefix("error:")).map(str::to_owned);
+        let answer = a.and_then(|a| a.look_answer.strip_prefix(&prefix)).map(str::to_owned);
+        let said = match (at_once, answer.as_deref()) {
+            (Some(why), _) => Some((false, look_refusal(&why))),
+            (None, Some("ok")) => Some((true, t("player.looks.done").to_owned())),
+            (None, Some(r)) if r.starts_with("error:") => Some((false, look_refusal(&r["error:".len()..]))),
+            _ => None,
+        };
+        if let Some((ok, text)) = said {
+            s.menu.look.player.look_asked = None;
+            if s.menu.look.player.open {
+                s.menu.note = Some(text);
+            } else if ok {
+                super::hud::push(s, super::hud::Kind::Ok, t("player.looks.title").to_owned(), text, now);
             } else {
                 super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), text, now);
             }
@@ -2910,6 +2994,49 @@ mod tests {
         assert_eq!(lead_refusal("downed"), t("player.lead.downed"));
         assert_eq!(lead_refusal("in_vehicle"), t("player.lead.in_vehicle"));
         assert_eq!(lead_refusal("Сначала выйдите из машины"), tf("player.lead.failed", &[&"Сначала выйдите из машины"]));
+    }
+
+    /// «Мои облики»: none on a server that keeps no list; the list with the worn one dim and
+    /// whose body each is; the answer said once.
+    #[test]
+    fn saved_looks_are_listed_and_worn_again() {
+        let _g = crate::settings::test_globals();
+        let mut a = Account::default();
+        assert!(look_rows(&a).is_empty(), "no list kept");
+        a.looks_most = Some(5);
+        let none = look_rows(&a);
+        assert_eq!(none.len(), 1);
+        assert!(none[0].dim && none[0].label == t("player.looks.none"));
+        assert_eq!(none[0].head.as_deref(), Some(tf("player.looks.head", &[&0, &5]).as_str()));
+        a.looks = vec![
+            linkomods::Look { id: "3".into(), name: "Character 1".into(), lead: "lucia".into(), worn: true },
+            linkomods::Look { id: "4".into(), name: String::new(), lead: "jason".into(), worn: false },
+        ];
+        let rows = look_rows(&a);
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].dim && rows[0].value == t("player.looks.worn") && rows[0].sub == t("player.looks.lucia"));
+        assert_eq!(rows[0].head.as_deref(), Some(tf("player.looks.head", &[&2, &5]).as_str()));
+        assert!(!rows[1].dim && rows[1].head.is_none());
+        assert_eq!(rows[1].label, tf("player.looks.unnamed", &[&2]));
+        assert_eq!(rows[1].kind, Kind::WearLook("4".into()));
+        assert_eq!(look_refusal("unknown_look"), t("player.looks.gone"));
+        assert_eq!(look_refusal("x"), tf("player.looks.failed", &[&"x"]));
+
+        let mut l = lobby("required");
+        let mut s = opened();
+        let now = Instant::now();
+        s.menu.look.player.look_asked = Some(51);
+        l.account.as_mut().unwrap().look_answer = "51:going".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.look.player.look_asked, Some(51), "still going");
+        l.account.as_mut().unwrap().look_answer = "51:ok".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.look.player.look_asked, None);
+        assert_eq!(s.menu.note.as_deref(), Some(t("player.looks.done")));
+        s.menu.look.player.look_asked = Some(52);
+        l.command = "52:error:no_modmee".into();
+        poll(&mut s, Some(&l), now);
+        assert_eq!(s.menu.note.as_deref(), Some(t("player.looks.no_modmee")));
     }
 
     #[test]

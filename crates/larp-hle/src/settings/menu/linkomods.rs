@@ -528,6 +528,11 @@ pub(in crate::settings) struct Notice {
 /// id = character_edit
 /// title = Смена внешности
 /// price = 50
+/// [look]                       ; LinkoArts: a saved look, worn again for free (with looks_most =
+/// id = 3                       ; 5 and look_answer = <id>:ok in [account])
+/// name = Character 1
+/// lead = lucia
+/// worn = 1
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct Account {
@@ -577,6 +582,23 @@ pub(in crate::settings) struct Account {
     pub(in crate::settings) lead_answer: String,
     pub(in crate::settings) rules: Vec<String>,
     pub(in crate::settings) shop: Vec<ShopItem>,
+    /// LinkoArts: the looks this account saved (paid for, or its first), worn again for free
+    /// (`[look]` sections); how many it may keep (`looks_most`; none: the server keeps no list)
+    /// and the answer to Home's wearing one (`look_answer`: `<id>:going`, `<id>:ok`,
+    /// `<id>:error:<why>`).
+    pub(in crate::settings) looks: Vec<Look>,
+    pub(in crate::settings) looks_most: Option<i64>,
+    pub(in crate::settings) look_answer: String,
+}
+
+/// LinkoArts: a look of the account's list (`[look]`): the server's id, its name (the Modmee
+/// character's), whose body it is (`jason`, `lucia`) and whether it is the one on now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Look {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) lead: String,
+    pub(in crate::settings) worn: bool,
 }
 
 impl Account {
@@ -714,6 +736,13 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "shop";
                 continue;
             }
+            "[look]" => {
+                if let Some(a) = lobby.account.as_mut() {
+                    a.looks.push(Look::default());
+                }
+                section = "look";
+                continue;
+            }
             "[chat]" => {
                 lobby.chat.get_or_insert_with(Chat::default);
                 section = "chat";
@@ -829,6 +858,8 @@ fn parse_lobby(text: &str) -> Lobby {
                     "lead" => a.lead = v,
                     "lead_can" => a.lead_can = v == "1",
                     "lead_answer" => a.lead_answer = v,
+                    "looks_most" => a.looks_most = number(&v),
+                    "look_answer" => a.look_answer = v,
                     _ => {}
                 }
             }
@@ -997,6 +1028,16 @@ fn parse_lobby(text: &str) -> Lobby {
             ("rule", "text") => {
                 if let Some(r) = lobby.account.as_mut().and_then(|a| a.rules.last_mut()) {
                     *r = v;
+                }
+            }
+            ("look", _) => {
+                let Some(look) = lobby.account.as_mut().and_then(|a| a.looks.last_mut()) else { continue };
+                match k {
+                    "id" => look.id = v,
+                    "name" => look.name = v,
+                    "lead" => look.lead = v,
+                    "worn" => look.worn = v == "1",
+                    _ => {}
                 }
             }
             ("shop", _) => {
@@ -1947,6 +1988,20 @@ mod tests {
         assert_eq!(a.rules, vec!["Без читов".to_owned()]);
         assert_eq!(a.shop, vec![ShopItem { id: "character_edit".into(), title: "Смена внешности".into(), price: 50 }]);
         assert_eq!(a.shop_answer, "7:buy:ok");
+        assert_eq!((a.looks.clone(), a.looks_most), (Vec::new(), None), "a server that keeps no list of looks");
+        let looks = parse_lobby(
+            "state=connected\n[account]\nlooks_most=5\nlook_answer=9:ok\n[look]\nid=3\nname=Character 1\nlead=lucia\nworn=1\n[look]\nid=4\nname=Ночь\nlead=jason\n",
+        )
+        .account
+        .unwrap();
+        assert_eq!((looks.looks_most, looks.look_answer.as_str()), (Some(5), "9:ok"));
+        assert_eq!(
+            looks.looks,
+            vec![
+                Look { id: "3".into(), name: "Character 1".into(), lead: "lucia".into(), worn: true },
+                Look { id: "4".into(), name: "Ночь".into(), lead: "jason".into(), worn: false },
+            ]
+        );
         assert_eq!(lobby.in_world, None, "a mod that does not say");
         // An old multiplayer, or a server that greets nobody: no account.
         let old = parse_lobby("state=connected\ncode=ABC123\n");
