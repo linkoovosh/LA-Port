@@ -299,6 +299,21 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "bad_home",
         "no_number",
         "bad_text",
+        // LinkoArts: property, garage, places (15 Dec 2026).
+        "sold",
+        "owned",
+        "not_owner",
+        "too_many",
+        "tax_due",
+        "bad_days",
+        "no_property",
+        "no_vehicle",
+        "vehicle_out",
+        "in_garage",
+        "impounded",
+        "no_room",
+        "no_place",
+        "in_vehicle",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()

@@ -389,6 +389,72 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) contacts: Vec<RpContact>,
     pub(in crate::settings) sms: Vec<RpSms>,
     pub(in crate::settings) dispatch: Vec<RpDispatch>,
+    /// LinkoArts (property, garage and places, 15 Dec 2026), each only where the server has it:
+    /// property for sale and owned (`property = 1`, `[rp_property]`, `[rp_owned]`,
+    /// `property_tax_days_max`), the garage (`garage = 1`, `[rp_vehicle]`), the places of the RP
+    /// map (`[rp_place]`) and the mod's keys for «Как играть на РП» (`[rp_key]`).
+    pub(in crate::settings) property: bool,
+    pub(in crate::settings) property_tax_days_max: Option<i64>,
+    pub(in crate::settings) properties: Vec<RpProperty>,
+    pub(in crate::settings) owned: Vec<RpOwned>,
+    pub(in crate::settings) garage: bool,
+    pub(in crate::settings) vehicles: Vec<RpVehicle>,
+    pub(in crate::settings) places: Vec<RpPlace>,
+    pub(in crate::settings) keys: Vec<RpKey>,
+}
+
+/// Property for sale (`[rp_property]`): `sold`, someone else's already.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpProperty {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) price: i64,
+    pub(in crate::settings) tax_day: Option<i64>,
+    pub(in crate::settings) area: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) sold: bool,
+}
+
+/// Property owned (`[rp_owned]`): the tax paid ahead (`tax_left_s`; 0 or less: owed), what is
+/// owed, and what selling it gives.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpOwned {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) tax_day: Option<i64>,
+    pub(in crate::settings) tax_left_s: Option<i64>,
+    pub(in crate::settings) tax_due: Option<i64>,
+    pub(in crate::settings) sell_price: Option<i64>,
+}
+
+/// A vehicle of the character's (`[rp_vehicle]`): `state` garage, out or impound (`fee` to get it
+/// back).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpVehicle {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) plate: String,
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) fee: Option<i64>,
+}
+
+/// A place of the RP map (`[rp_place]`): its kind (`kind_title` for one F10 does not know).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpPlace {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) kind_title: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+}
+
+/// A key of the mod's, for «Как играть на РП» (`[rp_key]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpKey {
+    pub(in crate::settings) key: String,
+    pub(in crate::settings) text: String,
 }
 
 /// The taxi: whether the server has it, whether this player drives one on duty, and the ride
@@ -491,6 +557,12 @@ pub(in crate::settings) struct RpJob {
     pub(in crate::settings) earned: Option<i64>,
     pub(in crate::settings) deliveries: Option<i64>,
     pub(in crate::settings) hour_left: Option<i64>,
+    /// What to do now (`job_step`: go, hold, back, wait), the key to hold (`job_key`), how far the
+    /// mark is (`job_dist_m`), and the mod's own words for it (`job_hint`), shown as they are.
+    pub(in crate::settings) step: String,
+    pub(in crate::settings) key: String,
+    pub(in crate::settings) dist_m: Option<i64>,
+    pub(in crate::settings) hint: String,
 }
 
 /// A job the server offers (`[rp_job_kind]`).
@@ -1015,6 +1087,31 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_dispatch";
                 continue;
             }
+            "[rp_property]" => {
+                lobby.rp.get_or_insert_with(Rp::default).properties.push(RpProperty::default());
+                section = "rp_property";
+                continue;
+            }
+            "[rp_owned]" => {
+                lobby.rp.get_or_insert_with(Rp::default).owned.push(RpOwned::default());
+                section = "rp_owned";
+                continue;
+            }
+            "[rp_vehicle]" => {
+                lobby.rp.get_or_insert_with(Rp::default).vehicles.push(RpVehicle::default());
+                section = "rp_vehicle";
+                continue;
+            }
+            "[rp_place]" => {
+                lobby.rp.get_or_insert_with(Rp::default).places.push(RpPlace::default());
+                section = "rp_place";
+                continue;
+            }
+            "[rp_key]" => {
+                lobby.rp.get_or_insert_with(Rp::default).keys.push(RpKey::default());
+                section = "rp_key";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -1222,6 +1319,13 @@ fn parse_lobby(text: &str) -> Lobby {
                     "home_left_s" => r.home.left_s = number(&v),
                     "homes_days_max" => r.home.days_max = number(&v),
                     "phone" => r.phone = v == "1",
+                    "job_step" => r.job.step = v,
+                    "job_key" => r.job.key = v,
+                    "job_dist_m" => r.job.dist_m = number(&v),
+                    "job_hint" => r.job.hint = whole(),
+                    "property" => r.property = v == "1",
+                    "property_tax_days_max" => r.property_tax_days_max = number(&v),
+                    "garage" => r.garage = v == "1",
                     _ => {}
                 }
             }
@@ -1316,6 +1420,69 @@ fn parse_lobby(text: &str) -> Lobby {
                             "passport" => d.passport = v,
                             "text" => d.text = whole,
                             "at" => d.at = v.parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            ("rp_property" | "rp_owned" | "rp_vehicle" | "rp_place" | "rp_key", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                match section {
+                    "rp_property" => {
+                        let Some(p) = r.properties.last_mut() else { continue };
+                        match k {
+                            "id" => p.id = v,
+                            "name" => p.name = whole,
+                            "kind" => p.kind = v,
+                            "price" => p.price = number(&v).unwrap_or(0),
+                            "tax_day" => p.tax_day = number(&v),
+                            "area" => p.area = whole,
+                            "dist_m" => p.dist_m = number(&v),
+                            "sold" => p.sold = v == "1",
+                            _ => {}
+                        }
+                    }
+                    "rp_owned" => {
+                        let Some(o) = r.owned.last_mut() else { continue };
+                        match k {
+                            "id" => o.id = v,
+                            "name" => o.name = whole,
+                            "kind" => o.kind = v,
+                            "tax_day" => o.tax_day = number(&v),
+                            "tax_left_s" => o.tax_left_s = number(&v),
+                            "tax_due" => o.tax_due = number(&v),
+                            "sell_price" => o.sell_price = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_vehicle" => {
+                        let Some(c) = r.vehicles.last_mut() else { continue };
+                        match k {
+                            "id" => c.id = v,
+                            "name" => c.name = whole,
+                            "plate" => c.plate = v,
+                            "state" => c.state = v,
+                            "fee" => c.fee = number(&v),
+                            _ => {}
+                        }
+                    }
+                    "rp_place" => {
+                        let Some(p) = r.places.last_mut() else { continue };
+                        match k {
+                            "id" => p.id = v,
+                            "kind" => p.kind = v,
+                            "kind_title" => p.kind_title = whole,
+                            "name" => p.name = whole,
+                            "dist_m" => p.dist_m = number(&v),
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let Some(key) = r.keys.last_mut() else { continue };
+                        match k {
+                            "key" => key.key = v,
+                            "text" => key.text = whole,
                             _ => {}
                         }
                     }
@@ -2333,7 +2500,7 @@ mod tests {
         assert_eq!(rp.fines_due, Some(250));
         assert_eq!(
             rp.job,
-            RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал = север".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660) }
+            RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал = север".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660), ..RpJob::default() }
         );
         assert_eq!(rp.job_kinds, vec![RpJobKind { id: "courier".into(), title: "Курьер".into() }]);
         assert_eq!(rp.license_kinds, vec![RpLicense { kind: "car".into(), title: "Права".into(), price: Some(400) }]);
@@ -2365,6 +2532,48 @@ mod tests {
         assert_eq!(rp.contacts, vec![RpContact { passport: "333333".into(), name: "Олег".into(), note: "брат = младший".into() }]);
         assert_eq!(rp.sms, vec![RpSms { from: "333333".into(), name: "Олег".into(), text: "Привет = как ты?".into(), at: 9 }]);
         assert_eq!(rp.dispatch[0].text, "Помогите");
+        // Property, garage, places, the job's next step (15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=1\nproperty=1\nproperty_tax_days_max=7\ngarage=1\njob=courier\njob_active=1\njob_step=hold\njob_key=E\njob_dist_m=3\n\
+             job_hint=Зажмите E = в круге\n[rp_property]\nid=h1\nname=Дом = у моря\nkind=house\nprice=250000\ntax_day=500\narea=Вайс-Сити\ndist_m=900\nsold=0\n\
+             [rp_owned]\nid=f2\nname=Квартира\nkind=flat\ntax_day=200\ntax_left_s=-60\ntax_due=200\nsell_price=60000\n\
+             [rp_vehicle]\nid=7\nname=Седан\nplate=LA 123\nstate=impound\nfee=300\n[rp_place]\nid=p1\nkind=hospital\nname=Больница\ndist_m=1200\n\
+             [rp_place]\nid=p2\nkind=pier\nkind_title=Причал\nname=Пирс\n[rp_key]\nkey=E\ntext=Действие = в круге\n",
+        )
+        .rp
+        .unwrap();
+        assert!(rp.property && rp.garage);
+        assert_eq!(rp.property_tax_days_max, Some(7));
+        assert_eq!((rp.job.step.as_str(), rp.job.key.as_str(), rp.job.dist_m, rp.job.hint.as_str()), ("hold", "E", Some(3), "Зажмите E = в круге"));
+        assert_eq!(
+            rp.properties,
+            vec![RpProperty {
+                id: "h1".into(),
+                name: "Дом = у моря".into(),
+                kind: "house".into(),
+                price: 250_000,
+                tax_day: Some(500),
+                area: "Вайс-Сити".into(),
+                dist_m: Some(900),
+                sold: false
+            }]
+        );
+        assert_eq!(
+            rp.owned,
+            vec![RpOwned {
+                id: "f2".into(),
+                name: "Квартира".into(),
+                kind: "flat".into(),
+                tax_day: Some(200),
+                tax_left_s: Some(-60),
+                tax_due: Some(200),
+                sell_price: Some(60_000)
+            }]
+        );
+        assert_eq!(rp.vehicles, vec![RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 123".into(), state: "impound".into(), fee: Some(300) }]);
+        assert_eq!(rp.places.len(), 2);
+        assert_eq!((rp.places[1].kind_title.as_str(), rp.places[1].dist_m), ("Причал", None));
+        assert_eq!(rp.keys, vec![RpKey { key: "E".into(), text: "Действие = в круге".into() }]);
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

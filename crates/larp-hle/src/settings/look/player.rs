@@ -118,6 +118,15 @@ pub(in crate::settings) enum Page {
     Phone,
     Contact,
     Write,
+    /// LinkoArts (property, garage, places, 15 Dec 2026): property owned and for sale, one for
+    /// sale, one owned; the garage, one vehicle; the places of the RP map; how to play on RP.
+    Property,
+    PropertyOne,
+    Owned,
+    Garage,
+    Vehicle,
+    Places,
+    HowTo,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -313,6 +322,10 @@ pub(in crate::settings) struct Menu {
     home_pick: Option<linkomods::RpHome>,
     contact: Option<linkomods::RpContact>,
     write: Option<Write>,
+    /// What the property's, the owned property's and the vehicle's pages are of.
+    property_pick: Option<linkomods::RpProperty>,
+    owned_pick: Option<linkomods::RpOwned>,
+    vehicle: Option<linkomods::RpVehicle>,
 }
 
 /// What a row does.
@@ -354,6 +367,10 @@ enum Kind {
     Member(linkomods::RpMember),
     HomePick(linkomods::RpHome),
     ContactPick(linkomods::RpContact),
+    /// Property for sale, property owned, a vehicle of the garage: their page.
+    PropertyPick(linkomods::RpProperty),
+    OwnedPick(linkomods::RpOwned),
+    VehiclePick(linkomods::RpVehicle),
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -539,6 +556,19 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     let value = if rp.sms.is_empty() { String::new() } else { tf("rp.phone.sms_count", &[&rp.sms.len()]) };
                     out.push(Row { icon: "chat", sub: sub("rp.phone.sub"), ..row(t("rp.phone"), value, Kind::Go(Page::Phone)) });
                 }
+                if rp.property || !rp.properties.is_empty() || !rp.owned.is_empty() {
+                    let owed = rp.owned.iter().any(|o| o.tax_due.is_some_and(|d| d > 0));
+                    let value = if owed { t("rp.property.owed").to_owned() } else if rp.owned.is_empty() { String::new() } else { tf("rp.property.count", &[&rp.owned.len()]) };
+                    out.push(Row { icon: "building", sub: sub("rp.property.sub"), value_tone: owed.then_some(BAD), ..row(t("rp.property"), value, Kind::Go(Page::Property)) });
+                }
+                if rp.garage || !rp.vehicles.is_empty() {
+                    let value = if rp.vehicles.is_empty() { String::new() } else { tf("rp.garage.count", &[&rp.vehicles.len()]) };
+                    out.push(Row { icon: "car", sub: sub("rp.garage.sub"), ..row(t("rp.garage"), value, Kind::Go(Page::Garage)) });
+                }
+                if !rp.places.is_empty() {
+                    out.push(Row { icon: "map", sub: sub("rp.places.sub"), ..row(t("rp.places"), "", Kind::Go(Page::Places)) });
+                }
+                out.push(Row { icon: "info", sub: sub("rp.howto.sub"), ..row(t("rp.howto"), "", Kind::Go(Page::HowTo)) });
             }
             out.extend([
                 Row {
@@ -711,6 +741,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write => {
             life_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
+        Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo => {
+            city_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
     }
 }
@@ -929,7 +962,9 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
     let mut out = Vec::new();
     if j.active {
         let title = if j.title.is_empty() { j.id.clone() } else { j.title.clone() };
-        out.push(Row { head: Some(title), icon: "pin", ..row(t("rp.job.point"), j.point.clone(), Kind::Info) });
+        let dist = j.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
+        out.push(Row { head: Some(title), icon: "info", value_tone: Some(ACCENT_FG), ..row(job_hint(j), dist, Kind::Info) });
+        out.push(Row { icon: "pin", ..row(t("rp.job.point"), j.point.clone(), Kind::Info) });
         if let Some(pay) = j.pay {
             out.push(row(t("rp.job.pay"), format!("$ {}", grouped(pay)), Kind::Info));
         }
@@ -978,6 +1013,23 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
         out.push(Row { dim: true, rule_above: true, ..row(t("rp.job.last"), format!("$ {}", grouped(ended)), Kind::Info) });
     }
     out
+}
+
+/// What to do next on the shift: the mod's words, or F10's by `job_step` (to the mark, the key to
+/// hold in the circle, back for another, wait).
+fn job_hint(j: &linkomods::RpJob) -> String {
+    if !j.hint.is_empty() {
+        return j.hint.clone();
+    }
+    let key = if j.key.is_empty() { "E" } else { j.key.as_str() };
+    match j.step.as_str() {
+        "go" if !j.point.is_empty() => tf("rp.job.hint.go_to", &[&j.point]),
+        "go" => t("rp.job.hint.go").to_owned(),
+        "hold" => tf("rp.job.hint.hold", &[&key]),
+        "back" => t("rp.job.hint.back").to_owned(),
+        "wait" => t("rp.job.hint.wait").to_owned(),
+        _ => tf("rp.job.hint.any", &[&key]),
+    }
 }
 
 /// «Документы»' licences (held, or bought for $) and fines (paid for $), on a server that has them.
@@ -1244,6 +1296,208 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
     }
 }
 
+/// The order the RP map's places are listed in, by kind (the others after, as they come).
+const PLACE_KINDS: [&str; 14] = ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "home", "shop", "bank", "spawn"];
+
+/// A place's kind in words: F10's own for those it knows, else the mod's `kind_title`, else as is.
+fn place_kind(p: &linkomods::RpPlace) -> String {
+    if PLACE_KINDS.contains(&p.kind.as_str()) {
+        t(&format!("rp.place.{}", p.kind)).to_owned()
+    } else if !p.kind_title.is_empty() {
+        p.kind_title.clone()
+    } else {
+        p.kind.clone()
+    }
+}
+
+/// A property's kind in words (house, flat, business, garage; others as is).
+fn property_kind(kind: &str) -> String {
+    if ["house", "flat", "business", "garage"].contains(&kind) { t(&format!("rp.property.kind.{kind}")).to_owned() } else { kind.to_owned() }
+}
+
+/// «на N дн. N ч» from seconds.
+fn days_hours(s: i64) -> String {
+    tf("rp.homes.left", &[&(s / 86_400), &(s % 86_400 / 3600)])
+}
+
+/// The rows of the property, the garage, the RP map and how to play on RP.
+fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+    let mark = |what: &str, id: &str, name: &str| Row {
+        icon: "pin",
+        ..row(t("rp.mark"), "", act("rp_mark", vec![("what", what.to_owned()), ("id", id.to_owned())], false, tf("rp.mark.set", &[&name])))
+    };
+    match m.page {
+        Page::Property => {
+            let mut out = Vec::new();
+            let mut head = Some(t("rp.property.mine").to_owned());
+            for o in &rp.owned {
+                let owed = o.tax_due.filter(|d| *d > 0);
+                let value = match (owed, o.tax_left_s) {
+                    (Some(d), _) => tf("rp.property.debt", &[&grouped(d)]),
+                    (None, Some(s)) if s > 0 => tf("rp.property.paid_for", &[&days_hours(s)]),
+                    _ => String::new(),
+                };
+                out.push(Row {
+                    icon: "door",
+                    head: head.take(),
+                    sub: property_kind(&o.kind),
+                    value_tone: owed.map(|_| BAD),
+                    ..row(o.name.clone(), value, Kind::OwnedPick(o.clone()))
+                });
+            }
+            let mut head = Some(t("rp.property.sale").to_owned());
+            for p in &rp.properties {
+                let mut sub = vec![property_kind(&p.kind)];
+                if !p.area.is_empty() {
+                    sub.push(p.area.clone());
+                }
+                if let Some(d) = p.dist_m {
+                    sub.push(tf("rp.give.dist", &[&d]));
+                }
+                out.push(Row {
+                    icon: "building",
+                    head: head.take(),
+                    sub: sub.join(" · "),
+                    dim: p.sold,
+                    reason: p.sold.then(|| t("rp.property.sold").to_owned()),
+                    ..row(p.name.clone(), format!("$ {}", grouped(p.price)), if p.sold { Kind::Info } else { Kind::PropertyPick(p.clone()) })
+                });
+            }
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.property.none"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::PropertyOne => {
+            let Some(p) = &m.property_pick else { return Vec::new() };
+            let mut out = vec![Row { head: Some(p.name.clone()), ..row(t("rp.property.kind"), property_kind(&p.kind), Kind::Info) }];
+            if !p.area.is_empty() {
+                out.push(row(t("rp.property.area"), p.area.clone(), Kind::Info));
+            }
+            if let Some(tax) = p.tax_day {
+                out.push(row(t("rp.property.tax_day"), format!("$ {}", grouped(tax)), Kind::Info));
+            }
+            out.push(Row {
+                icon: "wallet",
+                rule_above: true,
+                ..row(t("rp.property.buy"), format!("$ {}", grouped(p.price)), act("rp_property_buy", vec![("id", p.id.clone())], true, tf("rp.property.bought", &[&p.name])))
+            });
+            out.push(mark("property", &p.id, &p.name));
+            out
+        }
+        Page::Owned => {
+            let Some(o) = &m.owned_pick else { return Vec::new() };
+            let mut out = vec![Row { head: Some(o.name.clone()), ..row(t("rp.property.kind"), property_kind(&o.kind), Kind::Info) }];
+            if let Some(tax) = o.tax_day {
+                out.push(row(t("rp.property.tax_day"), format!("$ {}", grouped(tax)), Kind::Info));
+            }
+            match (o.tax_due.filter(|d| *d > 0), o.tax_left_s) {
+                (Some(d), _) => out.push(Row { value_tone: Some(BAD), ..row(t("rp.property.tax"), tf("rp.property.debt", &[&grouped(d)]), Kind::Info) }),
+                (None, Some(s)) if s > 0 => out.push(row(t("rp.property.tax"), tf("rp.property.paid_for", &[&days_hours(s)]), Kind::Info)),
+                _ => {}
+            }
+            if let Some(tax) = o.tax_day.filter(|t| *t > 0) {
+                let most = rp.property_tax_days_max.unwrap_or(14).max(1);
+                let mut head = Some(t("rp.property.pay_tax").to_owned());
+                for days in [1i64, 3, 7, 14].into_iter().filter(|d| *d <= most) {
+                    out.push(Row {
+                        icon: "clock",
+                        head: head.take(),
+                        ..row(
+                            tf("rp.homes.days", &[&days]),
+                            format!("$ {}", grouped(tax * days)),
+                            act("rp_property_tax", vec![("id", o.id.clone()), ("days", days.to_string())], true, tf("rp.property.tax_paid", &[&days])),
+                        )
+                    });
+                }
+            }
+            out.push(Row { rule_above: true, ..mark("property", &o.id, &o.name) });
+            let price = o.sell_price.map_or_else(String::new, |p| format!("$ {}", grouped(p)));
+            out.push(Row { icon: "logout", ..row(t("rp.property.sell"), price, act("rp_property_sell", vec![("id", o.id.clone())], true, tf("rp.property.sold_it", &[&o.name]))) });
+            out
+        }
+        Page::Garage => {
+            let mut out: Vec<Row> = rp
+                .vehicles
+                .iter()
+                .map(|v| {
+                    let (value, tone) = match v.state.as_str() {
+                        "garage" => (t("rp.garage.in").to_owned(), None),
+                        "out" => (t("rp.garage.out").to_owned(), Some(ACCENT_FG)),
+                        "impound" => (v.fee.map_or_else(|| t("rp.garage.impound").to_owned(), |f| tf("rp.garage.impound_fee", &[&grouped(f)])), Some(BAD)),
+                        other => (other.to_owned(), None),
+                    };
+                    Row { icon: "car", sub: v.plate.clone(), value_tone: tone, ..row(v.name.clone(), value, Kind::VehiclePick(v.clone())) }
+                })
+                .collect();
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.garage.none"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::Vehicle => {
+            let Some(v) = &m.vehicle else { return Vec::new() };
+            let mut out = vec![Row { head: Some(v.name.clone()), ..row(t("rp.garage.plate"), v.plate.clone(), Kind::Info) }];
+            let id = vec![("id", v.id.clone())];
+            match v.state.as_str() {
+                "garage" => out.push(Row { icon: "car", ..row(t("rp.garage.spawn"), "", act("rp_vehicle_spawn", id, false, tf("rp.garage.spawned", &[&v.name]))) }),
+                "impound" => out.push(Row {
+                    icon: "wallet",
+                    ..row(t("rp.garage.take_back"), v.fee.map_or_else(String::new, |f| format!("$ {}", grouped(f))), act("rp_vehicle_spawn", id, true, tf("rp.garage.spawned", &[&v.name])))
+                }),
+                _ => {
+                    out.push(mark("vehicle", &v.id, &v.name));
+                    out.push(Row { icon: "door", ..row(t("rp.garage.store"), "", act("rp_vehicle_store", id, false, tf("rp.garage.stored", &[&v.name]))) });
+                }
+            }
+            out
+        }
+        Page::Places => {
+            let mut list: Vec<&linkomods::RpPlace> = rp.places.iter().collect();
+            let order = |k: &str| PLACE_KINDS.iter().position(|x| *x == k).unwrap_or(PLACE_KINDS.len());
+            let mut kinds: Vec<&str> = Vec::new();
+            for p in &list {
+                if !kinds.contains(&p.kind.as_str()) {
+                    kinds.push(&p.kind);
+                }
+            }
+            // Known kinds in F10's order, the others as they first came; in each, the nearest first.
+            list.sort_by_key(|p| (order(&p.kind), kinds.iter().position(|k| *k == p.kind), p.dist_m.unwrap_or(i64::MAX)));
+            let mut out = Vec::new();
+            let mut last = None;
+            for p in list {
+                let head = (last != Some(p.kind.as_str())).then(|| place_kind(p));
+                last = Some(p.kind.as_str());
+                let dist = p.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
+                out.push(Row {
+                    icon: "pin",
+                    head,
+                    ..row(p.name.clone(), dist, act("rp_mark", vec![("what", "place".to_owned()), ("id", p.id.clone())], false, tf("rp.mark.set", &[&p.name])))
+                });
+            }
+            out
+        }
+        Page::HowTo => {
+            let mut out = vec![
+                Row { icon: "sliders", head: Some(t("rp.howto.keys").to_owned()), ..row(t("rp.howto.menu"), "F10", Kind::Info) },
+                Row { icon: "chat", ..row(t("rp.howto.chat"), "T", Kind::Info) },
+            ];
+            if rp.keys.is_empty() {
+                out.push(Row { icon: "pin", ..row(t("rp.howto.act"), "E", Kind::Info) });
+            }
+            for k in &rp.keys {
+                out.push(Row { icon: "pin", ..row(k.text.clone(), k.key.clone(), Kind::Info) });
+            }
+            let mut head = Some(t("rp.howto.tips").to_owned());
+            for key in ["rp.howto.tip_money", "rp.howto.tip_map", "rp.howto.tip_papers", "rp.howto.tip_help", "rp.howto.tip_role"] {
+                out.push(Row { icon: "info", head: head.take(), ..row(t(key), "", Kind::Info) });
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// What [`Kind::WriteSend`] sends: the order and its keys, and what to say when done; or why not.
 fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static str, String)>, String), String> {
     let text = typed.trim();
@@ -1294,6 +1548,10 @@ fn title(page: Page) -> &'static str {
         Page::Homes | Page::HomeDays => "rp.homes",
         Page::Phone | Page::Contact => "rp.phone",
         Page::Write => "rp.write",
+        Page::Property | Page::PropertyOne | Page::Owned => "rp.property",
+        Page::Garage | Page::Vehicle => "rp.garage",
+        Page::Places => "rp.places",
+        Page::HowTo => "rp.howto",
     })
 }
 
@@ -1356,6 +1614,8 @@ fn back(s: &mut State) {
         Page::Member | Page::InviteWho => go(m, Page::Faction),
         Page::HomeDays => go(m, Page::Homes),
         Page::Contact | Page::Write => go(m, Page::Phone),
+        Page::PropertyOne | Page::Owned => go(m, Page::Property),
+        Page::Vehicle => go(m, Page::Garage),
         _ => go(m, Page::Main),
     }
 }
@@ -1475,6 +1735,8 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_rent_end" => "rp.confirm_leave",
                         "rp_contact_remove" => "rp.confirm_remove",
                         "rp_rent" => "rp.confirm_rent",
+                        "rp_property_buy" => "rp.confirm_buy",
+                        "rp_property_sell" => "rp.confirm_sell",
                         _ => "rp.confirm",
                     })
                     .to_owned(),
@@ -1502,6 +1764,18 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
         Kind::ContactPick(c) => {
             m.contact = Some(c);
             go(m, Page::Contact);
+        }
+        Kind::PropertyPick(p) => {
+            m.property_pick = Some(p);
+            go(m, Page::PropertyOne);
+        }
+        Kind::OwnedPick(o) => {
+            m.owned_pick = Some(o);
+            go(m, Page::Owned);
+        }
+        Kind::VehiclePick(v) => {
+            m.vehicle = Some(v);
+            go(m, Page::Vehicle);
         }
         Kind::WriteTo(w) => {
             m.write = Some(w);
@@ -4038,10 +4312,23 @@ mod tests {
         // On a shift: where, what, the hour's room, the end.
         {
             let j = &mut l.rp.as_mut().unwrap().job;
-            *j = linkomods::RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660) };
+            *j = linkomods::RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660), ..Default::default() };
         }
         let list = main(&s, &l);
-        assert_eq!((list[0].label.as_str(), list[0].value.as_str()), (t("rp.job.point"), "Причал"));
+        // First what to do now: with no step from the mod, to the mark and E in the circle.
+        assert_eq!(list[0].label, tf("rp.job.hint.any", &[&"E"]));
+        assert_eq!((list[1].label.as_str(), list[1].value.as_str()), (t("rp.job.point"), "Причал"));
+        for (step, hint, want) in [
+            ("go", "", tf("rp.job.hint.go_to", &[&"Причал"])),
+            ("hold", "", tf("rp.job.hint.hold", &[&"E"])),
+            ("back", "", t("rp.job.hint.back").to_owned()),
+            ("hold", "Зажмите E у двери", "Зажмите E у двери".to_owned()),
+        ] {
+            let j = &mut l.rp.as_mut().unwrap().job;
+            (j.step, j.hint, j.dist_m) = (step.into(), hint.into(), Some(40));
+            let list = main(&s, &l);
+            assert_eq!((list[0].label.as_str(), list[0].value.as_str()), (want.as_str(), tf("rp.give.dist", &[&40]).as_str()), "{step}");
+        }
         assert!(list.iter().any(|r| r.value == tf("rp.job.earned_value", &[&grouped(340), &2])));
         assert!(matches!(list.last().unwrap().kind, Kind::RpAct { cmd: "rp_job_stop", .. }));
         // «Документы»: the car licence held, the pilot's for $4 000, the overdue fine to pay.
@@ -4185,6 +4472,106 @@ mod tests {
             s.menu.look.player.search = if page == Page::Write { "a".repeat(120) } else { String::new() };
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
+    }
+
+    #[test]
+    fn rp_property_garage_places_and_how_to_play() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let pages = |s: &State, l: &Lobby| list(s, l).iter().filter_map(|r| if let Kind::Go(p) = r.kind { Some(p) } else { None }).collect::<Vec<_>>();
+        // Without the server's: only «Как играть на РП».
+        for p in [Page::Property, Page::Garage, Page::Places] {
+            assert!(!pages(&s, &l).contains(&p), "{p:?} hidden on a server without it");
+        }
+        assert!(pages(&s, &l).contains(&Page::HowTo));
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.property = true;
+            rp.property_tax_days_max = Some(3);
+            rp.properties = vec![
+                linkomods::RpProperty { id: "h1".into(), name: "Дом у моря".into(), kind: "house".into(), price: 250_000, tax_day: Some(500), area: "Пляж".into(), dist_m: Some(900), sold: false },
+                linkomods::RpProperty { id: "h2".into(), name: "Вилла".into(), kind: "house".into(), price: 900_000, sold: true, ..Default::default() },
+            ];
+            rp.owned = vec![linkomods::RpOwned { id: "f2".into(), name: "Квартира".into(), kind: "flat".into(), tax_day: Some(200), tax_left_s: Some(-60), tax_due: Some(200), sell_price: Some(60_000) }];
+            rp.garage = true;
+            rp.vehicles = vec![
+                linkomods::RpVehicle { id: "7".into(), name: "Седан".into(), plate: "LA 1".into(), state: "garage".into(), fee: None },
+                linkomods::RpVehicle { id: "8".into(), name: "Пикап".into(), plate: "LA 2".into(), state: "impound".into(), fee: Some(300) },
+                linkomods::RpVehicle { id: "9".into(), name: "Купе".into(), plate: "LA 3".into(), state: "out".into(), fee: None },
+            ];
+            rp.places = vec![
+                linkomods::RpPlace { id: "p3".into(), kind: "pier".into(), kind_title: "Причалы".into(), name: "Пирс".into(), dist_m: None },
+                linkomods::RpPlace { id: "p2".into(), kind: "hospital".into(), kind_title: String::new(), name: "Больница юг".into(), dist_m: Some(2000) },
+                linkomods::RpPlace { id: "p1".into(), kind: "hospital".into(), kind_title: String::new(), name: "Больница центр".into(), dist_m: Some(300) },
+                linkomods::RpPlace { id: "p0".into(), kind: "courier".into(), kind_title: String::new(), name: "Склад".into(), dist_m: Some(5000) },
+            ];
+        }
+        for p in [Page::Property, Page::Garage, Page::Places, Page::HowTo] {
+            assert!(pages(&s, &l).contains(&p), "{p:?} shown");
+        }
+        let main_row = list(&s, &l).into_iter().find(|r| r.kind == Kind::Go(Page::Property)).unwrap();
+        assert_eq!((main_row.value.as_str(), main_row.value_tone), (t("rp.property.owed"), Some(BAD)), "tax owed said on the first page");
+        // Property: mine (owed), then for sale; the sold one grey and not pressable.
+        go(&mut s.menu.look.player, Page::Property);
+        let now = list(&s, &l);
+        assert!(matches!(&now[0].kind, Kind::OwnedPick(o) if o.id == "f2"));
+        assert_eq!(now[0].value, tf("rp.property.debt", &[&grouped(200)]));
+        assert!(matches!(&now[1].kind, Kind::PropertyPick(p) if p.id == "h1"));
+        assert_eq!((now[1].value.clone(), now[1].price), (format!("$ {}", grouped(250_000)), None), "in $, no token chip");
+        assert!(now[2].dim && now[2].kind == Kind::Info);
+        // One for sale: buy (pressed twice) and show on the map.
+        s.menu.look.player.property_pick = Some(l.rp.as_ref().unwrap().properties[0].clone());
+        go(&mut s.menu.look.player, Page::PropertyOne);
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_property_buy", cost: true, keys, .. } if keys == &vec![("id", "h1".to_owned())])));
+        assert!(now.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys == &vec![("what", "property".to_owned()), ("id", "h1".to_owned())])));
+        // Owned: the tax for 1 and 3 days (not past the most), sell.
+        s.menu.look.player.owned_pick = Some(l.rp.as_ref().unwrap().owned[0].clone());
+        go(&mut s.menu.look.player, Page::Owned);
+        let now = list(&s, &l);
+        let tax: Vec<String> = now.iter().filter(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_property_tax", .. })).map(|r| r.value.clone()).collect();
+        assert_eq!(tax, vec![format!("$ {}", grouped(200)), format!("$ {}", grouped(600))]);
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_property_sell", cost: true, .. })));
+        // Garage: in the garage → call; impounded → paid, pressed twice; out → mark and put away.
+        for (at, want) in [(0, "rp_vehicle_spawn"), (1, "rp_vehicle_spawn"), (2, "rp_vehicle_store")] {
+            s.menu.look.player.vehicle = Some(l.rp.as_ref().unwrap().vehicles[at].clone());
+            go(&mut s.menu.look.player, Page::Vehicle);
+            let now = list(&s, &l);
+            let r = now.iter().find(|r| matches!(&r.kind, Kind::RpAct { cmd, .. } if *cmd == want)).unwrap();
+            assert_eq!(matches!(r.kind, Kind::RpAct { cost: true, .. }), at == 1, "{at}");
+        }
+        assert!(list(&s, &l).iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys[0].1 == "vehicle")));
+        assert_eq!(back_page(&mut s), Page::Garage);
+        // The RP map: known kinds first in F10's order, the nearest first; others by their title.
+        go(&mut s.menu.look.player, Page::Places);
+        let now = list(&s, &l);
+        let names: Vec<&str> = now.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(names, vec!["Склад", "Больница центр", "Больница юг", "Пирс"]);
+        assert_eq!(now[1].head.as_deref(), Some(t("rp.place.hospital")));
+        assert_eq!(now[2].head, None);
+        assert_eq!(now[3].head.as_deref(), Some("Причалы"));
+        assert!(matches!(&now[1].kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys == &vec![("what", "place".to_owned()), ("id", "p1".to_owned())]));
+        // How to play: F10's keys, E unless the mod names its own, the tips.
+        go(&mut s.menu.look.player, Page::HowTo);
+        assert!(list(&s, &l).iter().any(|r| r.value == "E" && r.label == t("rp.howto.act")));
+        l.rp.as_mut().unwrap().keys = vec![linkomods::RpKey { key: "G".into(), text: "Поднять".into() }];
+        let now = list(&s, &l);
+        assert!(!now.iter().any(|r| r.label == t("rp.howto.act")));
+        assert!(now.iter().any(|r| r.value == "G" && r.label == "Поднять"));
+        // Every new page paints.
+        for page in [Page::Property, Page::PropertyOne, Page::Owned, Page::Garage, Page::Vehicle, Page::Places, Page::HowTo] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
+    }
+
+    /// Backspace's page: [`back`], and where it went.
+    fn back_page(s: &mut State) -> Page {
+        back(s);
+        s.menu.look.player.page
     }
 
     #[test]
