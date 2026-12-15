@@ -34,7 +34,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, size, size_of};
+use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, Setting, Target, When, size, size_of};
 
 pub use look::{MouseEvent, push_mouse};
 pub use menu::{
@@ -105,6 +105,16 @@ impl Opt {
             When::Reset if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale) && !larp_gpu::dlss::live() => {
                 When::Start("neither DLSS nor FSR is there, or no hook of the title's frame reset")
             }
+            w => w,
+        }
+    }
+
+    /// When a change takes effect given with others at once (an import, the file another program
+    /// wrote, «Применить изменения» with more than one pick): an untested option, whose effect while
+    /// the game runs is not known, waits for the next start; alone it goes as [`Self::when`] says.
+    fn when_in_batch(&self, live: bool) -> When {
+        match self.when(live) {
+            When::Now if self.def.page == Page::Untested => When::Start(UNTESTED_IN_BATCH),
             w => w,
         }
     }
@@ -219,6 +229,9 @@ pub(super) fn menu_open() -> bool {
 /// shadows and texture quality changed in F10, then no frame for 20 s and the title's watchdog;
 /// `sync_interval` changed, then an access violation within a second (`+0x5387667`). larp itself
 /// moved ray-traced local shadows to the next start for the same kind of reason (#5260).
+/// Why an untested option given with others waits for the next start ([`Opt::when_in_batch`]): an
+/// import of about 70 options given at once crashed the game (`+0x7b5799`, 15 Dec 2026).
+const UNTESTED_IN_BATCH: &str = "untested, given with others";
 const RESET_AT_START: &str =
     "changed in play by the title's frame reset it stopped the game (players' reports of 11 Dec 2026); LARP_LIVE_FRAME_RESET=1 applies it at once";
 

@@ -2925,6 +2925,9 @@
         "look.leave.text": "{0} configurações alteradas e ainda não aplicadas.",
         "look.leave.apply": "Aplicar",
         "look.leave.discard": "Descartar",
-        "look.leave.stay": "Ficar"
+        "look.leave.stay": "Ficar",
+        "setting.start_reason.tinted_shadows": "o jogo cria a textura dela só ao iniciar ou ao reiniciar os quadros",
+        "setting.start_reason.pass_at_start": "o jogo pode criar esta passagem ou buffer só ao iniciar",
+        "setting.start_reason.untested_batch": "não testada, aplicada junto com outras"
     }
 }

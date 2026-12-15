@@ -2926,6 +2926,9 @@
         "look.leave.text": "{0} settings changed and not applied yet.",
         "look.leave.apply": "Apply",
         "look.leave.discard": "Discard",
-        "look.leave.stay": "Stay"
+        "look.leave.stay": "Stay",
+        "setting.start_reason.tinted_shadows": "the title makes its texture only at the start or a frame reset",
+        "setting.start_reason.pass_at_start": "a pass or a buffer the title may make only at the start",
+        "setting.start_reason.untested_batch": "untested, given with others"
     }
 }

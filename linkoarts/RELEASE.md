@@ -15,6 +15,9 @@
 >   service and the rangers; EMS (the medic's page and «Health»); the state (the city, the court, the city hall's
 >   papers).
 > - In all 11 languages. Each page shows once the RP server offers it and the online mod passes it on.
+> - Fixed a crash when «Tinted see-through shadows» was switched while playing: it, and the untested shadow, ray-tracing,
+>   queue and buffer switches of its kind, now take effect at the next start. An import, the launcher's write or
+>   «Apply changes» of several settings gives the untested ones at the next start too.
 > - F10 settings: a value you pick is marked «changed» and is taken with **«Apply changes»** (the first row of the
 >   tab, with the count) or Ctrl+S; what needs a restart is named, and leaving F10 with changes not applied asks
 >   Apply / Discard / Stay. Settings, the menu style and keys changed in LinkoArts Launcher while the game runs are
@@ -563,6 +566,9 @@
 > - Жалобы на сотрудников и служба собственной безопасности; «Криминал» (банды, территории, рынок, ограбления,
 >   отмывание); пожарные и рейнджеры; EMS (страница медика и «Здоровье»); государство (город, суд, документы мэрии).
 > - На всех 11 языках. Каждая страница появляется, когда РП-сервер её предлагает и онлайн-мод передаёт.
+> - Исправлен вылет, когда «Тонированные тени прозрачного» включали на ходу: она и такие же непроверенные переключатели
+>   теней, трассировки, очередей и буферов теперь применяются при следующем запуске. Импорт, запись лаунчера и
+>   «Применить изменения» нескольких настроек передают непроверенные тоже только при следующем запуске.
 > - Настройки F10: выбранное значение отмечено «изменено» и вступает в силу по кнопке **«Применить изменения»**
 >   (первая строка вкладки, со счётчиком) или Ctrl+S; что требует перезапуска, названо, а выход из F10 с
 >   неприменёнными правками спрашивает «Применить / Отменить / Остаться». Настройки, стиль меню и клавиши, изменённые в

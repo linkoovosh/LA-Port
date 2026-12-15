@@ -2925,6 +2925,9 @@
         "look.leave.text": "Zmienione ustawienia: {0}, jeszcze niezastosowane.",
         "look.leave.apply": "Zastosuj",
         "look.leave.discard": "Odrzuć",
-        "look.leave.stay": "Zostań"
+        "look.leave.stay": "Zostań",
+        "setting.start_reason.tinted_shadows": "gra tworzy jej teksturę tylko przy starcie lub resecie klatek",
+        "setting.start_reason.pass_at_start": "gra może tworzyć ten przebieg lub bufor tylko przy starcie",
+        "setting.start_reason.untested_batch": "nieprzetestowane, zastosowane razem z innymi"
     }
 }

@@ -1205,6 +1205,17 @@ fn act_on_controls(s: &mut State, act: u32) {
 /// The file's value of option `o` becomes `to`: written to the file at
 /// once, and given to the title at once or at the next start.
 pub(super) fn change(s: &mut State, o: usize, to: Pick) {
+    change_in(s, o, to, false);
+}
+
+/// [`change`] of one option of several given at once (an import, a preset, the recommended
+/// settings, «Применить изменения» with more than one pick): an untested option waits for the next
+/// start (`Opt::when_in_batch`).
+pub(super) fn change_batch(s: &mut State, o: usize, to: Pick) {
+    change_in(s, o, to, true);
+}
+
+fn change_in(s: &mut State, o: usize, to: Pick, batch: bool) {
     let opt = &mut s.opts[o];
     if opt.wanted == to {
         return;
@@ -1217,7 +1228,7 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
         Ok(()) => format!("written to {}", s.path.display()),
         Err(e) => format!("not written to {} ({e})", s.path.display()),
     };
-    let when = give(s, o, to);
+    let when = give(s, o, to, batch);
     println!(
         "settings       menu: {} {} -> {}, {when}; {saved}",
         def.key,
@@ -1228,10 +1239,10 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
 
 /// Option `o`, whose file value is `to` now, given to the title: at once, at its frame reset or
 /// at the next start, as the option takes effect; what says which.
-fn give(s: &mut State, o: usize, to: Pick) -> String {
+fn give(s: &mut State, o: usize, to: Pick, batch: bool) -> String {
     let def = s.opts[o].def;
     let opt = &mut s.opts[o];
-    match opt.when(s.live) {
+    match if batch { opt.when_in_batch(s.live) } else { opt.when(s.live) } {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
             super::ours(def.target, to.map(|i| def.choices[i].value));
@@ -1314,6 +1325,7 @@ fn reload_settings(s: &mut State) {
         }
     }
     s.file = file;
+    let batch = now.iter().enumerate().filter(|(o, to)| **to != s.opts[*o].wanted).count() > 1;
     for (o, to) in now.into_iter().enumerate() {
         if to == s.opts[o].wanted {
             continue;
@@ -1323,7 +1335,7 @@ fn reload_settings(s: &mut State) {
         if s.menu.pending.get(&o) == Some(&to) {
             s.menu.pending.remove(&o);
         }
-        let when = give(s, o, to);
+        let when = give(s, o, to, batch);
         println!("settings       {}: {} {} -> {}, by another program, {when}", s.path.display(), s.opts[o].def.key, was, s.opts[o].text(to));
     }
 }
@@ -1357,9 +1369,11 @@ pub(super) fn apply_pending(s: &mut State) -> Option<String> {
         return None;
     }
     let mut later = Vec::new();
+    let batch = picked.len() > 1;
     for (&o, &to) in &picked {
-        change(s, o, to);
-        if matches!(s.opts[o].when(s.live), When::Start(_)) {
+        let when = if batch { s.opts[o].when_in_batch(s.live) } else { s.opts[o].when(s.live) };
+        change_in(s, o, to, batch);
+        if matches!(when, When::Start(_)) {
             later.push(setting_label(s.opts[o].def).to_owned());
         }
     }
@@ -2170,5 +2184,61 @@ mod apply_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(s.opts[g].wanted, Some(0), "the launcher's value is the file's now");
         assert_eq!(pending_count(&s), 0, "the same pick waits no more");
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::super::{Opt, State};
+    use super::*;
+    use larp_game::settings::{Page, SETTINGS};
+
+    fn opt(key: &str) -> Opt {
+        let def = SETTINGS.iter().find(|d| d.key == key).expect("the option");
+        Opt { def, wanted: None, running: None, queued: None, title: None, env: None }
+    }
+
+    /// An untested option given with others (an import, the launcher's file, «Применить» of
+    /// several) waits for the next start: an import given at once crashed the game. Alone it goes
+    /// as before, and a tested option goes at once either way.
+    #[test]
+    fn an_untested_option_given_with_others_waits_for_the_next_start() {
+        let _g = super::super::test_globals();
+        let untested = opt("decal_quality");
+        assert_eq!((untested.def.page, untested.def.when), (Page::Untested, When::Now), "the control: an untested option taken at once");
+        assert_eq!(untested.when(true), When::Now, "alone: at once");
+        assert!(matches!(untested.when_in_batch(true), When::Start(_)), "with others: at the next start");
+        let tested = opt("gamma");
+        assert_eq!(tested.def.page, Page::Picture);
+        assert_eq!(tested.when_in_batch(true), tested.when(true), "a tested option goes the same way in a batch");
+    }
+
+    /// «Применить изменения» with two picks gives the tested one and leaves the untested one for
+    /// the next start, naming it.
+    #[test]
+    fn apply_of_several_names_the_untested_one_for_the_next_start() {
+        let _g = super::super::test_globals();
+        let dir = std::env::temp_dir().join(format!("larp-batch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let mut s = State {
+            path: dir.join("settings.ini"),
+            file: file::File::parse(&file::default_text()),
+            opts: SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, queued: None, title: None, env: None }).collect(),
+            menu: Menu::default(),
+            manager: None,
+            live: true,
+            applied: false,
+        };
+        let decal = s.opts.iter().position(|o| o.def.key == "decal_quality").unwrap();
+        let gamma = s.opts.iter().position(|o| o.def.key == "gamma").unwrap();
+        pick_pending(&mut s, decal, Some(0));
+        pick_pending(&mut s, gamma, Some(0));
+        let said = apply_pending(&mut s).expect("applied");
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((s.opts[decal].wanted, s.opts[decal].queued, s.opts[decal].running), (Some(0), None, None), "written, not given to this run");
+        assert_eq!(s.opts[gamma].queued, Some(Some(0)), "the tested one waits for the title's update, at once");
+        assert!(said.contains(setting_label(s.opts[decal].def)), "{said}");
+        assert!(!said.contains(setting_label(s.opts[gamma].def)), "{said}");
     }
 }

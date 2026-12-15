@@ -231,6 +231,9 @@ fn start_reason_key(why: &str) -> Option<&'static str> {
         "neither DLSS nor FSR is there, or no hook of the title's frame reset" => "setting.start_reason.no_upscaler_or_reset",
         "host GPU upload buffers are chosen once at device startup" => "setting.start_reason.upload_buffers",
         "the experimental HUD frame reset is unavailable" => "setting.start_reason.hud_reset",
+        "the title makes its texture only at the start or a frame reset" => "setting.start_reason.tinted_shadows",
+        "a pass or a buffer the title may make only at the start" => "setting.start_reason.pass_at_start",
+        "untested, given with others" => "setting.start_reason.untested_batch",
         _ => return None,
     };
     Some(key)

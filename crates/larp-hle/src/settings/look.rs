@@ -1592,7 +1592,8 @@ fn view(s: &mut State) -> View {
                                 Some(i) if texts == ["off", "on"] => Control::Switch(i == 1),
                                 _ => Control::Choice,
                             };
-                            let restart = opt.wanted != opt.running && matches!(opt.when(s.live), When::Start(_));
+                            // Taken, not given to this run yet and not waiting for the title's update: at the next start.
+                            let restart = opt.wanted != opt.running && opt.queued.is_none();
                             pending_any |= restart;
                             // LinkoArts: picked and not applied yet: said beside the value.
                             let changed = shown != opt.wanted;

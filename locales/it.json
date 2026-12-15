@@ -2926,6 +2926,9 @@
         "look.leave.text": "{0} impostazioni modificate e non ancora applicate.",
         "look.leave.apply": "Applica",
         "look.leave.discard": "Annulla",
-        "look.leave.stay": "Resta"
+        "look.leave.stay": "Resta",
+        "setting.start_reason.tinted_shadows": "il gioco crea la sua texture solo all'avvio o a un reset dei fotogrammi",
+        "setting.start_reason.pass_at_start": "il gioco può creare questa passata o questo buffer solo all'avvio",
+        "setting.start_reason.untested_batch": "non testata, applicata insieme ad altre"
     }
 }

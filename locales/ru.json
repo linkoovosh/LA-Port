@@ -2923,6 +2923,9 @@
     "look.leave.text": "Изменено настроек: {0}, они ещё не применены.",
     "look.leave.apply": "Применить",
     "look.leave.discard": "Отменить",
-    "look.leave.stay": "Остаться"
+    "look.leave.stay": "Остаться",
+    "setting.start_reason.tinted_shadows": "игра создаёт для неё текстуру только при запуске или сбросе кадра",
+    "setting.start_reason.pass_at_start": "игра может создавать этот проход или буфер только при запуске",
+    "setting.start_reason.untested_batch": "непроверенная настройка в пакете изменений"
   }
 }

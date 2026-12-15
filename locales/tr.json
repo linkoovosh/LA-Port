@@ -2926,6 +2926,9 @@
         "look.leave.text": "Değişen ve henüz uygulanmamış ayar: {0}.",
         "look.leave.apply": "Uygula",
         "look.leave.discard": "Vazgeç",
-        "look.leave.stay": "Kal"
+        "look.leave.stay": "Kal",
+        "setting.start_reason.tinted_shadows": "oyun bunun dokusunu yalnızca açılışta ya da kare sıfırlamasında oluşturur",
+        "setting.start_reason.pass_at_start": "oyun bu geçişi ya da arabelleği yalnızca açılışta oluşturabilir",
+        "setting.start_reason.untested_batch": "test edilmemiş, başkalarıyla birlikte uygulandı"
     }
 }
