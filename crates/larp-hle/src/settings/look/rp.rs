@@ -341,6 +341,21 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "lawyer_asked",
         "bad_model",
         "too_fast",
+        // LinkoArts: civil jobs (rp-civil-jobs, 15 Dec 2026).
+        "on_foot",
+        "auto",
+        "hold",
+        "low_level",
+        "under_way",
+        "empty",
+        "waiting",
+        "no_contract",
+        "no_route",
+        "no_kind",
+        "broken",
+        "bad_tariff",
+        "bad_stars",
+        "bad_tip",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
@@ -349,12 +364,30 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
     }
 }
 
+/// A refusal of the order `cmd`: the codes the mechanic's and the rating's orders share with the
+/// taxi's and the garage's (`called`, `taken`, `busy`, `no_vehicle`, …) in their own words.
+pub(in crate::settings) fn refusal_of(cmd: &str, code: &str) -> String {
+    let own = match (cmd, code) {
+        ("rp_mech_call", "called") => "rp.refused.mech_called",
+        ("rp_mech_call", "on_job") => "rp.refused.mech_self",
+        ("rp_mech_call", "no_vehicle") => "rp.refused.mech_no_vehicle",
+        ("rp_mech_accept" | "rp_mech_cancel", "not_on_duty") => "rp.refused.mech_not_on_duty",
+        ("rp_mech_accept", "taken") => "rp.refused.mech_taken",
+        ("rp_mech_accept", "busy") => "rp.refused.mech_busy",
+        ("rp_taxi_accept", "busy") => "rp.refused.taxi_busy",
+        ("rp_job_vehicle", "no_vehicle") => "rp.refused.job_no_vehicle",
+        ("rp_job_rate", "no_ride") => "rp.refused.rate_late",
+        _ => return refusal(code),
+    };
+    t(own).to_owned()
+}
+
 /// What the server answered to `asked`: `Some(Ok(()))`, `Some(Err(why))`, or `None` while it
 /// waits. The mod's own refusal is `command=<id>:error:<why>`, the server's `[rp] answer`.
 pub(super) fn answer_of(lobby: &Lobby, id: u64, cmd: &str) -> Option<Result<(), String>> {
     let prefix = format!("{id}:");
     if let Some(why) = lobby.command.strip_prefix(&prefix).and_then(|r| r.strip_prefix("error:")) {
-        return Some(Err(refusal(why)));
+        return Some(Err(refusal_of(cmd, why)));
     }
     let rp = lobby.rp.as_ref()?;
     let rest = rp.answer.strip_prefix(&prefix)?;
@@ -363,7 +396,7 @@ pub(super) fn answer_of(lobby: &Lobby, id: u64, cmd: &str) -> Option<Result<(), 
         return Some(Ok(()));
     }
     let code = rest.strip_prefix("error:").unwrap_or(rest);
-    Some(Err(if rp.answer_text.is_empty() { refusal(code) } else { rp.answer_text.clone() }))
+    Some(Err(if rp.answer_text.is_empty() { refusal_of(cmd, code) } else { rp.answer_text.clone() }))
 }
 
 /// Looks at the status file (about once a second): the answer waited for, the knock-out, an

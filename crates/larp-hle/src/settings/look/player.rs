@@ -144,6 +144,13 @@ pub(in crate::settings) enum Page {
     Case,
     /// LinkoArts (world-sync's places, 15 Dec 2026): the dealer's cars, opened at the dealer.
     CarShop,
+    /// LinkoArts (civil jobs, 15 Dec 2026): the experience at every job; the orders, contracts
+    /// and routes of the job under way; the mechanic (calling one, or a mechanic's calls); rating
+    /// a ride or a mechanic's work.
+    Progress,
+    Orders,
+    Mechanic,
+    Rate,
 }
 
 /// What is typed on [`Page::Write`] (into the line `search` keeps) is for.
@@ -161,6 +168,9 @@ enum Write {
     Announce,
     Chief,
     Apply { faction: String, title: String },
+    /// A call to the mechanics (`repair` or `tow`; the car to tow, by its id, and its name), the
+    /// text optional.
+    Mech { kind: &'static str, vehicle: String, title: String },
 }
 
 impl Write {
@@ -171,6 +181,7 @@ impl Write {
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
             Write::Apply { .. } => Page::Main,
+            Write::Mech { .. } => Page::Mechanic,
         }
     }
 }
@@ -374,6 +385,13 @@ pub(in crate::settings) struct Menu {
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
+    /// What is being rated (`taxi` or `mechanic`, the ride's or the call's id, whom), the tip
+    /// picked for it, the one sent and waiting for the server, and those rated in this game (each
+    /// `<job>:<id>`: the status says `rate = 1` until the next ride).
+    rate: Option<(&'static str, String, String)>,
+    tip: i64,
+    rate_sent: Option<String>,
+    rated: Vec<String>,
 }
 
 /// What a row does.
@@ -423,6 +441,12 @@ enum Kind {
     LawyerPick(linkomods::RpLawyerCall),
     SuspectPick(linkomods::RpSuspect),
     ChargeToggle(String),
+    /// LinkoArts (civil jobs): a list of the server's asked for again (`rp_work`, `rp_job_orders`:
+    /// the answer is the list, no `ok`); rating a ride or a mechanic (job, id, whom); the tip
+    /// changed.
+    Ask(&'static str),
+    Rate(&'static str, String, String),
+    Tip,
     /// Typing on [`Page::Write`], and sending what was typed.
     WriteTo(Write),
     WriteSend,
@@ -454,6 +478,8 @@ struct Row {
     head: Option<String>,
     /// The value's own colour (money in, money out).
     value_tone: Option<Rgb>,
+    /// A bar under the label, filled this much (0–1): the experience to the next level.
+    bar: Option<f32>,
 }
 
 fn row(label: impl Into<String>, value: impl Into<String>, kind: Kind) -> Row {
@@ -471,6 +497,7 @@ fn row(label: impl Into<String>, value: impl Into<String>, kind: Kind) -> Row {
         sub: String::new(),
         head: None,
         value_tone: None,
+        bar: None,
     }
 }
 
@@ -611,6 +638,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if rp.taxi.offered {
                     let value = taxi_state_text(&rp.taxi);
                     out.push(Row { icon: "car", sub: sub("rp.taxi.sub"), ..row(t("rp.taxi"), value, Kind::Go(Page::Taxi)) });
+                }
+                if has_mechanic(rp) {
+                    out.push(Row { icon: "wrench", sub: sub("rp.mech.sub"), ..row(t("rp.mech"), mech_state_text(rp), Kind::Go(Page::Mechanic)) });
                 }
                 if !rp.faction.id.is_empty() {
                     let value = if rp.faction.on_duty { t("rp.faction.on_duty").to_owned() } else { rp.faction.rank_title.clone() };
@@ -836,6 +866,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Election | Page::Mayor | Page::Exam | Page::Applications | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
+        Page::Progress | Page::Orders | Page::Mechanic | Page::Rate => work_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
     }
 }
 
@@ -1046,8 +1077,10 @@ const SHOW_NEAR: f32 = 5.0;
 /// How long a row that costs money waits for its second press.
 const PAY_AGAIN: Duration = Duration::from_secs(5);
 
-/// «Работа»: on a shift, where to go, what it pays, what it earned and the hour's room, and
-/// «Закончить смену»; off it, the jobs the server offers.
+/// «Работа»: on a shift, where to go, the order (fragile, urgent, the speed), what is gathered,
+/// the route, what it pays, what it earned and the hour's room, the level, the orders to take
+/// instead, the work vehicle, a mechanic's calls, and «Закончить смену»; off it, the jobs the
+/// server offers with the level at each, and the experience.
 fn job_rows(rp: &Rp) -> Vec<Row> {
     let j = &rp.job;
     let mut out = Vec::new();
@@ -1056,6 +1089,38 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
         let dist = j.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
         out.push(Row { head: Some(title), icon: "info", value_tone: Some(ACCENT_FG), ..row(job_hint(j), dist, Kind::Info) });
         out.push(Row { icon: "pin", ..row(t("rp.job.point"), j.point.clone(), Kind::Info) });
+        // The order under way (rp-civil-jobs): fragile and its knocks, the speed not to pass, the
+        // time left of an urgent one.
+        if !j.order_title.is_empty() {
+            let mut sub = Vec::new();
+            match (j.fragile, j.crashes.filter(|c| *c > 0)) {
+                (true, Some(c)) => sub.push(tf("rp.job.fragile_crashes", &[&c])),
+                (true, None) => sub.push(t("rp.job.fragile").to_owned()),
+                (false, Some(c)) => sub.push(tf("rp.job.crashes", &[&c])),
+                (false, None) => {}
+            }
+            if let Some(l) = j.limit_kmh {
+                sub.push(tf("rp.job.limit", &[&l]));
+            }
+            let (value, tone) = match j.urgent_left_s {
+                Some(s) => (tf("rp.job.urgent_left", &[&left_text(s)]), Some(if s <= 60 { BAD } else { WARN })),
+                None => (String::new(), None),
+            };
+            out.push(Row { icon: "flag", sub: sub.join(" · "), value_tone: tone, ..row(tf("rp.job.order", &[&j.order_title]), value, Kind::Info) });
+        }
+        if let Some(batch) = j.batch {
+            out.push(Row { icon: "check", ..row(t("rp.job.carried"), tf("rp.job.of", &[&j.carried.unwrap_or(0), &batch]), Kind::Info) });
+        }
+        if let Some(p) = j.pending.filter(|p| *p > 0) {
+            out.push(row(t("rp.job.pending"), format!("$ {}", grouped(p)), Kind::Info));
+        }
+        if !j.route_title.is_empty() {
+            let stop = match (j.route_stop, j.route_stops) {
+                (Some(n), Some(of)) => tf("rp.job.stop_of", &[&n, &of]),
+                _ => String::new(),
+            };
+            out.push(Row { icon: "map", ..row(tf("rp.job.route", &[&j.route_title]), stop, Kind::Info) });
+        }
         if let Some(pay) = j.pay {
             out.push(row(t("rp.job.pay"), format!("$ {}", grouped(pay)), Kind::Info));
         }
@@ -1067,6 +1132,19 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
         if let Some(left) = j.hour_left {
             out.push(Row { dim: left <= 0, ..row(t("rp.job.hour_left"), format!("$ {}", grouped(left.max(0))), Kind::Info) });
         }
+        // The level and what to take instead: only from a mod that writes the new keys.
+        if let Some(level) = j.level {
+            let rating = j.rating.map(|r| (r, 0));
+            out.push(Row { icon: "sliders", rule_above: true, ..level_row(level, j.xp.unwrap_or(0), j.next_xp, j.bonus_pct.unwrap_or(0), rating, Vec::new(), Kind::Go(Page::Progress)) });
+            out.push(Row { icon: "book", sub: t("rp.orders.sub").to_owned(), ..row(t("rp.orders"), "", Kind::Go(Page::Orders)) });
+        }
+        if !j.vehicle.is_empty() {
+            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle"), j.vehicle.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
+        }
+        if j.id == "mechanic" {
+            let calls = if rp.mech_calls.is_empty() { String::new() } else { tf("rp.mech.calls_count", &[&rp.mech_calls.len()]) };
+            out.push(Row { icon: "wrench", ..row(t("rp.mech.calls"), calls, Kind::Go(Page::Mechanic)) });
+        }
         out.push(Row {
             icon: "logout",
             rule_above: true,
@@ -1077,10 +1155,27 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
     let mut head = Some(t("rp.job.head").to_owned());
     for k in &rp.job_kinds {
         let title = if k.title.is_empty() { k.id.clone() } else { k.title.clone() };
+        // The level at it, when the mod wrote the experience; the licence it needs and is not held.
+        let w = rp.work.iter().find(|w| w.job == k.id);
+        let sub = w.map_or_else(
+            || t("rp.job.start.sub").to_owned(),
+            |w| {
+                let mut parts = vec![tf("rp.work.level", &[&w.level])];
+                if w.bonus_pct > 0 {
+                    parts.push(tf("rp.work.bonus", &[&w.bonus_pct]));
+                }
+                if let Some(r) = w.rating {
+                    parts.push(rating_text(r, 0));
+                }
+                parts.join(" · ")
+            },
+        );
+        let reason = w.filter(|w| w.has_licence == Some(false)).map(|w| tf("rp.work.need", &[&licence_names(rp, w)]));
         out.push(Row {
-            icon: "building",
+            icon: job_icon(&k.id),
             head: head.take(),
-            sub: t("rp.job.start.sub").to_owned(),
+            sub,
+            reason,
             ..row(
                 title.clone(),
                 t("rp.job.start"),
@@ -1088,7 +1183,8 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
             )
         });
     }
-    if rp.taxi.offered {
+    // The taxi's line, when the jobs do not list the taxi (starting it is going on the line).
+    if rp.taxi.offered && !rp.job_kinds.iter().any(|k| k.id == "taxi") {
         out.push(Row {
             icon: "car",
             head: head.take(),
@@ -1099,6 +1195,9 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
     }
     if out.is_empty() {
         out.push(Row { dim: true, ..row(t("rp.job.none"), "", Kind::Info) });
+    }
+    if !rp.work.is_empty() {
+        out.push(Row { icon: "sliders", rule_above: true, sub: t("rp.work.sub").to_owned(), ..row(t("rp.work"), "", Kind::Go(Page::Progress)) });
     }
     if let Some(ended) = j.earned.filter(|_| !j.active) {
         out.push(Row { dim: true, rule_above: true, ..row(t("rp.job.last"), format!("$ {}", grouped(ended)), Kind::Info) });
@@ -1117,9 +1216,352 @@ fn job_hint(j: &linkomods::RpJob) -> String {
         "go" if !j.point.is_empty() => tf("rp.job.hint.go_to", &[&j.point]),
         "go" => t("rp.job.hint.go").to_owned(),
         "hold" => tf("rp.job.hint.hold", &[&key]),
+        "stop" => t("rp.job.hint.stop").to_owned(),
         "back" => t("rp.job.hint.back").to_owned(),
         "wait" => t("rp.job.hint.wait").to_owned(),
         _ => tf("rp.job.hint.any", &[&key]),
+    }
+}
+
+/// The taxi's tariffs (rp-civil-jobs): the fare ×1, ×1.5, ×2.2.
+const TARIFFS: [&str; 3] = ["economy", "comfort", "business"];
+
+/// The tips one may leave with a rating, pressed in turn (the server takes up to $ 1 000).
+const TIPS: [i64; 6] = [0, 20, 50, 100, 200, 500];
+
+/// Whether «Механик» is on the first page: the server has the job, or a call is under way.
+fn has_mechanic(rp: &Rp) -> bool {
+    rp.job_kinds.iter().any(|k| k.id == "mechanic") || rp.mech.is_some() || !rp.mech_calls.is_empty()
+}
+
+/// On a mechanic's shift.
+fn mechanic_on(rp: &Rp) -> bool {
+    rp.job.active && rp.job.id == "mechanic"
+}
+
+/// A call to a mechanic under way: waiting, accepted, towing.
+fn mech_live(rp: &Rp) -> Option<&linkomods::RpMech> {
+    rp.mech.as_ref().filter(|x| matches!(x.state.as_str(), "waiting" | "accepted" | "towing"))
+}
+
+/// This player is the call's mechanic: as the mod says, else a mechanic on shift is.
+fn mech_mine(rp: &Rp, x: &linkomods::RpMech) -> bool {
+    if x.role.is_empty() { mechanic_on(rp) } else { x.role == "mechanic" }
+}
+
+/// The mechanic's row on the first page: the call under way, or a mechanic's open calls.
+fn mech_state_text(rp: &Rp) -> String {
+    if let Some(x) = mech_live(rp) {
+        return t(&format!("rp.mech.state.{}", x.state)).to_owned();
+    }
+    if mechanic_on(rp) && !rp.mech_calls.is_empty() {
+        return tf("rp.mech.calls_count", &[&rp.mech_calls.len()]);
+    }
+    String::new()
+}
+
+/// A mechanic's call by its kind: repair or tow.
+fn mech_kind_text(kind: &str) -> String {
+    t(if kind == "tow" { "rp.mech.tow" } else { "rp.mech.repair" }).to_owned()
+}
+
+/// A job's icon on its row.
+fn job_icon(job: &str) -> &'static str {
+    match job {
+        "pilot" => "plane",
+        "fisher" => "anchor",
+        "mechanic" => "wrench",
+        "courier" | "trucker" | "bus" | "garbage" | "collector" | "taxi" => "car",
+        _ => "building",
+    }
+}
+
+/// A rating in stars, with how many rated when it is said: «★ 4.6 (12)».
+fn rating_text(r: f32, n: i64) -> String {
+    if n > 0 { format!("★ {r:.1} ({n})") } else { format!("★ {r:.1}") }
+}
+
+/// How far into the level the experience is (0–1): levels come every `next_xp / level`; `None` at
+/// the last level.
+fn xp_share(level: i64, xp: i64, next: Option<i64>) -> Option<f32> {
+    let level = level.max(1);
+    let per = next? / level;
+    if per <= 0 {
+        return None;
+    }
+    Some(((xp - per * (level - 1)) as f32 / per as f32).clamp(0.0, 1.0))
+}
+
+/// A job's level as a row: «Уровень 2», the experience to the next with its bar, and under it the
+/// pay's bonus, the rating and what else is said.
+fn level_row(level: i64, xp: i64, next: Option<i64>, bonus: i64, rating: Option<(f32, i64)>, extra: Vec<String>, kind: Kind) -> Row {
+    let mut sub = Vec::new();
+    if bonus > 0 {
+        sub.push(tf("rp.work.bonus", &[&bonus]));
+    }
+    if let Some((r, n)) = rating {
+        sub.push(rating_text(r, n));
+    }
+    sub.extend(extra);
+    let value = match next {
+        Some(n) => tf("rp.work.xp", &[&xp, &n]),
+        None => t("rp.work.max").to_owned(),
+    };
+    Row { bar: Some(xp_share(level, xp, next).unwrap_or(1.0)), sub: sub.join(" · "), ..row(tf("rp.work.level", &[&level]), value, kind) }
+}
+
+/// The licence and the profession's test a job needs, in words.
+fn licence_names(rp: &Rp, w: &linkomods::RpWork) -> String {
+    let mut out = Vec::new();
+    for kind in [&w.licence, &w.profession].into_iter().filter(|k| !k.is_empty()) {
+        let sold = rp.license_kinds.iter().find(|l| l.kind == *kind && !l.title.is_empty()).map(|l| l.title.clone());
+        let name = sold.unwrap_or_else(|| {
+            if ["car", "air", "weapon"].contains(&kind.as_str()) {
+                t(&format!("rp.license.{kind}")).to_owned()
+            } else {
+                let job = rp.job_kinds.iter().find(|k| k.id == *kind && !k.title.is_empty()).map_or_else(|| kind.clone(), |k| k.title.clone());
+                tf("rp.work.test", &[&job])
+            }
+        });
+        out.push(name);
+    }
+    out.join(", ")
+}
+
+/// The rows of the experience, the orders, the mechanic and the rating (rp-civil-jobs).
+fn work_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+    // The lists come when asked for (each time the page opens): until then an empty one is not yet
+    // the server's word.
+    let empty = |none: &str| {
+        let loading = m.list_asked.is_some_and(|at| at.elapsed() < LIST_WAIT);
+        Row { dim: true, ..row(t(if loading { "rp.list.loading" } else { none }), "", Kind::Info) }
+    };
+    match m.page {
+        Page::Progress => {
+            let mut out = Vec::new();
+            // The job under way first.
+            let mut list: Vec<&linkomods::RpWork> = rp.work.iter().collect();
+            list.sort_by_key(|w| !(rp.job.active && w.job == rp.job.id));
+            for w in list {
+                let title = if !w.title.is_empty() {
+                    w.title.clone()
+                } else {
+                    rp.job_kinds.iter().find(|k| k.id == w.job && !k.title.is_empty()).map_or_else(|| w.job.clone(), |k| k.title.clone())
+                };
+                let head = if rp.job.active && w.job == rp.job.id { tf("rp.work.on_shift", &[&title]) } else { title };
+                let mut extra = Vec::new();
+                if w.orders > 0 {
+                    extra.push(tf("rp.work.orders", &[&w.orders]));
+                }
+                if let Some(h) = w.hour_max {
+                    extra.push(tf("rp.work.hour_max", &[&grouped(h)]));
+                }
+                let rating = w.rating.map(|r| (r, w.rating_n));
+                out.push(Row { icon: job_icon(&w.job), head: Some(head), ..level_row(w.level, w.xp, w.next_xp, w.bonus_pct, rating, extra, Kind::Info) });
+                if !w.kinds.is_empty() {
+                    let open: Vec<&str> = w.kinds.iter().filter(|k| k.open).map(|k| k.title.as_str()).collect();
+                    let shut: Vec<String> = w.kinds.iter().filter(|k| !k.open).map(|k| tf("rp.work.kind_from", &[&k.title, &k.level])).collect();
+                    let label = if open.is_empty() { t("rp.work.kinds_none").to_owned() } else { tf("rp.work.kinds", &[&open.join(", ")]) };
+                    out.push(Row { icon: "book", sub: shut.join(" · "), ..row(label, "", Kind::Info) });
+                }
+                if !w.vehicle.is_empty() || !w.next_vehicle.is_empty() {
+                    let sub = match (w.next_vehicle.is_empty(), w.next_vehicle_level) {
+                        (true, _) => String::new(),
+                        (false, Some(l)) => tf("rp.work.next_vehicle_at", &[&l, &w.next_vehicle]),
+                        (false, None) => tf("rp.work.next_vehicle", &[&w.next_vehicle]),
+                    };
+                    let now = if w.vehicle.is_empty() { t("rp.work.vehicle_none").to_owned() } else { w.vehicle.clone() };
+                    out.push(Row { icon: "car", sub, ..row(t("rp.work.vehicle"), now, Kind::Info) });
+                }
+                if let Some(has) = w.has_licence.filter(|_| !w.licence.is_empty() || !w.profession.is_empty()) {
+                    let value = t(if has { "rp.license.have" } else { "rp.work.licence_need" });
+                    out.push(Row { icon: "card", value_tone: (!has).then_some(BAD), ..row(tf("rp.work.licence", &[&licence_names(rp, w)]), value, Kind::Info) });
+                }
+            }
+            if out.is_empty() {
+                out.push(empty("rp.work.none"));
+            }
+            out
+        }
+        Page::Orders => {
+            let mut out = Vec::new();
+            let level = rp.job.level;
+            // Why one is shut: the level, or (the level reached) the rating.
+            let shut = |need: i64, rating: Option<f32>| match (level, rating) {
+                (Some(l), Some(r)) if l >= need => tf("rp.orders.from_rating", &[&format!("{r:.1}")]),
+                _ => tf("rp.orders.from_level", &[&need]),
+            };
+            let mut head = Some(t("rp.orders.kinds").to_owned());
+            for o in &rp.job_orders {
+                let mut sub = Vec::new();
+                if let Some(p) = o.mult_pct.filter(|p| *p != 100) {
+                    sub.push(tf("rp.orders.mult", &[&p]));
+                }
+                if let Some(x) = o.xp {
+                    sub.push(tf("rp.orders.xp", &[&x]));
+                }
+                if o.fragile {
+                    sub.push(t("rp.job.fragile").to_owned());
+                }
+                if o.urgent {
+                    sub.push(t("rp.orders.urgent").to_owned());
+                }
+                if let Some(l) = o.limit_kmh {
+                    sub.push(tf("rp.job.limit", &[&l]));
+                }
+                let now = !o.kind.is_empty() && o.kind == rp.job.order;
+                let (value, kind) = if now {
+                    (t("rp.orders.current").to_owned(), Kind::Info)
+                } else if o.open {
+                    (t("rp.orders.take").to_owned(), act("rp_job_take", vec![("kind", o.kind.clone())], false, tf("rp.orders.taken", &[&o.title])))
+                } else {
+                    (shut(o.level, o.rating), Kind::Info)
+                };
+                out.push(Row { icon: "flag", head: head.take(), sub: sub.join(" · "), dim: !o.open && !now, value_tone: now.then_some(ACCENT_FG), ..row(o.title.clone(), value, kind) });
+            }
+            let mut head = Some(t("rp.orders.contracts").to_owned());
+            for c in &rp.job_contracts {
+                let mut sub = Vec::new();
+                if !c.from_name.is_empty() || !c.to.is_empty() {
+                    sub.push(tf("rp.orders.from_to", &[&c.from_name, &c.to]));
+                }
+                if !c.business.is_empty() {
+                    sub.push(c.business.clone());
+                }
+                if let Some(s) = c.left_s {
+                    sub.push(tf("rp.orders.left", &[&left_text(s)]));
+                }
+                let (value, kind) = if c.open {
+                    (c.pay.map_or_else(|| t("rp.orders.take").to_owned(), |p| format!("$ {}", grouped(p))), act("rp_job_take", vec![("contract", c.id.clone())], false, tf("rp.orders.taken", &[&c.title])))
+                } else {
+                    (shut(c.level, None), Kind::Info)
+                };
+                out.push(Row { icon: "building", head: head.take(), sub: sub.join(" · "), dim: !c.open, ..row(c.title.clone(), value, kind) });
+            }
+            let mut head = Some(t("rp.orders.routes").to_owned());
+            for x in &rp.job_routes {
+                let sub = x.stops.map_or_else(String::new, |n| tf("rp.orders.stops", &[&n]));
+                let now = !rp.job.route_title.is_empty() && x.title == rp.job.route_title;
+                let (value, kind) = if now {
+                    (t("rp.orders.current").to_owned(), Kind::Info)
+                } else if x.open {
+                    (t("rp.orders.take").to_owned(), act("rp_job_take", vec![("route", x.id.clone())], false, tf("rp.orders.taken", &[&x.title])))
+                } else {
+                    (shut(x.level, None), Kind::Info)
+                };
+                out.push(Row { icon: "map", head: head.take(), sub, dim: !x.open && !now, value_tone: now.then_some(ACCENT_FG), ..row(x.title.clone(), value, kind) });
+            }
+            if out.is_empty() {
+                out.push(empty("rp.orders.none"));
+            }
+            // The list again; the work vehicle again (the second time for $).
+            out.push(Row { icon: "repeat", rule_above: true, ..row(t("rp.orders.refresh"), "", Kind::Ask("rp_job_orders")) });
+            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle.again"), rp.job.vehicle.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
+            out
+        }
+        Page::Mechanic => {
+            let mut out = Vec::new();
+            let live = mech_live(rp);
+            if mechanic_on(rp) {
+                // A mechanic on shift: the call taken, else the open calls to take.
+                if let Some(x) = live.filter(|x| mech_mine(rp, x)) {
+                    out.push(Row { icon: "wrench", head: Some(t("rp.mech.my_call").to_owned()), sub: x.vehicle.clone(), ..row(mech_kind_text(&x.kind), x.client.clone(), Kind::Info) });
+                    if !x.message.is_empty() {
+                        out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
+                    }
+                    out.push(Row { icon: "x", rule_above: true, ..row(t("rp.mech.drop"), "", act("rp_mech_cancel", Vec::new(), false, t("rp.mech.dropped").to_owned())) });
+                    return out;
+                }
+                let mut head = Some(t("rp.mech.calls").to_owned());
+                for c in &rp.mech_calls {
+                    let who = if c.name.is_empty() { t("rp.mech.city").to_owned() } else { c.name.clone() };
+                    let mut sub = vec![if c.title.is_empty() { mech_kind_text(&c.kind) } else { c.title.clone() }];
+                    if c.npc {
+                        sub.push(t("rp.mech.city").to_owned());
+                    }
+                    if !c.vehicle.is_empty() {
+                        sub.push(c.vehicle.clone());
+                    }
+                    if let Some(f) = c.fee {
+                        sub.push(format!("$ {}", grouped(f)));
+                    }
+                    if !c.text.is_empty() {
+                        sub.push(c.text.clone());
+                    }
+                    let dist = c.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
+                    let icon = if c.kind == "tow" { "car" } else { "wrench" };
+                    out.push(Row { icon, head: head.take(), sub: sub.join(" · "), ..row(who.clone(), dist, act("rp_mech_accept", vec![("id", c.id.clone())], false, tf("rp.mech.accepted", &[&who]))) });
+                }
+                if let Some(head) = head {
+                    out.push(Row { dim: true, head: Some(head), ..row(t("rp.mech.no_calls"), "", Kind::Info) });
+                }
+                return out;
+            }
+            // A client: the call under way and its cancel.
+            if let Some(x) = live {
+                let state = t(&format!("rp.mech.state.{}", x.state)).to_owned();
+                out.push(Row { icon: "wrench", head: Some(t("rp.mech.my_call").to_owned()), value_tone: Some(ACCENT_FG), ..row(mech_kind_text(&x.kind), state, Kind::Info) });
+                if !x.mechanic.is_empty() {
+                    out.push(row(t("rp.mech.mechanic"), x.mechanic.clone(), Kind::Info));
+                }
+                if !x.vehicle.is_empty() {
+                    out.push(row(t("rp.mech.vehicle"), x.vehicle.clone(), Kind::Info));
+                }
+                if let Some(f) = x.fee {
+                    out.push(row(t("rp.mech.fee"), format!("$ {}", grouped(f)), Kind::Info));
+                }
+                if !x.message.is_empty() {
+                    out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
+                }
+                out.push(Row { icon: "x", rule_above: true, ..row(t("rp.mech.cancel"), "", act("rp_mech_cancel", Vec::new(), false, t("rp.mech.cancelled").to_owned())) });
+                return out;
+            }
+            // The last call done: rated once; what the server said of it.
+            if let Some(x) = rp.mech.as_ref().filter(|x| matches!(x.state.as_str(), "done" | "cancelled")) {
+                if x.state == "done" && x.rate && !mech_mine(rp, x) && !m.rated.contains(&format!("mechanic:{}", x.id)) {
+                    out.push(Row { icon: "star", value_tone: Some(ACCENT_FG), ..row(t("rp.rate.mech"), x.mechanic.clone(), Kind::Rate("mechanic", x.id.clone(), x.mechanic.clone())) });
+                }
+                if !x.message.is_empty() {
+                    out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
+                }
+            }
+            // Call one: a repair where one stands, or a car of one's own towed to the garage.
+            let repair = t("rp.mech.repair").to_owned();
+            out.push(Row {
+                icon: "wrench",
+                head: Some(t("rp.mech.call").to_owned()),
+                sub: t("rp.mech.repair.sub").to_owned(),
+                ..row(repair.clone(), "", Kind::WriteTo(Write::Mech { kind: "repair", vehicle: String::new(), title: repair }))
+            });
+            let mut cars = 0;
+            for v in rp.vehicles.iter().filter(|v| v.state == "out" || v.state == "impound") {
+                cars += 1;
+                let title = tf("rp.mech.tow_this", &[&v.name]);
+                let state = t(if v.state == "impound" { "rp.garage.impound" } else { "rp.garage.out" });
+                out.push(Row { icon: "car", sub: t("rp.mech.tow.sub").to_owned(), ..row(title.clone(), state, Kind::WriteTo(Write::Mech { kind: "tow", vehicle: v.id.clone(), title })) });
+            }
+            if cars == 0 {
+                let tow = t("rp.mech.tow").to_owned();
+                out.push(Row { icon: "car", sub: t("rp.mech.tow.sub").to_owned(), ..row(tow.clone(), "", Kind::WriteTo(Write::Mech { kind: "tow", vehicle: String::new(), title: tow })) });
+            }
+            out
+        }
+        Page::Rate => {
+            let Some((job, id, who)) = &m.rate else { return Vec::new() };
+            let mut out = vec![Row {
+                head: Some(t(if *job == "taxi" { "rp.rate.taxi" } else { "rp.rate.mech" }).to_owned()),
+                ..row(t(if *job == "taxi" { "rp.taxi.driver_name" } else { "rp.mech.mechanic" }), who.clone(), Kind::Info)
+            }];
+            let tip = if m.tip > 0 { format!("$ {}", grouped(m.tip)) } else { t("rp.rate.no_tip").to_owned() };
+            out.push(Row { icon: "wallet", sub: t("rp.rate.tip.sub").to_owned(), ..row(t("rp.rate.tip"), tip, Kind::Tip) });
+            let mut head = Some(t("rp.rate.stars_head").to_owned());
+            for n in (1..=5usize).rev() {
+                let keys = vec![("job", (*job).to_owned()), ("id", id.clone()), ("stars", n.to_string()), ("tip", m.tip.to_string())];
+                out.push(Row { icon: "star", head: head.take(), ..row("★".repeat(n), tf("rp.rate.stars", &[&n]), act("rp_job_rate", keys, m.tip > 0, tf("rp.rate.done", &[&n]))) });
+            }
+            out
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -1216,6 +1658,9 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 if !x.other.is_empty() {
                     out.push(row(t("rp.taxi.driver_name"), x.other.clone(), Kind::Info));
                 }
+                if !x.tariff_title.is_empty() {
+                    out.push(row(t("rp.taxi.tariff"), x.tariff_title.clone(), Kind::Info));
+                }
                 if let Some(f) = x.fare {
                     out.push(row(t("rp.taxi.fare"), format!("$ {}", grouped(f)), Kind::Info));
                 }
@@ -1225,12 +1670,34 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             } else if riding && x.role == "driver" {
                 out.push(Row { head: Some(t("rp.taxi.ride").to_owned()), ..row(t("rp.taxi.passenger"), x.other.clone(), Kind::Info) });
                 out.push(row(t("rp.taxi.state"), taxi_state_text(x), Kind::Info));
+                if !x.tariff_title.is_empty() {
+                    out.push(row(t("rp.taxi.tariff"), x.tariff_title.clone(), Kind::Info));
+                }
                 if let Some(f) = x.fare {
                     out.push(row(t("rp.taxi.fare"), format!("$ {}", grouped(f)), Kind::Info));
                 }
                 out.push(Row { icon: "check", rule_above: true, ..row(t("rp.taxi.end"), "", act("rp_taxi_end", Vec::new(), false, t("rp.taxi.ended").to_owned())) });
             } else {
-                out.push(Row { icon: "car", sub: t("rp.taxi.call.sub").to_owned(), ..row(t("rp.taxi.call"), "", act("rp_taxi_call", Vec::new(), false, t("rp.taxi.called").to_owned())) });
+                // A ride just over that the passenger may rate (rp-civil-jobs).
+                if x.rate && x.role != "driver" && !x.id.is_empty() && !m.rated.contains(&format!("taxi:{}", x.id)) {
+                    let who = x.other.clone();
+                    out.push(Row { icon: "star", value_tone: Some(ACCENT_FG), ..row(t("rp.rate.taxi"), who.clone(), Kind::Rate("taxi", x.id.clone(), who)) });
+                }
+                if rp.job_kinds.iter().any(|k| k.id == "taxi") {
+                    // A server with the taxi's tariffs: economy, comfort, business.
+                    let mut head = Some(t("rp.taxi.call").to_owned());
+                    for id in TARIFFS {
+                        let title = t(&format!("rp.taxi.tariff.{id}")).to_owned();
+                        out.push(Row {
+                            icon: "car",
+                            head: head.take(),
+                            sub: t(&format!("rp.taxi.tariff.{id}.sub")).to_owned(),
+                            ..row(title.clone(), "", act("rp_taxi_call", vec![("tariff", id.to_owned())], false, tf("rp.taxi.called_tariff", &[&title])))
+                        });
+                    }
+                } else {
+                    out.push(Row { icon: "car", sub: t("rp.taxi.call.sub").to_owned(), ..row(t("rp.taxi.call"), "", act("rp_taxi_call", Vec::new(), false, t("rp.taxi.called").to_owned())) });
+                }
             }
             if !x.message.is_empty() {
                 out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
@@ -1251,7 +1718,22 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             if x.duty && !(riding && x.role == "driver") {
                 for c in &rp.taxi_calls {
                     let dist = c.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
-                    out.push(Row { icon: "user", ..row(c.name.clone(), dist, act("rp_taxi_accept", vec![("id", c.id.clone())], false, tf("rp.taxi.accepted", &[&c.name]))) });
+                    // The tariff; the city's ride marked, where to and its fare.
+                    let name = if c.name.is_empty() { t("rp.taxi.npc").to_owned() } else { c.name.clone() };
+                    let mut sub = Vec::new();
+                    if c.npc {
+                        sub.push(t("rp.taxi.npc").to_owned());
+                    }
+                    if !c.tariff_title.is_empty() {
+                        sub.push(c.tariff_title.clone());
+                    }
+                    if !c.to.is_empty() {
+                        sub.push(tf("rp.taxi.to", &[&c.to]));
+                    }
+                    if let Some(f) = c.fare {
+                        sub.push(format!("$ {}", grouped(f)));
+                    }
+                    out.push(Row { icon: "user", sub: sub.join(" · "), ..row(name.clone(), dist, act("rp_taxi_accept", vec![("id", c.id.clone())], false, tf("rp.taxi.accepted", &[&name]))) });
                 }
                 if rp.taxi_calls.is_empty() {
                     out.push(Row { dim: true, ..row(t("rp.taxi.no_calls"), "", Kind::Info) });
@@ -1383,11 +1865,14 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
                 Some(Write::Chief) => t("rp.write.chief").to_owned(),
                 Some(Write::Apply { title, .. }) => tf("rp.write.apply", &[title]),
+                Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 None => String::new(),
             };
+            // A mechanic is called with no words too.
+            let may_be_empty = matches!(m.write, Some(Write::Mech { .. }));
             vec![
                 Row { dim: true, ..row(what, "", Kind::Info) },
-                Row { icon: "arrow", dim: m.search.trim().is_empty(), ..row(t("rp.write.send"), "", Kind::WriteSend) },
+                Row { icon: "arrow", dim: m.search.trim().is_empty() && !may_be_empty, ..row(t("rp.write.send"), "", Kind::WriteSend) },
             ]
         }
         _ => Vec::new(),
@@ -1953,13 +2438,24 @@ fn exam_start(e: &linkomods::RpExam) -> Row {
 /// What [`Kind::WriteSend`] sends: the order and its keys, and what to say when done; or why not.
 fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static str, String)>, String), String> {
     let text = typed.trim();
-    if text.is_empty() {
+    // A mechanic is called with no words too.
+    if text.is_empty() && !matches!(w, Write::Mech { .. }) {
         return Err(t("rp.write.empty").to_owned());
     }
     // The keyboard writes small letters only: the first of the text a capital.
     let mut chars = text.chars();
     let text = chars.next().map(|c| c.to_uppercase().chain(chars).collect::<String>()).unwrap_or_default();
     Ok(match w {
+        Write::Mech { kind, vehicle, .. } => {
+            let mut keys = vec![("kind", (*kind).to_owned())];
+            if !vehicle.is_empty() {
+                keys.push(("vehicle", vehicle.clone()));
+            }
+            if !text.is_empty() {
+                keys.push(("text", text));
+            }
+            ("rp_mech_call", keys, t("rp.mech.called").to_owned())
+        }
         Write::Sms { to, name } => ("rp_sms", vec![("to", to.clone()), ("text", text)], tf("rp.write.sent", &[name])),
         Write::Call { service } => ("rp_call", vec![("service", (*service).to_owned()), ("text", text)], t("rp.write.called").to_owned()),
         Write::Contact => {
@@ -2022,6 +2518,10 @@ fn title(page: Page) -> &'static str {
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
         Page::CarShop => "rp.car_shop",
+        Page::Progress => "rp.work",
+        Page::Orders => "rp.orders",
+        Page::Mechanic => "rp.mech",
+        Page::Rate => "rp.rate",
     })
 }
 
@@ -2050,6 +2550,7 @@ pub(in crate::settings) fn open(s: &mut State) {
         air: old.air,
         grant_seen: old.grant_seen,
         open_seen: old.open_seen,
+        rated: old.rated,
         ..Menu::default()
     };
 }
@@ -2119,6 +2620,11 @@ fn back(s: &mut State) {
         Page::Case => go(m, Page::Suspects),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
         Page::Vehicle => go(m, Page::Garage),
+        Page::Progress | Page::Orders => go(m, Page::Job),
+        Page::Rate => {
+            let home = if m.rate.as_ref().is_some_and(|r| r.0 == "taxi") { Page::Taxi } else { Page::Mechanic };
+            go(m, home);
+        }
         _ => go(m, Page::Main),
     }
 }
@@ -2219,6 +2725,11 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Page::CarShop => "rp_car_shop",
                 Page::Garage => "rp_vehicles",
                 Page::Property => "rp_properties",
+                // The experience at each job (its level on the job's row), the orders of the one
+                // under way, and one's cars to have towed.
+                Page::Job | Page::Progress => "rp_work",
+                Page::Orders => "rp_job_orders",
+                Page::Mechanic => "rp_vehicles",
                 _ => "",
             };
             if !ask.is_empty() && linkomods::multi_command(ask, &[]).is_ok() {
@@ -2273,9 +2784,34 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.rp_confirm = None;
             let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
             s.menu.note = Some(match linkomods::multi_command(cmd, &pairs) {
-                Ok(id) => rp_sent(m, id, cmd, done),
+                Ok(id) => {
+                    if cmd == "rp_job_rate" {
+                        m.rate_sent = m.rate.as_ref().map(|(job, id, _)| format!("{job}:{id}"));
+                    }
+                    rp_sent(m, id, cmd, done)
+                }
                 Err(e) => e,
             });
+        }
+        Kind::Ask(cmd) => {
+            s.menu.note = Some(match linkomods::multi_command(cmd, &[]) {
+                Ok(_) => {
+                    m.list_asked = Some(Instant::now());
+                    t("rp.list.asked").to_owned()
+                }
+                Err(e) => e,
+            });
+        }
+        Kind::Rate(job, id, who) => {
+            m.rate = Some((job, id, who));
+            m.tip = 0;
+            go(m, Page::Rate);
+            // On «★★★★★»: whom, the tip, then the stars.
+            m.row = 2;
+        }
+        Kind::Tip => {
+            let at = TIPS.iter().position(|x| *x == m.tip).unwrap_or(0);
+            m.tip = TIPS[(at + 1) % TIPS.len()];
         }
         Kind::Member(mb) => {
             m.member = Some(mb);
@@ -3199,6 +3735,17 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             .or_else(|| (now.saturating_duration_since(since) >= ANSWER_WAIT).then(|| Err(super::rp::refusal("timeout"))));
         if let Some(got) = got {
             s.menu.look.player.rp_asked = None;
+            // A rating taken: not offered again for that ride or call; back from its page.
+            if cmd == "rp_job_rate" {
+                let m = &mut s.menu.look.player;
+                let sent = m.rate_sent.take();
+                if let (true, Some(key)) = (got.is_ok(), sent) {
+                    m.rated.push(key);
+                    if m.page == Page::Rate {
+                        back(s);
+                    }
+                }
+            }
             let (ok, text) = match got {
                 Ok(()) => (true, done),
                 Err(why) => (false, why),
@@ -3757,7 +4304,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     let bottom = geo.y(940.0);
     let tall_of = |c: &mut Canvas, r: &Row| -> (f32, Vec<String>) {
         let lines = if r.kind == Kind::Info && r.value.is_empty() { c.wrap(&r.label, body, right - left - geo.s(32.0)) } else { vec![r.label.clone()] };
-        let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() || !r.sub.is_empty();
+        let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() || !r.sub.is_empty() || r.bar.is_some();
         let tall = if lines.len() > 1 {
             geo.s(18.0) + geo.s(30.0) * lines.len() as f32
         } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint | Kind::SpawnPoint) {
@@ -3904,7 +4451,22 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             (None, false) if !r.sub.is_empty() => Some((r.sub.clone(), second)),
             _ => None,
         };
-        if let Some((text, col)) = under {
+        if let (Some(share), None) = (r.bar, &r.reason) {
+            // The label, then the bar (the experience to the next level) with the line beside it.
+            let label = c.fitted(&r.label, font, room);
+            c.text(lx, mid - geo.s(10.0), &label, font, tone);
+            let bw = (room * 0.45).min(geo.s(200.0));
+            let by = mid + geo.s(14.0);
+            c.round_rect(lx, by - geo.s(3.0), lx + bw, by + geo.s(3.0), geo.s(3.0), WHITE, if picked { 0.3 } else { 0.1 });
+            let fw = bw * share.clamp(0.0, 1.0);
+            if fw > geo.s(1.0) {
+                c.round_rect(lx, by - geo.s(3.0), lx + fw, by + geo.s(3.0), geo.s(3.0), if picked { WHITE } else { ACCENT_FG }, 1.0);
+            }
+            if !r.sub.is_empty() {
+                let text = c.fitted(&r.sub, sub_font, room - bw - geo.s(12.0));
+                c.text(lx + bw + geo.s(12.0), by, &text, sub_font, second);
+            }
+        } else if let Some((text, col)) = under {
             let label = c.fitted(&r.label, font, room);
             c.text(lx, mid - geo.s(10.0), &label, font, tone);
             let text = c.fitted(&text, sub_font, room);
@@ -4965,7 +5527,7 @@ mod tests {
         {
             let rp = l.rp.as_mut().unwrap();
             rp.taxi.duty = true;
-            rp.taxi_calls = vec![linkomods::RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(3) }];
+            rp.taxi_calls = vec![linkomods::RpTaxiCall { id: "8".into(), name: "Пётр".into(), dist_m: Some(420), age_s: Some(3), ..Default::default() }];
         }
         assert!(list(&s, &l).iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_taxi_accept", keys, .. } if keys == &vec![("id", "8".to_owned())])));
         // Driving a passenger: only its end.
@@ -5075,6 +5637,235 @@ mod tests {
         // A server's order still waits for the server.
         assert_eq!(rp_sent(&mut s.menu.look.player, 73, "rp_property_buy", "куплено".into()), t("rp.going"));
         assert!(matches!(s.menu.look.player.rp_asked, Some((73, "rp_property_buy", _, _))));
+    }
+
+    /// Civil jobs (rp-civil-jobs, 15 Dec 2026): the 13 jobs with their levels; a shift's order,
+    /// batch, route, level and vehicle; the experience; the orders to take; the mechanic called and
+    /// a mechanic's calls; the taxi's tariffs and the city's rides; rating with a tip; each hidden
+    /// until the mod writes it.
+    #[test]
+    fn rp_civil_jobs_progress_orders_mechanic_tariffs_and_rating() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let pages = |s: &State, l: &Lobby| list(s, l).iter().filter_map(|r| if let Kind::Go(p) = r.kind { Some(p) } else { None }).collect::<Vec<_>>();
+        let kind = |id: &str, title: &str| linkomods::RpJobKind { id: id.into(), title: title.into() };
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.job_kinds = vec![kind("courier", "Курьер"), kind("bus", "Водитель автобуса"), kind("pilot", "Пилот")];
+            rp.taxi.offered = true;
+        }
+        // An old server's jobs: no mechanic, no tariffs, no experience.
+        assert!(!pages(&s, &l).contains(&Page::Mechanic));
+        go(&mut s.menu.look.player, Page::Job);
+        assert!(!pages(&s, &l).contains(&Page::Progress), "no [rp_work]: no experience row");
+        go(&mut s.menu.look.player, Page::Taxi);
+        assert!(matches!(&list(&s, &l)[0].kind, Kind::RpAct { cmd: "rp_taxi_call", keys, .. } if keys.is_empty()));
+        // The server's 13 jobs (the mechanic and the taxi among them) and the experience at each.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.job_kinds.extend([kind("mechanic", "Механик"), kind("taxi", "Таксист")]);
+            rp.work = vec![
+                linkomods::RpWork {
+                    job: "bus".into(),
+                    title: "Водитель автобуса".into(),
+                    level: 2,
+                    xp: 310,
+                    next_xp: Some(500),
+                    bonus_pct: 10,
+                    orders: 31,
+                    rating: Some(4.6),
+                    rating_n: 5,
+                    hour_max: Some(9900),
+                    licence: "car".into(),
+                    has_licence: Some(true),
+                    vehicle: "Bus".into(),
+                    next_vehicle: "Airbus".into(),
+                    next_vehicle_level: Some(3),
+                    kinds: vec![
+                        linkomods::RpWorkKind { id: "passengers".into(), title: "Пассажиры".into(), level: 1, open: true },
+                        linkomods::RpWorkKind { id: "express".into(), title: "Экспресс".into(), level: 3, open: false },
+                    ],
+                    ..Default::default()
+                },
+                linkomods::RpWork { job: "pilot".into(), level: 1, xp: 0, next_xp: Some(250), licence: "air".into(), has_licence: Some(false), ..Default::default() },
+            ];
+        }
+        go(&mut s.menu.look.player, Page::Main);
+        assert!(pages(&s, &l).contains(&Page::Mechanic), "the server has the mechanic");
+        go(&mut s.menu.look.player, Page::Job);
+        let now = list(&s, &l);
+        let bus = now.iter().find(|r| r.label == "Водитель автобуса").unwrap();
+        assert_eq!(bus.sub, format!("{} · {} · ★ 4.6", tf("rp.work.level", &[&2]), tf("rp.work.bonus", &[&10])));
+        let pilot = now.iter().find(|r| r.label == "Пилот").unwrap();
+        assert_eq!(pilot.reason.as_deref(), Some(tf("rp.work.need", &[&t("rp.license.air")]).as_str()), "the licence it needs");
+        assert!(!now.iter().any(|r| r.label == t("rp.taxi.driver")), "the taxi is one of the jobs: no second row");
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Progress)));
+        // «Опыт и уровни»: the level with its bar, the kinds open and shut, the vehicles, the licence.
+        go(&mut s.menu.look.player, Page::Progress);
+        let now = list(&s, &l);
+        assert_eq!((now[0].head.as_deref(), now[0].label.as_str()), (Some("Водитель автобуса"), tf("rp.work.level", &[&2]).as_str()));
+        assert_eq!(now[0].value, tf("rp.work.xp", &[&310, &500]));
+        assert!((now[0].bar.unwrap() - 0.24).abs() < 1e-3, "310 of 250…500: {:?}", now[0].bar);
+        assert!(now.iter().any(|r| r.label == tf("rp.work.kinds", &[&"Пассажиры"]) && r.sub == tf("rp.work.kind_from", &[&"Экспресс", &3])));
+        assert!(now.iter().any(|r| r.value == "Bus" && r.sub == tf("rp.work.next_vehicle_at", &[&3, &"Airbus"])));
+        let need = now.iter().find(|r| r.label == tf("rp.work.licence", &[&t("rp.license.air")])).unwrap();
+        assert_eq!((need.value.as_str(), need.value_tone), (t("rp.work.licence_need"), Some(BAD)));
+        assert_eq!(xp_share(1, 0, Some(250)), Some(0.0));
+        assert_eq!(xp_share(5, 1300, None), None);
+        // On a bus shift: the order, the route and its stop, the level, the orders, the vehicle.
+        {
+            let j = &mut l.rp.as_mut().unwrap().job;
+            *j = linkomods::RpJob {
+                id: "bus".into(),
+                title: "Водитель автобуса".into(),
+                active: true,
+                point: "Остановка".into(),
+                step: "stop".into(),
+                level: Some(2),
+                xp: Some(310),
+                next_xp: Some(500),
+                bonus_pct: Some(10),
+                order: "passengers".into(),
+                order_title: "Пассажиры".into(),
+                fragile: true,
+                crashes: Some(1),
+                urgent_left_s: Some(95),
+                limit_kmh: Some(60),
+                batch: Some(6),
+                carried: Some(3),
+                pending: Some(270),
+                route_title: "№ 1".into(),
+                route_stop: Some(2),
+                route_stops: Some(9),
+                vehicle: "bus2".into(),
+                ..Default::default()
+            };
+        }
+        go(&mut s.menu.look.player, Page::Job);
+        let now = list(&s, &l);
+        assert_eq!(now[0].label, t("rp.job.hint.stop"), "a stop counted by itself");
+        let order = now.iter().find(|r| r.label == tf("rp.job.order", &[&"Пассажиры"])).unwrap();
+        assert_eq!(order.sub, format!("{} · {}", tf("rp.job.fragile_crashes", &[&1]), tf("rp.job.limit", &[&60])));
+        assert_eq!(order.value, tf("rp.job.urgent_left", &[&left_text(95)]));
+        assert!(now.iter().any(|r| r.value == tf("rp.job.of", &[&3, &6])));
+        assert!(now.iter().any(|r| r.label == tf("rp.job.route", &[&"№ 1"]) && r.value == tf("rp.job.stop_of", &[&2, &9])));
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Progress) && r.bar.is_some()));
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Orders)));
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_job_vehicle", cost: true, .. }) && r.value == "bus2"));
+        assert!(matches!(now.last().unwrap().kind, Kind::RpAct { cmd: "rp_job_stop", .. }));
+        // «Заказы»: the kinds (the one under way, one open, one shut by the rating), contracts,
+        // routes; the list again.
+        go(&mut s.menu.look.player, Page::Orders);
+        assert_eq!(list(&s, &l)[0].label, t("rp.orders.none"));
+        {
+            let rp = l.rp.as_mut().unwrap();
+            let order = |kind: &str, level, open, rating| linkomods::RpJobOrder { kind: kind.into(), title: kind.into(), level, open, rating, ..Default::default() };
+            rp.job_orders = vec![order("passengers", 1, true, None), order("night", 1, true, None), order("vip", 2, false, Some(4.8))];
+            rp.job_contracts = vec![linkomods::RpJobContract { id: "c7".into(), title: "Топливо".into(), from_name: "Порт".into(), to: "Ферма".into(), pay: Some(2400), left_s: Some(600), open: true, ..Default::default() }];
+            rp.job_routes = vec![linkomods::RpJobRoute { id: "city".into(), title: "№ 1".into(), level: 1, stops: Some(9), open: true }, linkomods::RpJobRoute { id: "far".into(), title: "№ 7".into(), level: 3, stops: Some(14), open: false }];
+        }
+        let now = list(&s, &l);
+        assert_eq!((now[0].value.as_str(), now[0].kind.clone()), (t("rp.orders.current"), Kind::Info));
+        assert!(matches!(&now[1].kind, Kind::RpAct { cmd: "rp_job_take", keys, .. } if keys == &vec![("kind", "night".to_owned())]));
+        assert_eq!((now[2].value.as_str(), now[2].dim), (tf("rp.orders.from_rating", &[&"4.8"]).as_str(), true));
+        let c = now.iter().find(|r| r.label == "Топливо").unwrap();
+        assert!(matches!(&c.kind, Kind::RpAct { cmd: "rp_job_take", keys, .. } if keys == &vec![("contract", "c7".to_owned())]));
+        assert_eq!(c.value, format!("$ {}", grouped(2400)));
+        assert!(now.iter().any(|r| r.label == "№ 7" && r.value == tf("rp.orders.from_level", &[&3])));
+        assert!(now.iter().any(|r| r.label == "№ 1" && r.value == t("rp.orders.current")));
+        assert!(now.iter().any(|r| r.kind == Kind::Ask("rp_job_orders")));
+        // A mechanic on shift: the open calls to accept, then the one taken and giving it up.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.job = linkomods::RpJob { id: "mechanic".into(), active: true, level: Some(1), ..Default::default() };
+            rp.mech_calls = vec![
+                linkomods::RpMechCall { id: "4".into(), kind: "tow".into(), title: "Эвакуация".into(), name: "Анна".into(), dist_m: Some(310), fee: Some(250), vehicle: "Седан".into(), ..Default::default() },
+                linkomods::RpMechCall { id: "5".into(), kind: "repair".into(), npc: true, ..Default::default() },
+            ];
+        }
+        go(&mut s.menu.look.player, Page::Job);
+        assert!(list(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::Mechanic) && r.value == tf("rp.mech.calls_count", &[&2])));
+        go(&mut s.menu.look.player, Page::Main);
+        assert!(list(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::Mechanic) && r.value == tf("rp.mech.calls_count", &[&2])), "on the first page too");
+        go(&mut s.menu.look.player, Page::Mechanic);
+        let now = list(&s, &l);
+        assert!(matches!(&now[0].kind, Kind::RpAct { cmd: "rp_mech_accept", keys, .. } if keys == &vec![("id", "4".to_owned())]));
+        assert_eq!(now[0].sub, format!("Эвакуация · Седан · $ {}", grouped(250)));
+        assert_eq!((now[1].label.as_str(), now[1].sub.as_str()), (t("rp.mech.city"), format!("{} · {}", t("rp.mech.repair"), t("rp.mech.city")).as_str()));
+        l.rp.as_mut().unwrap().mech = Some(linkomods::RpMech { state: "accepted".into(), id: "4".into(), kind: "tow".into(), role: "mechanic".into(), client: "Анна".into(), ..Default::default() });
+        let now = list(&s, &l);
+        assert_eq!((now[0].label.as_str(), now[0].value.as_str()), (t("rp.mech.tow"), "Анна"));
+        assert!(matches!(now.last().unwrap().kind, Kind::RpAct { cmd: "rp_mech_cancel", .. }));
+        // A client: a repair, or one's car out towed; the call under way; then rated with a tip.
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.job = linkomods::RpJob::default();
+            rp.mech = None;
+            rp.vehicles = vec![linkomods::RpVehicle { id: "7".into(), name: "Седан".into(), state: "out".into(), ..Default::default() }];
+        }
+        let now = list(&s, &l);
+        assert!(matches!(&now[0].kind, Kind::WriteTo(Write::Mech { kind: "repair", .. })));
+        assert!(matches!(&now[1].kind, Kind::WriteTo(Write::Mech { kind: "tow", vehicle, .. }) if vehicle == "7"));
+        let w = Write::Mech { kind: "tow", vehicle: "7".into(), title: "Седан".into() };
+        assert_eq!(write_order(&w, ""), Ok(("rp_mech_call", vec![("kind", "tow".to_owned()), ("vehicle", "7".to_owned())], t("rp.mech.called").to_owned())), "no words needed");
+        assert_eq!(write_order(&w, "заглохла").unwrap().1[2], ("text", "Заглохла".to_owned()));
+        assert_eq!(w.home(), Page::Mechanic);
+        l.rp.as_mut().unwrap().mech = Some(linkomods::RpMech { state: "waiting".into(), id: "9".into(), kind: "repair".into(), role: "client".into(), fee: Some(300), ..Default::default() });
+        let now = list(&s, &l);
+        assert_eq!(now[0].value, t("rp.mech.state.waiting"));
+        assert!(matches!(now.last().unwrap().kind, Kind::RpAct { cmd: "rp_mech_cancel", .. }));
+        l.rp.as_mut().unwrap().mech = Some(linkomods::RpMech { state: "done".into(), id: "9".into(), role: "client".into(), mechanic: "Олег".into(), rate: true, ..Default::default() });
+        let now = list(&s, &l);
+        assert_eq!(now[0].kind, Kind::Rate("mechanic", "9".into(), "Олег".into()));
+        choose(&mut s, now[0].kind.clone(), &a);
+        assert_eq!((s.menu.look.player.page, s.menu.look.player.row), (Page::Rate, 2), "on five stars");
+        let stars = |s: &State, l: &Lobby| list(s, l).into_iter().filter(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_job_rate", .. })).collect::<Vec<_>>();
+        let five = &stars(&s, &l)[0];
+        assert!(matches!(&five.kind, Kind::RpAct { keys, cost: false, .. } if keys == &vec![("job", "mechanic".to_owned()), ("id", "9".to_owned()), ("stars", "5".to_owned()), ("tip", "0".to_owned())]));
+        choose(&mut s, Kind::Tip, &a);
+        choose(&mut s, Kind::Tip, &a);
+        assert_eq!(s.menu.look.player.tip, 50);
+        assert!(matches!(&stars(&s, &l)[4].kind, Kind::RpAct { keys, cost: true, .. } if keys[2] == ("stars", "1".to_owned()) && keys[3] == ("tip", "50".to_owned())), "a tip costs: pressed twice");
+        // Taken by the server: not offered again, back to the mechanic's page.
+        s.menu.look.player.rate_sent = Some("mechanic:9".into());
+        s.menu.look.player.rp_asked = Some((81, "rp_job_rate", "спасибо".into(), Instant::now()));
+        l.rp.as_mut().unwrap().answer = "81:rp_job_rate:ok".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!((s.menu.look.player.page, s.menu.note.as_deref()), (Page::Mechanic, Some("спасибо")));
+        assert!(!list(&s, &l).iter().any(|r| matches!(r.kind, Kind::Rate(..))));
+        // The taxi: the tariffs; the city's ride marked in the driver's list; a ride to rate.
+        go(&mut s.menu.look.player, Page::Taxi);
+        let now = list(&s, &l);
+        let tariffs: Vec<String> = now.iter().filter_map(|r| if let Kind::RpAct { cmd: "rp_taxi_call", keys, .. } = &r.kind { Some(keys[0].1.clone()) } else { None }).collect();
+        assert_eq!(tariffs, ["economy", "comfort", "business"]);
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.taxi.duty = true;
+            rp.taxi_calls = vec![linkomods::RpTaxiCall { id: "31".into(), name: "Пассажир у «Пирса»".into(), tariff_title: "Бизнес".into(), npc: true, to: "Мэрия".into(), fare: Some(900), ..Default::default() }];
+        }
+        let call = list(&s, &l).into_iter().find(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_taxi_accept", .. })).unwrap();
+        assert_eq!(call.sub, format!("{} · Бизнес · {} · $ 900", t("rp.taxi.npc"), tf("rp.taxi.to", &[&"Мэрия"])));
+        {
+            let x = &mut l.rp.as_mut().unwrap().taxi;
+            (x.state, x.id, x.role, x.other, x.rate) = ("done".into(), "12".into(), "passenger".into(), "Пётр".into(), true);
+        }
+        assert!(list(&s, &l).iter().any(|r| r.kind == Kind::Rate("taxi", "12".into(), "Пётр".into())));
+        s.menu.look.player.rated.push("taxi:12".into());
+        assert!(!list(&s, &l).iter().any(|r| matches!(r.kind, Kind::Rate(..))), "rated once");
+        // The codes the mechanic's orders share with the taxi's, in their own words.
+        assert_eq!(super::super::rp::refusal_of("rp_mech_call", "called"), t("rp.refused.mech_called"));
+        assert_eq!(super::super::rp::refusal_of("rp_taxi_call", "called"), t("rp.refused.called"));
+        assert_eq!(super::super::rp::refusal_of("rp_job_take", "low_level"), t("rp.refused.low_level"));
+        // Every new page paints.
+        s.menu.look.player.rate = Some(("taxi", "12".into(), "Пётр".into()));
+        s.menu.look.player.write = Some(w);
+        for page in [Page::Job, Page::Progress, Page::Orders, Page::Mechanic, Page::Rate, Page::Taxi, Page::Write] {
+            go(&mut s.menu.look.player, page);
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
+        }
     }
 
     #[test]
