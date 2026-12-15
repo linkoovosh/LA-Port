@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.23: RP jobs and papers in Home.**
+> - F10 → Home on an RP server: «Job» (start or end a shift, where to go, what it pays, what the shift earned and what
+>   may still be earned this hour); in «Documents», licences (driving, pilot's, firearms) bought for $ and fines paid,
+>   each with a second press; «Show your passport» to one near; a passport shown to you appears on screen.
+> - Each shows once the server offers it (server-core's jobs and papers) and the online mod passes it on.
+
 > **0.48.22: online starts with no money of its own, saved looks in Home.**
 > - The online and RP start (the shared base, version 2): $1 cash and $1 stashed, no bank, instead of $19,550 and
 >   $2,480 from the story (the game keeps no less than $1; the server's money is put on it). Every online and RP
@@ -460,6 +466,12 @@
 ---
 
 ## Русский
+
+> **0.48.23: работа и документы РП в Home.**
+> - F10 → Home на РП-сервере: «Работа» (начать или закончить смену, куда ехать, сколько платят, сколько заработано за
+>   смену и сколько ещё можно в этот час); в «Документах» — лицензии (права, пилот, оружие) за $ и оплата штрафов, с
+>   повторным нажатием; «Показать паспорт» тому, кто рядом; показанный вам паспорт появляется на экране.
+> - Каждый пункт появится, когда его даст сервер (работы и документы server-core) и передаст онлайн-мод.
 
 > **0.48.22: онлайн начинается без своих денег, сохранённые облики в Home.**
 > - Старт онлайна и РП (общая база, версия 2): $1 наличных и $1 в тайнике, банка нет, вместо $19 550 и $2 480 из
