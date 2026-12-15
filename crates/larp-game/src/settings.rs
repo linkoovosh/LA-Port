@@ -283,6 +283,11 @@ const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
 }
 
+/// Why the upscaler and its mode wait for the next start: the frame reset the layer asked for to
+/// change them while the title runs crashed it at `+0x577d480`, after a single change (dlss to off,
+/// 0.48.11) and after four in a row (balanced to ultra quality, 0.48.31).
+const UPSCALER_AT_START: &str = "a frame reset for another upscaler or render size crashed the title";
+
 /// Why `shadow_alpha_tinted_shadows` waits for the next start: the title makes the texture its
 /// tinted shadows read only at the start or at a frame reset, and the switch, given while it runs,
 /// has the shadows read a texture that is not there (the crash at `+0x7b5799`, 15 Dec 2026).
@@ -435,7 +440,7 @@ pub const SETTINGS: &[Setting] = &[
         about: "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), in place of the title's own, which renders at two thirds of the output size (off).",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0)],
-        when: When::Reset,
+        when: When::Start(UPSCALER_AT_START),
         env: Some("LARP_UPSCALER"),
     },
     Setting {
@@ -452,7 +457,7 @@ pub const SETTINGS: &[Setting] = &[
             c("performance", 0.5),
             c("ultra performance", 1.0 / 3.0),
         ],
-        when: When::Reset,
+        when: When::Start(UPSCALER_AT_START),
         env: Some("LARP_UPSCALER_SCALE"),
     },
     Setting {
@@ -1058,6 +1063,17 @@ mod live_tests {
     /// The tinted see-through shadows read a texture the title makes only at the start or at a
     /// frame reset: switched while it runs, the shadows read none (the crash at `+0x7b5799`, its
     /// pointer 0 under the switch's flag). So the switch takes effect at the next start only.
+    /// The frame reset the layer asks for to change the upscaler or its render size while the
+    /// title runs crashed it at `+0x577d480` (reports RedRP#2563 on 0.48.11 and afb563 on 0.48.31),
+    /// so both take effect at the next start.
+    #[test]
+    fn the_upscaler_and_its_mode_wait_for_the_next_start() {
+        for key in ["upscaler", "upscaler_mode"] {
+            let def = SETTINGS.iter().find(|d| d.key == key).expect("the option");
+            assert!(matches!(def.when, When::Start(_)), "{key}: {:?}", def.when);
+        }
+    }
+
     #[test]
     fn the_tinted_shadows_switch_waits_for_the_next_start() {
         let def = SETTINGS.iter().find(|d| d.key == "shadow_alpha_tinted_shadows").expect("the option");

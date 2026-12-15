@@ -21,6 +21,10 @@
 >   Apply / Discard / Stay. Settings, the menu style and keys changed in LinkoArts Launcher while the game runs are
 >   taken within about two seconds.
 
+> **0.48.32.1: no crash when the upscaler is changed while playing.**
+> - F10: «Upscaler» and «Upscaler mode» now take effect at the next start (F10 says so). Changing them while playing
+>   asked the game for a frame reset, after which it crashed, even after a single change.
+
 > **0.48.32: no crash when shadows are switched while playing; your own key layout is kept.**
 > - Fixed a crash right after switching «Tinted see-through shadows», «Long shadows» or «Particle shadows» in F10
 >   while playing: they, and the untested ray-tracing, queue and buffer switches of their kind, now take effect at
@@ -572,6 +576,10 @@
 >   (первая строка вкладки, со счётчиком) или Ctrl+S; что требует перезапуска, названо, а выход из F10 с
 >   неприменёнными правками спрашивает «Применить / Отменить / Остаться». Настройки, стиль меню и клавиши, изменённые в
 >   LinkoArts Launcher во время игры, подхватываются примерно за две секунды.
+
+> **0.48.32.1: нет вылета при смене апскейлера на ходу.**
+> - F10: «Апскейлер» и «Режим апскейлера» теперь применяются при следующем запуске (F10 так и пишет). Смена на ходу
+>   просила у игры сброс кадра, после которого она вылетала, даже после одной смены.
 
 > **0.48.32: нет вылета при переключении теней на ходу; ваша раскладка клавиш остаётся.**
 > - Исправлен вылет сразу после переключения в F10 «Тонированных теней прозрачного», «Длинных теней» или «Теней

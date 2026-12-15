@@ -2932,6 +2932,7 @@
         "look.leave.stay": "Bleiben",
         "setting.start_reason.tinted_shadows": "der Titel erstellt ihre Textur nur beim Start oder bei einem Frame-Reset",
         "setting.start_reason.pass_at_start": "einen solchen Durchlauf oder Puffer erstellt der Titel womöglich nur beim Start",
-        "setting.start_reason.untested_batch": "ungetestet, zusammen mit anderen übernommen"
+        "setting.start_reason.untested_batch": "ungetestet, zusammen mit anderen übernommen",
+        "setting.start_reason.upscaler": "ein Frame-Reset für einen anderen Upscaler oder eine andere Renderauflösung brachte den Titel zum Absturz"
     }
 }

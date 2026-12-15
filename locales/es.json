@@ -2930,6 +2930,7 @@
         "look.leave.stay": "Quedarse",
         "setting.start_reason.tinted_shadows": "el juego crea su textura solo al iniciar o al reiniciar los fotogramas",
         "setting.start_reason.pass_at_start": "el juego puede crear esta pasada o búfer solo al iniciar",
-        "setting.start_reason.untested_batch": "sin probar, aplicado junto con otros"
+        "setting.start_reason.untested_batch": "sin probar, aplicado junto con otros",
+        "setting.start_reason.upscaler": "reiniciar los fotogramas para otro escalador o tamaño de render cerraba el juego"
     }
 }

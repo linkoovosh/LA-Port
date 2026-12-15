@@ -2928,6 +2928,7 @@
         "look.leave.stay": "Ficar",
         "setting.start_reason.tinted_shadows": "o jogo cria a textura dela só ao iniciar ou ao reiniciar os quadros",
         "setting.start_reason.pass_at_start": "o jogo pode criar esta passagem ou buffer só ao iniciar",
-        "setting.start_reason.untested_batch": "não testada, aplicada junto com outras"
+        "setting.start_reason.untested_batch": "não testada, aplicada junto com outras",
+        "setting.start_reason.upscaler": "reiniciar os quadros para outro upscaler ou tamanho de render travava o jogo"
     }
 }

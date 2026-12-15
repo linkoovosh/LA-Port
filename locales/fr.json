@@ -2932,6 +2932,7 @@
         "look.leave.stay": "Rester",
         "setting.start_reason.tinted_shadows": "le jeu ne crée sa texture qu'au lancement ou à une réinitialisation d'image",
         "setting.start_reason.pass_at_start": "le jeu peut ne créer cette passe ou ce tampon qu'au lancement",
-        "setting.start_reason.untested_batch": "non testé, appliqué avec d'autres"
+        "setting.start_reason.untested_batch": "non testé, appliqué avec d'autres",
+        "setting.start_reason.upscaler": "une réinitialisation d'image pour un autre upscaler ou une autre taille de rendu faisait planter le jeu"
     }
 }

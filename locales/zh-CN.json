@@ -2932,6 +2932,7 @@
         "look.leave.stay": "留下",
         "setting.start_reason.tinted_shadows": "游戏只在启动或重置帧时创建它的纹理",
         "setting.start_reason.pass_at_start": "游戏可能只在启动时创建这个渲染通道或缓冲区",
-        "setting.start_reason.untested_batch": "未经测试，且与其他设置一同应用"
+        "setting.start_reason.untested_batch": "未经测试，且与其他设置一同应用",
+        "setting.start_reason.upscaler": "运行中为更换超分辨率或渲染尺寸而重置帧会导致游戏崩溃"
     }
 }

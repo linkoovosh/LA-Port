@@ -2929,6 +2929,7 @@
         "look.leave.stay": "Resta",
         "setting.start_reason.tinted_shadows": "il gioco crea la sua texture solo all'avvio o a un reset dei fotogrammi",
         "setting.start_reason.pass_at_start": "il gioco può creare questa passata o questo buffer solo all'avvio",
-        "setting.start_reason.untested_batch": "non testata, applicata insieme ad altre"
+        "setting.start_reason.untested_batch": "non testata, applicata insieme ad altre",
+        "setting.start_reason.upscaler": "un reset dei fotogrammi per un altro upscaler o un'altra risoluzione di rendering faceva crashare il gioco"
     }
 }

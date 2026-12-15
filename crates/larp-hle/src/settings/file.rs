@@ -234,6 +234,7 @@ fn start_reason_key(why: &str) -> Option<&'static str> {
         "the title makes its texture only at the start or a frame reset" => "setting.start_reason.tinted_shadows",
         "a pass or a buffer the title may make only at the start" => "setting.start_reason.pass_at_start",
         "untested, given with others" => "setting.start_reason.untested_batch",
+        "a frame reset for another upscaler or render size crashed the title" => "setting.start_reason.upscaler",
         _ => return None,
     };
     Some(key)
