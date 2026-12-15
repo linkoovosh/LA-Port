@@ -561,12 +561,14 @@ fn member(c: &RpCrime, passport: u32) -> Vec<Row> {
         return out;
     }
     let to = |r: i64| vec![("passport", number.to_owned()), ("rank", r.to_string())];
+    // What the rank is called in this gang (`gang_rank_<n>`), where the server says it.
+    let called = |r: i64| c.key(&format!("gang_rank_{r}")).to_owned();
     let mut rule = true;
     if rank + 1 < mine {
-        out.push(Row { icon: "arrow", rule_above: std::mem::take(&mut rule), ..row(tf("rp.faction.up", &[&(rank + 1)]), "", act("rp_gang_rank", to(rank + 1), false, tf("rp.faction.ranked", &[&name, &(rank + 1)]))) });
+        out.push(Row { icon: "arrow", sub: called(rank + 1), rule_above: std::mem::take(&mut rule), ..row(tf("rp.faction.up", &[&(rank + 1)]), "", act("rp_gang_rank", to(rank + 1), false, tf("rp.faction.ranked", &[&name, &(rank + 1)]))) });
     }
     if rank > 1 {
-        out.push(Row { icon: "arrow", rule_above: std::mem::take(&mut rule), ..row(tf("rp.faction.down", &[&(rank - 1)]), "", act("rp_gang_rank", to(rank - 1), false, tf("rp.faction.ranked", &[&name, &(rank - 1)]))) });
+        out.push(Row { icon: "arrow", sub: called(rank - 1), rule_above: std::mem::take(&mut rule), ..row(tf("rp.faction.down", &[&(rank - 1)]), "", act("rp_gang_rank", to(rank - 1), false, tf("rp.faction.ranked", &[&name, &(rank - 1)]))) });
     }
     if mine >= 5 {
         let hand = act("rp_gang_rank", to(5), true, tf("rp.crime.gang.handed", &[&name]));
@@ -713,14 +715,17 @@ fn market(c: &RpCrime) -> Vec<Row> {
     if name.is_empty() {
         // Not at the dealer's yet: the tip, which the server takes its price for.
         let tip = act("rp_market_tip", Vec::new(), true, t("rp.crime.market.tipped").to_owned());
-        return vec![nothing("rp.crime.market.closed"), Row { icon: "pin", sub: t("rp.crime.market.tip.sub").to_owned(), ..row(t("rp.crime.market.tip"), "", tip) }];
+        // Its price, where the server says it (`market_tip_price`, in the first page's part).
+        let price = c.num("market_tip_price").filter(|p| *p > 0).map(money).unwrap_or_default();
+        return vec![nothing("rp.crime.market.closed"), Row { icon: "pin", sub: t("rp.crime.market.tip.sub").to_owned(), ..row(t("rp.crime.market.tip"), price, tip) }];
     }
     let mut out = vec![Row { head: Some(name.to_owned()), icon: "clock", ..info(t("rp.crime.market.moves"), seconds(c.key("market_moves_s")).unwrap_or_default()) }];
     let dirty = c.num("dirty").unwrap_or(0);
     let own = if c.flag("market_own") { t("rp.crime.market.own").to_owned() } else { String::new() };
     out.push(Row { icon: "wallet", sub: own, ..info(t("rp.crime.dirty"), money(dirty)) });
     if dirty > 0 {
-        let pct = c.key("launder_pct");
+        // The dealer's own rate (more on one's gang's territory), else the usual one.
+        let pct = Some(c.key("market_launder_pct")).filter(|p| !p.is_empty()).unwrap_or_else(|| c.key("launder_pct"));
         let value = if pct.is_empty() { String::new() } else { format!("{pct} %") };
         out.push(Row { icon: "repeat", sub: t("rp.crime.launder.sub").to_owned(), ..row(t("rp.crime.launder"), value, act("rp_launder", Vec::new(), false, t("rp.crime.laundered").to_owned())) });
     }
@@ -1208,6 +1213,10 @@ mod tests {
         let closed = rows(View::Market, &world(&[("crime", "1")], &[]));
         assert_eq!(acts(&closed), vec![("rp_market_tip", Vec::new(), true)]);
         assert!(asks(&closed).is_empty());
+        // The tip's price, where the server says it.
+        assert_eq!(closed[1].value, "");
+        let priced = rows(View::Market, &world(&[("crime", "1"), ("market_tip_price", "500")], &[]));
+        assert_eq!(priced[1].value, format!("$ {}", grouped(500)));
         let rp = world(
             &[("crime", "1"), ("market", "Причал Эль-Бурро"), ("market_moves_s", "1200"), ("dirty", "4000"), ("launder_pct", "75")],
             &[
@@ -1233,6 +1242,13 @@ mod tests {
         assert_eq!(buy.order("3".into()).unwrap().1, keys(&[("item", "lockpick"), ("n", "3")]));
         assert_eq!(buy.order("500".into()).unwrap().1[1].1, "500", "the price is not how many there are");
         assert_eq!(buy.home(), Page::Crime(View::Market));
+        // The dealer's own rate (one's gang's territory) is the one shown, else the usual one.
+        let rate = |keys: &[(&str, &str)]| {
+            let mut all = vec![("crime", "1"), ("market", "Причал"), ("dirty", "4000"), ("launder_pct", "75")];
+            all.extend_from_slice(keys);
+            rows(View::Market, &world(&all, &[])).iter().find(|r| r.label == t("rp.crime.launder")).unwrap().value.clone()
+        };
+        assert_eq!((rate(&[]), rate(&[("market_launder_pct", "85")])), ("75 %".to_owned(), "85 %".to_owned()));
         // Nothing dirty: nothing to launder.
         let clean = world(&[("crime", "1"), ("market", "Причал"), ("dirty", "0")], &[]);
         assert!(acts(&rows(View::Market, &clean)).is_empty());
