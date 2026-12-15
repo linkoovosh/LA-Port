@@ -104,6 +104,9 @@ pub(in crate::settings) enum Page {
     GiveWho,
     Documents,
     ReviveWho,
+    /// LinkoArts (server-core's RP, 15 Dec 2026): the shift; whom to show the passport to.
+    Job,
+    ShowWho,
 }
 
 /// A purchase being confirmed, then waited for.
@@ -265,6 +268,11 @@ pub(in crate::settings) struct Menu {
     lead_asked: Option<u64>,
     /// «Мои облики»: a saved look being put on, waiting for the mod's answer.
     look_asked: Option<u64>,
+    /// An RP order of the jobs' and papers' rows waiting for the server: its id, command, what to
+    /// say when it is done, since when.
+    rp_asked: Option<(u64, &'static str, String, Instant)>,
+    /// A row that costs money pressed once: pressed again within [`PAY_AGAIN`] it is sent.
+    rp_confirm: Option<(Kind, Instant)>,
     /// The admin's panel: the player and the report looked at, when the lists were last asked
     /// for, the order waiting for the server.
     admin_player: Option<(String, String)>,
@@ -275,6 +283,9 @@ pub(in crate::settings) struct Menu {
     grant_seen: String,
     /// An RP server's raising of another player, waiting for the server.
     revive_asked: Option<(u64, Instant)>,
+    /// The last passport shown to this player that was said (`[rp_passport_shown] seq`); `None`
+    /// before the status was first read (the one there then was shown before this game).
+    shown_seq: Option<u64>,
 }
 
 /// What a row does.
@@ -309,6 +320,9 @@ enum Kind {
     Deposit,
     Withdraw,
     Revive(String, String),
+    /// LinkoArts: an RP order of the jobs and papers (`cmd` with its `keys`); `cost`: pressed
+    /// twice when it spends money; `done`: said when the server took it.
+    RpAct { cmd: &'static str, keys: Vec<(&'static str, String)>, cost: bool, done: String },
     Leave,
     /// Text only.
     Info,
@@ -466,6 +480,15 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     ..row(t("rp.documents"), tf("rp.passport.number", &[&super::rp::passport_text(&rp.passport)]), Kind::Go(Page::Documents))
                 });
                 out.push(Row { icon: "cross", sub: sub("rp.revive.sub"), ..row(t("rp.revive"), "", Kind::Go(Page::ReviveWho)) });
+                // Jobs, on a server that offers them (or a shift under way).
+                if !rp.job_kinds.is_empty() || rp.job.active {
+                    let value = if rp.job.active {
+                        tf("rp.job.on_shift", &[&grouped(rp.job.earned.unwrap_or(0))])
+                    } else {
+                        String::new()
+                    };
+                    out.push(Row { icon: "building", sub: sub("rp.job.sub"), ..row(t("rp.job"), value, Kind::Go(Page::Job)) });
+                }
             }
             out.extend([
                 Row {
@@ -633,7 +656,9 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::ReportWhy => REASONS.iter().map(|(key, _)| row(t(key), m.who.clone().unwrap_or_default(), Kind::Reason(key))).collect(),
         Page::Admin | Page::AdminPlayers | Page::AdminPlayer | Page::AdminReports | Page::AdminReport => admin_rows(m, lobby),
-        Page::Money | Page::GiveWho | Page::Documents | Page::ReviveWho => rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::Money | Page::GiveWho | Page::Documents | Page::ReviveWho | Page::Job | Page::ShowWho => {
+            rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default())
+        }
     }
 }
 
@@ -798,13 +823,146 @@ fn rp_rows(m: &Menu, rp: Rp) -> Vec<Row> {
         }
         Page::Documents => {
             // The passport itself is the card above the rows.
-            vec![
+            let mut out = vec![
                 row(t("rp.created.text"), "", Kind::Info),
-                Row { dim: true, rule_above: true, ..row(t("rp.documents.licenses"), t("rp.documents.licenses_none"), Kind::Info) },
-            ]
+                Row { icon: "users", sub: t("rp.show.sub").to_owned(), ..row(t("rp.show"), "", Kind::Go(Page::ShowWho)) },
+            ];
+            out.extend(paper_rows(&rp));
+            out
         }
+        Page::ShowWho => {
+            let mut out: Vec<Row> = rp
+                .near
+                .iter()
+                .map(|n| {
+                    let far = n.dist.is_some_and(|d| d > SHOW_NEAR);
+                    let dist = n.dist.map_or_else(String::new, |d| tf("rp.give.dist", &[&format!("{d:.0}")]));
+                    let kind = if far {
+                        Kind::Info
+                    } else {
+                        Kind::RpAct {
+                            cmd: "rp_show_passport",
+                            keys: vec![("uid", n.uid.clone())],
+                            cost: false,
+                            done: tf("rp.show.done", &[&n.name]),
+                        }
+                    };
+                    Row { icon: "user", dim: far, reason: far.then(|| t("rp.give.far").to_owned()), ..row(n.name.clone(), dist, kind) }
+                })
+                .collect();
+            if out.is_empty() {
+                out.push(Row { dim: true, ..row(t("rp.give.nobody"), "", Kind::Info) });
+            }
+            out
+        }
+        Page::Job => job_rows(&rp),
         _ => Vec::new(),
     }
+}
+
+/// How near another player must be to be shown the passport (the server's `reach_m` is 5).
+const SHOW_NEAR: f32 = 5.0;
+
+/// How long a row that costs money waits for its second press.
+const PAY_AGAIN: Duration = Duration::from_secs(5);
+
+/// «Работа»: on a shift, where to go, what it pays, what it earned and the hour's room, and
+/// «Закончить смену»; off it, the jobs the server offers.
+fn job_rows(rp: &Rp) -> Vec<Row> {
+    let j = &rp.job;
+    let mut out = Vec::new();
+    if j.active {
+        let title = if j.title.is_empty() { j.id.clone() } else { j.title.clone() };
+        out.push(Row { head: Some(title), icon: "pin", ..row(t("rp.job.point"), j.point.clone(), Kind::Info) });
+        if let Some(pay) = j.pay {
+            out.push(row(t("rp.job.pay"), format!("$ {}", grouped(pay)), Kind::Info));
+        }
+        out.push(row(
+            t("rp.job.earned"),
+            tf("rp.job.earned_value", &[&grouped(j.earned.unwrap_or(0)), &j.deliveries.unwrap_or(0)]),
+            Kind::Info,
+        ));
+        if let Some(left) = j.hour_left {
+            out.push(Row { dim: left <= 0, ..row(t("rp.job.hour_left"), format!("$ {}", grouped(left.max(0))), Kind::Info) });
+        }
+        out.push(Row {
+            icon: "logout",
+            rule_above: true,
+            ..row(t("rp.job.stop"), "", Kind::RpAct { cmd: "rp_job_stop", keys: Vec::new(), cost: false, done: t("rp.job.stopped").to_owned() })
+        });
+        return out;
+    }
+    let mut head = Some(t("rp.job.head").to_owned());
+    for k in &rp.job_kinds {
+        let title = if k.title.is_empty() { k.id.clone() } else { k.title.clone() };
+        out.push(Row {
+            icon: "building",
+            head: head.take(),
+            sub: t("rp.job.start.sub").to_owned(),
+            ..row(
+                title.clone(),
+                t("rp.job.start"),
+                Kind::RpAct { cmd: "rp_job_start", keys: vec![("job", k.id.clone())], cost: false, done: tf("rp.job.started", &[&title]) },
+            )
+        });
+    }
+    if out.is_empty() {
+        out.push(Row { dim: true, ..row(t("rp.job.none"), "", Kind::Info) });
+    }
+    if let Some(ended) = j.earned.filter(|_| !j.active) {
+        out.push(Row { dim: true, rule_above: true, ..row(t("rp.job.last"), format!("$ {}", grouped(ended)), Kind::Info) });
+    }
+    out
+}
+
+/// «Документы»' licences (held, or bought for $) and fines (paid for $), on a server that has them.
+fn paper_rows(rp: &Rp) -> Vec<Row> {
+    let mut out = Vec::new();
+    let mut head = Some(t("rp.documents.licenses").to_owned());
+    for l in &rp.license_kinds {
+        let title = if l.title.is_empty() { t(&format!("rp.license.{}", l.kind)).to_owned() } else { l.title.clone() };
+        let have = rp.licenses.contains(&l.kind);
+        let r = if have {
+            Row { icon: "card", dim: true, ..row(title, t("rp.license.have"), Kind::Info) }
+        } else {
+            let price = l.price.unwrap_or(0);
+            Row {
+                icon: "card",
+                price: Some(price),
+                ..row(
+                    title.clone(),
+                    format!("$ {}", grouped(price)),
+                    Kind::RpAct { cmd: "rp_license_buy", keys: vec![("kind", l.kind.clone())], cost: true, done: tf("rp.license.bought", &[&title]) },
+                )
+            }
+        };
+        out.push(Row { head: head.take(), ..r });
+    }
+    if rp.license_kinds.is_empty() {
+        out.push(Row { dim: true, rule_above: true, ..row(t("rp.documents.licenses"), t("rp.documents.licenses_none"), Kind::Info) });
+    }
+    if rp.fines_due.is_some() || !rp.fines.is_empty() {
+        let mut head = Some(rp.fines_due.filter(|d| *d > 0).map_or_else(|| t("rp.fines.head").to_owned(), |d| tf("rp.fines.head_due", &[&grouped(d)])));
+        for f in &rp.fines {
+            let overdue = f.due_s.is_some_and(|s| s <= 0);
+            let sub = if overdue { tf("rp.fines.overdue", &[&f.reason]) } else { f.reason.clone() };
+            out.push(Row {
+                icon: "flag",
+                head: head.take(),
+                sub,
+                value_tone: Some(BAD),
+                ..row(
+                    tf("rp.fines.row", &[&grouped(f.amount)]),
+                    t("rp.fines.pay"),
+                    Kind::RpAct { cmd: "rp_fine_pay", keys: vec![("id", f.id.clone())], cost: true, done: tf("rp.fines.paid", &[&grouped(f.amount)]) },
+                )
+            });
+        }
+        if let Some(head) = head {
+            out.push(Row { dim: true, head: Some(head), ..row(t("rp.fines.none"), "", Kind::Info) });
+        }
+    }
+    out
 }
 
 /// The page's title.
@@ -825,6 +983,8 @@ fn title(page: Page) -> &'static str {
         Page::GiveWho => "rp.give",
         Page::Documents => "rp.documents",
         Page::ReviveWho => "rp.revive",
+        Page::Job => "rp.job",
+        Page::ShowWho => "rp.show",
     })
 }
 
@@ -883,6 +1043,7 @@ fn back(s: &mut State) {
         Page::AdminPlayer => go(m, Page::AdminPlayers),
         Page::AdminReport => go(m, Page::AdminReports),
         Page::GiveWho => go(m, Page::Money),
+        Page::ShowWho => go(m, Page::Documents),
         _ => go(m, Page::Main),
     }
 }
@@ -988,6 +1149,23 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 Ok(id) => {
                     m.revive_asked = Some((id, Instant::now()));
                     tf("rp.revive.going", &[&name])
+                }
+                Err(e) => e,
+            });
+        }
+        Kind::RpAct { cmd, keys, cost, done } => {
+            let again = cost && m.rp_confirm.as_ref().is_some_and(|(k, at)| at.elapsed() < PAY_AGAIN && *k == Kind::RpAct { cmd, keys: keys.clone(), cost, done: done.clone() });
+            if cost && !again {
+                m.rp_confirm = Some((Kind::RpAct { cmd, keys, cost, done }, Instant::now()));
+                s.menu.note = Some(t("rp.confirm").to_owned());
+                return;
+            }
+            m.rp_confirm = None;
+            let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            s.menu.note = Some(match linkomods::multi_command(cmd, &pairs) {
+                Ok(id) => {
+                    m.rp_asked = Some((id, cmd, done, Instant::now()));
+                    t("rp.going").to_owned()
                 }
                 Err(e) => e,
             });
@@ -1843,6 +2021,36 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             } else {
                 super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), text, now);
             }
+        }
+    }
+    // An RP order of the jobs and papers: what the server answered.
+    if let Some((id, cmd, done, since)) = s.menu.look.player.rp_asked.clone() {
+        let got = lobby
+            .and_then(|l| super::rp::answer_of(l, id, cmd))
+            .or_else(|| (now.saturating_duration_since(since) >= ANSWER_WAIT).then(|| Err(super::rp::refusal("timeout"))));
+        if let Some(got) = got {
+            s.menu.look.player.rp_asked = None;
+            let (ok, text) = match got {
+                Ok(()) => (true, done),
+                Err(why) => (false, why),
+            };
+            if s.menu.look.player.open {
+                s.menu.note = Some(text);
+            } else if ok {
+                super::hud::push(s, super::hud::Kind::Ok, t("rp.done").to_owned(), text, now);
+            } else {
+                super::hud::push(s, super::hud::Kind::Bad, t("hud.failed").to_owned(), text, now);
+            }
+        }
+    }
+    // Another player showed their passport: said once each (`seq` grows).
+    if let Some(rp) = lobby.and_then(|l| l.rp.as_ref()) {
+        let seq = rp.shown.as_ref().map_or(0, |p| p.seq);
+        let before = s.menu.look.player.shown_seq.replace(seq);
+        if let Some(p) = rp.shown.as_ref().filter(|_| before.is_some_and(|b| b != seq) && seq != 0) {
+            let age = p.age.map_or_else(String::new, |a| tf("rp.passport.age", &[&a]));
+            let body = tf("rp.passport.shown_body", &[&super::rp::passport_text(&p.passport), &super::rp::born_text(&p.born), &age]);
+            super::hud::push(s, super::hud::Kind::Ok, tf("rp.passport.shown", &[&p.name]), body, now);
         }
     }
     // Raising another player: only a refusal is said (the band at the top counts the raising).
@@ -3430,10 +3638,87 @@ mod tests {
         go(&mut s.menu.look.player, Page::Documents);
         let list = rows(&s.menu.look.player, &l, &a);
         assert_eq!(list[0].label, t("rp.created.text"));
-        assert_eq!(list[1].label, t("rp.documents.licenses"));
+        assert_eq!(list[1].kind, Kind::Go(Page::ShowWho));
+        assert_eq!(list[2].label, t("rp.documents.licenses"), "a server without licences: none");
+        assert!(!list.iter().any(|r| r.head.as_deref() == Some(t("rp.fines.head"))), "nor fines");
         assert_eq!(view(&s, &l, &a).money, Some(1200), "the «$» is the cash in hand");
         let v = picture(&s, &l, &a);
         assert!(paint_with_hits(&v, 1920, 1080).is_some());
+    }
+
+    /// server-core's jobs and papers (15 Dec 2026): «Работа» only where the server offers jobs; a
+    /// shift's rows and its end; licences held or bought (twice to pay), fines paid; the passport
+    /// shown to one near; another's passport said once.
+    #[test]
+    fn rp_jobs_papers_and_a_shown_passport() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let main = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        assert!(!main(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::Job)), "no jobs offered: no row");
+        {
+            let rp = l.rp.as_mut().unwrap();
+            rp.job_kinds = vec![linkomods::RpJobKind { id: "courier".into(), title: "Курьер".into() }];
+            rp.license_kinds = vec![
+                linkomods::RpLicense { kind: "car".into(), title: String::new(), price: Some(400) },
+                linkomods::RpLicense { kind: "air".into(), title: "Пилот".into(), price: Some(4000) },
+            ];
+            rp.licenses = vec!["car".into()];
+            rp.fines_due = Some(250);
+            rp.fines = vec![linkomods::RpFine { id: "9".into(), amount: 250, reason: "Парковка".into(), by: "adm".into(), at: 1, due_s: Some(-5) }];
+        }
+        assert!(main(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::Job)));
+        // Off a shift: the jobs to start.
+        go(&mut s.menu.look.player, Page::Job);
+        let list = main(&s, &l);
+        assert_eq!(list[0].label, "Курьер");
+        assert!(matches!(&list[0].kind, Kind::RpAct { cmd: "rp_job_start", keys, cost: false, .. } if keys == &vec![("job", "courier".to_owned())]));
+        // On a shift: where, what, the hour's room, the end.
+        {
+            let j = &mut l.rp.as_mut().unwrap().job;
+            *j = linkomods::RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660) };
+        }
+        let list = main(&s, &l);
+        assert_eq!((list[0].label.as_str(), list[0].value.as_str()), (t("rp.job.point"), "Причал"));
+        assert!(list.iter().any(|r| r.value == tf("rp.job.earned_value", &[&grouped(340), &2])));
+        assert!(matches!(list.last().unwrap().kind, Kind::RpAct { cmd: "rp_job_stop", .. }));
+        // «Документы»: the car licence held, the pilot's for $4 000, the overdue fine to pay.
+        go(&mut s.menu.look.player, Page::Documents);
+        let list = main(&s, &l);
+        let car = list.iter().find(|r| r.label == t("rp.license.car")).unwrap();
+        assert!(car.dim && car.value == t("rp.license.have"));
+        let air = list.iter().find(|r| r.label == "Пилот").unwrap();
+        assert_eq!(air.price, Some(4000));
+        let fine = list.iter().find(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_fine_pay", .. })).unwrap();
+        assert_eq!(fine.head.as_deref(), Some(tf("rp.fines.head_due", &[&grouped(250)]).as_str()));
+        assert_eq!(fine.sub, tf("rp.fines.overdue", &[&"Парковка"]));
+        // A row that costs money: the first press only asks to press again.
+        let at = list.iter().position(|r| r.label == "Пилот").unwrap();
+        s.menu.look.player.row = at;
+        s.menu.look.player.rp_confirm = None;
+        act_with(&mut s, CONFIRM, &l, &a);
+        assert_eq!(s.menu.note.as_deref(), Some(t("rp.confirm")));
+        assert!(matches!(s.menu.look.player.rp_confirm, Some((Kind::RpAct { cmd: "rp_license_buy", .. }, _))));
+        // Whom to show the passport: the near, farther than 5 m dim.
+        go(&mut s.menu.look.player, Page::ShowWho);
+        let list = main(&s, &l);
+        assert!(list.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_show_passport", .. })) || list[0].dim);
+        // The server's answer to an order: said once.
+        s.menu.look.player.rp_asked = Some((61, "rp_license_buy", "куплено".into(), Instant::now()));
+        l.rp.as_mut().unwrap().answer = "61:rp_license_buy:ok".into();
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!(s.menu.look.player.rp_asked, None);
+        assert_eq!(s.menu.note.as_deref(), Some("куплено"));
+        // Another's passport: the one in the status at the start is not said, a new one is.
+        let shown = |seq| linkomods::RpShown { seq, from: "5".into(), name: "Анна Смирнова".into(), passport: "123456".into(), born: "2000-01-02".into(), age: Some(26), sex: "f".into() };
+        s.menu.look.player.shown_seq = None;
+        l.rp.as_mut().unwrap().shown = Some(shown(3));
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!(s.menu.look.player.shown_seq, Some(3));
+        l.rp.as_mut().unwrap().shown = Some(shown(4));
+        poll(&mut s, Some(&l), Instant::now());
+        assert_eq!(s.menu.look.player.shown_seq, Some(4));
     }
 
     #[test]

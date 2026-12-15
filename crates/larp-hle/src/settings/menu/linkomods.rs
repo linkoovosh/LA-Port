@@ -363,6 +363,71 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) near: Vec<RpNear>,
     pub(in crate::settings) offers: Vec<RpOffer>,
     pub(in crate::settings) reviving: Option<RpReviving>,
+    /// LinkoArts (server-core's papers and jobs, 15 Dec 2026): the licences the character holds
+    /// (`licenses = car,weapon`), what its unpaid fines come to (`fines_due`), the shift
+    /// (`job_*`), the jobs and licences the server offers (`[rp_job_kind]`, `[rp_license]`: none,
+    /// a server without them), its fines (`[rp_fine]`) and the last passport another player showed
+    /// it (`[rp_passport_shown]`).
+    pub(in crate::settings) licenses: Vec<String>,
+    pub(in crate::settings) fines_due: Option<i64>,
+    pub(in crate::settings) job: RpJob,
+    pub(in crate::settings) job_kinds: Vec<RpJobKind>,
+    pub(in crate::settings) license_kinds: Vec<RpLicense>,
+    pub(in crate::settings) fines: Vec<RpFine>,
+    pub(in crate::settings) shown: Option<RpShown>,
+}
+
+/// The shift (`[rp]`'s `job_*`): which job, whether on it, the point to reach and what it pays,
+/// what this shift earned, deliveries made, and what may still be earned this hour.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpJob {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) active: bool,
+    pub(in crate::settings) point: String,
+    pub(in crate::settings) pay: Option<i64>,
+    pub(in crate::settings) earned: Option<i64>,
+    pub(in crate::settings) deliveries: Option<i64>,
+    pub(in crate::settings) hour_left: Option<i64>,
+}
+
+/// A job the server offers (`[rp_job_kind]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpJobKind {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) title: String,
+}
+
+/// A licence the server sells (`[rp_license]`): `car`, `air`, `weapon`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpLicense {
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) price: Option<i64>,
+}
+
+/// A fine (`[rp_fine]`): its id, amount, reason, who wrote it, when (unix seconds), and how long
+/// until it blocks buying cars (`due_s`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpFine {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) amount: i64,
+    pub(in crate::settings) reason: String,
+    pub(in crate::settings) by: String,
+    pub(in crate::settings) at: u64,
+    pub(in crate::settings) due_s: Option<i64>,
+}
+
+/// A passport another player showed (`[rp_passport_shown]`; `seq` grows with each one shown).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpShown {
+    pub(in crate::settings) seq: u64,
+    pub(in crate::settings) from: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) passport: String,
+    pub(in crate::settings) born: String,
+    pub(in crate::settings) age: Option<i64>,
+    pub(in crate::settings) sex: String,
 }
 
 /// A raising under way (`[rp_reviving]`).
@@ -798,6 +863,26 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_reviving";
                 continue;
             }
+            "[rp_job_kind]" => {
+                lobby.rp.get_or_insert_with(Rp::default).job_kinds.push(RpJobKind::default());
+                section = "rp_job_kind";
+                continue;
+            }
+            "[rp_license]" => {
+                lobby.rp.get_or_insert_with(Rp::default).license_kinds.push(RpLicense::default());
+                section = "rp_license";
+                continue;
+            }
+            "[rp_fine]" => {
+                lobby.rp.get_or_insert_with(Rp::default).fines.push(RpFine::default());
+                section = "rp_fine";
+                continue;
+            }
+            "[rp_passport_shown]" => {
+                lobby.rp.get_or_insert_with(Rp::default).shown = Some(RpShown::default());
+                section = "rp_passport_shown";
+                continue;
+            }
             _ if line.starts_with('[') => {
                 section = "other";
                 continue;
@@ -976,6 +1061,59 @@ fn parse_lobby(text: &str) -> Lobby {
                     "jail_reason" => r.jail_reason = whole(),
                     "answer" => r.answer = v,
                     "answer_text" => r.answer_text = whole(),
+                    "licenses" => r.licenses = v.split(',').map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect(),
+                    "fines_due" => r.fines_due = number(&v),
+                    "job" => r.job.id = v,
+                    "job_title" => r.job.title = whole(),
+                    "job_active" => r.job.active = v == "1",
+                    "job_point" => r.job.point = whole(),
+                    "job_pay" => r.job.pay = number(&v),
+                    "job_earned" => r.job.earned = number(&v),
+                    "job_deliveries" => r.job.deliveries = number(&v),
+                    "job_hour_left" => r.job.hour_left = number(&v),
+                    _ => {}
+                }
+            }
+            ("rp_job_kind", _) => {
+                let Some(j) = lobby.rp.as_mut().and_then(|r| r.job_kinds.last_mut()) else { continue };
+                match k {
+                    "id" => j.id = v,
+                    "title" => j.title = v,
+                    _ => {}
+                }
+            }
+            ("rp_license", _) => {
+                let Some(l) = lobby.rp.as_mut().and_then(|r| r.license_kinds.last_mut()) else { continue };
+                match k {
+                    "kind" => l.kind = v,
+                    "title" => l.title = v,
+                    "price" => l.price = number(&v),
+                    _ => {}
+                }
+            }
+            ("rp_fine", _) => {
+                let whole = || raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                let Some(f) = lobby.rp.as_mut().and_then(|r| r.fines.last_mut()) else { continue };
+                match k {
+                    "id" => f.id = v,
+                    "amount" => f.amount = number(&v).unwrap_or(0),
+                    "reason" => f.reason = whole(),
+                    "by" => f.by = v,
+                    "at" => f.at = v.parse().unwrap_or(0),
+                    "due_s" => f.due_s = number(&v),
+                    _ => {}
+                }
+            }
+            ("rp_passport_shown", _) => {
+                let Some(p) = lobby.rp.as_mut().and_then(|r| r.shown.as_mut()) else { continue };
+                match k {
+                    "seq" => p.seq = v.parse().unwrap_or(0),
+                    "from" => p.from = v,
+                    "name" => p.name = v,
+                    "passport" => p.passport = v,
+                    "born" => p.born = v,
+                    "age" => p.age = number(&v),
+                    "sex" => p.sex = v,
                     _ => {}
                 }
             }
@@ -1964,6 +2102,26 @@ mod tests {
         assert_eq!(rp.near, vec![RpNear { uid: "5".into(), name: "Анна Смирнова".into(), dist: Some(2.1), down: Some(true) }], "one without a uid is dropped");
         assert_eq!(rp.offers, vec![RpOffer { id: "9".into(), kind: "cash".into(), from: "Анна Смирнова".into(), from_uid: "5".into(), amount: 500, left_s: Some(25) }]);
         assert_eq!(lobby.chat.unwrap().lines[0].ok, Some(true));
+        // Jobs and papers (server-core, 15 Dec 2026).
+        let rp = parse_lobby(
+            "state=connected\n[rp]\npassport=123456\nlicenses=car, weapon\nfines_due=250\njob=courier\njob_title=Курьер\njob_active=1\n\
+             job_point=Причал = север\njob_pay=170\njob_earned=340\njob_deliveries=2\njob_hour_left=4660\n\
+             [rp_job_kind]\nid=courier\ntitle=Курьер\n[rp_license]\nkind=car\ntitle=Права\nprice=400\n\
+             [rp_fine]\nid=9\namount=250\nreason=Парковка = 2 ч\nby=adm\nat=7\ndue_s=-5\n\
+             [rp_passport_shown]\nseq=3\nfrom=5\nname=Анна Смирнова\npassport=654321\nborn=2000-01-02\nage=26\nsex=f\n",
+        )
+        .rp
+        .unwrap();
+        assert_eq!(rp.licenses, vec!["car".to_owned(), "weapon".to_owned()]);
+        assert_eq!(rp.fines_due, Some(250));
+        assert_eq!(
+            rp.job,
+            RpJob { id: "courier".into(), title: "Курьер".into(), active: true, point: "Причал = север".into(), pay: Some(170), earned: Some(340), deliveries: Some(2), hour_left: Some(4660) }
+        );
+        assert_eq!(rp.job_kinds, vec![RpJobKind { id: "courier".into(), title: "Курьер".into() }]);
+        assert_eq!(rp.license_kinds, vec![RpLicense { kind: "car".into(), title: "Права".into(), price: Some(400) }]);
+        assert_eq!(rp.fines, vec![RpFine { id: "9".into(), amount: 250, reason: "Парковка = 2 ч".into(), by: "adm".into(), at: 7, due_s: Some(-5) }]);
+        assert_eq!(rp.shown.as_ref().map(|p| (p.seq, p.name.as_str(), p.age)), Some((3, "Анна Смирнова", Some(26))));
         // Any other server: none.
         assert_eq!(parse_lobby("state=connected\n[account]\naccounts=required\n").rp, None);
         assert!(!Rp { need_char: true, passport: "1".into(), ..Rp::default() }.has_char());

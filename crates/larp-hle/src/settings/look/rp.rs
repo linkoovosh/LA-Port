@@ -270,6 +270,17 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "bad_target",
         "day_limit",
         "not_alive",
+        // LinkoArts: jobs and papers (server-core, 15 Dec 2026).
+        "no_position",
+        "on_job",
+        "hour_cap",
+        "no_job",
+        "have_license",
+        "bad_kind",
+        "no_fine",
+        "paid",
+        "no_license",
+        "unpaid_fines",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
