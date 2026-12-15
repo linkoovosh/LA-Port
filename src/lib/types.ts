@@ -53,7 +53,8 @@ export interface Keymap {
   layout: "classic" | "modern" | "custom"
   file: string
   bindings: KeyBinding[]
-  nitro: { on: boolean; key: number; vise: boolean; default_key: number }
+  /** The online mod's nitro (`mods\\Multi\\settings.ini`): `multi` — Kerosene Multi is on. */
+  nitro: { on: boolean; key: number; multi: boolean; default_key: number }
   /** The copies of the layout kept beside `controls.ini`, newest first. */
   copies: LayoutCopy[]
 }

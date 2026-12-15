@@ -118,9 +118,9 @@ const mockKeys: Keymap = {
     fixedKey("vise.menu", "vise", 0x73, ["solo"], "any"),
     fixedKey("vise.horn_boost", "vise", 0x45, ["solo"], "car"),
     fixedKey("modmee.editor", "modmee", 0x71, ALL_MODES, "any"),
-    fixedKey("nitro", "nitro", 0x58, ["solo"], "car", true, true),
+    fixedKey("nitro", "nitro", 0xa0, ["solo", "online", "rp"], "car", true, true),
   ],
-  nitro: { on: true, key: 0x58, vise: true, default_key: 0x58 },
+  nitro: { on: true, key: 0xa0, multi: true, default_key: 0xa0 },
   copies: [
     { name: "controls.saved-1765812000.bak.ini", kind: "saved", build: null, at: 1765812000, layout: "custom" },
     { name: "controls.0.48.19.bak.ini", kind: "reset", build: "0.48.19", at: 1765700000, layout: "custom" },
@@ -142,7 +142,7 @@ function mockEdits(into: Keymap, edits: KeyEdit[]): Keymap {
       if (e.on !== undefined) into.nitro.on = e.on
       if (e.key !== undefined) into.nitro.key = e.key
       b.keys = [into.nitro.key]
-      b.on = into.nitro.on && into.nitro.vise
+      b.on = into.nitro.on && into.nitro.multi
     } else {
       into.layout = e.profile
     }

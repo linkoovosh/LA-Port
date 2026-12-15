@@ -7,8 +7,9 @@
 //! * Our mods' keys: Kerosene's hotkeys (`mods\Kerosene\settings.ini`) and the online mod's
 //!   (`mods\Multi\settings.ini`), changeable; the build's own (F5-F10, Home, T), VISE's menu,
 //!   Modmee's editor and the RP server's "hold E" at a place, which cannot be changed here.
-//! * VISE's scripts: our nitro (`linkoarts_nitro.luau`, single player only, its key changeable)
-//!   and VISE's own examples when one was put in `runner\scripts` by hand.
+//! * The nitro: the online mod's (`mods\Multi\settings.ini` `nitro`, `nitro_key`), in single player,
+//!   a lobby and the RP; launcher 0.8.25's VISE script (`linkoarts_nitro.luau`) is taken out.
+//! * VISE's own example scripts when one was put in `runner\scripts` by hand.
 //!
 //! The window finds the clashes (`src/lib/keymap.ts`): a key two things use at the same time.
 
@@ -777,12 +778,20 @@ pub(crate) enum KeyEdit {
 }
 
 /// What the page's files hold: `controls.ini`, each mod's settings file (by its name under
-/// `mods`), the nitro's settings.
+/// `mods`; the nitro is the online mod's, in `Multi/settings.ini`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Files {
     controls: String,
     mods: BTreeMap<&'static str, String>,
-    nitro: Nitro,
+}
+
+/// The online mod's settings file, under `mods` (the nitro's).
+const MULTI_FILE: &str = "Multi/settings.ini";
+
+impl Files {
+    fn nitro(&self) -> Nitro {
+        nitro_in(self.mods.get(MULTI_FILE).map_or("", String::as_str))
+    }
 }
 
 fn read_files() -> Files {
@@ -794,7 +803,6 @@ fn read_files() -> Files {
     Files {
         controls: std::fs::read_to_string(super::linko::larp_controls_file()).unwrap_or_default(),
         mods,
-        nitro: nitro(),
     }
 }
 
@@ -815,18 +823,8 @@ fn with_edits(files: &Files, edits: &[KeyEdit]) -> Result<Files, String> {
                 out.mods.insert(k.file, with_mod_key(&text, k, *key)?);
             }
             KeyEdit::Nitro { on, key } => {
-                if let Some(on) = on {
-                    out.nitro.on = *on;
-                }
-                if let Some(key) = key {
-                    if !nitro_key_ok(*key) {
-                        let code = format!("0x{key:02X}");
-                        return Err(msg!(
-                            "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12."
-                        ));
-                    }
-                    out.nitro.key = *key;
-                }
+                let text = out.mods.get(MULTI_FILE).cloned().unwrap_or_default();
+                out.mods.insert(MULTI_FILE, with_nitro(&text, *on, *key)?);
             }
             KeyEdit::Profile { profile } => {
                 if !["classic", "modern"].contains(&profile.as_str()) {
@@ -860,9 +858,6 @@ pub(crate) fn save(edits: &[KeyEdit]) -> Result<Value, String> {
             let text = after.mods.get(k.file).cloned().unwrap_or_default();
             super::linko_menu::write_ini(&mod_file(k), &text)?;
         }
-    }
-    if after.nitro != now.nitro {
-        write_nitro(&after.nitro)?;
     }
     Ok(view())
 }
@@ -995,19 +990,19 @@ pub(crate) fn restore(name: &str) -> Result<Value, String> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The nitro script.
+// The nitro: the online mod's (Kerosene Multi `src/nitro.rs`, the contract
+// «нитро-система-договор-15.12.md»), in single player, a lobby and the RP alike.
 
-/// The nitro's settings: on, and its key.
+/// The nitro's settings: on, and its key (`mods\Multi\settings.ini`: `nitro`, `nitro_key`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Nitro {
     pub on: bool,
     pub key: u16,
 }
 
-/// X: in Classic PC the game's fallback for the right trigger, which at the wheel is the gas, so
-/// holding it is gas and nitro together. Not E: E gets in and out of a car in Classic PC, is an
-/// RP place's action, and VISE's own horn boost.
-pub(crate) const NITRO_KEY: u16 = 0x58;
+/// Left Shift (the owner's choice). Not E: E gets in and out of a car in Classic PC and is an RP
+/// place's action; the mod refuses it too.
+pub(crate) const NITRO_KEY: u16 = 0xA0;
 
 impl Default for Nitro {
     fn default() -> Self {
@@ -1018,87 +1013,93 @@ impl Default for Nitro {
     }
 }
 
+/// Launcher 0.8.25's VISE script, taken out at every start: the mod does the nitro now.
 pub(crate) const NITRO_SCRIPT: &str = "linkoarts_nitro.luau";
-const NITRO_SOURCE: &str = include_str!("../../linkoarts/nitro.luau");
 
-fn nitro_file() -> PathBuf {
-    super::mods::mods_root().join("nitro.json")
-}
-
-pub(crate) fn nitro() -> Nitro {
-    std::fs::read_to_string(nitro_file())
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
-}
-
-fn write_nitro(n: &Nitro) -> Result<(), String> {
-    let file = nitro_file();
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+/// The nitro's key as the online mod names it: the side of Shift and Ctrl kept.
+fn nitro_name(vk: u16) -> Option<String> {
+    match vk {
+        0xA0 => Some("lshift".into()),
+        0xA1 => Some("rshift".into()),
+        0xA2 => Some("lctrl".into()),
+        0xA3 => Some("rctrl".into()),
+        _ => multi_name(vk),
     }
-    std::fs::write(&file, serde_json::to_string_pretty(n).unwrap_or_default())
-        .map_err(|e| e.to_string())
+}
+
+fn nitro_vk(name: &str) -> Option<u16> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "lshift" | "leftshift" => Some(0xA0),
+        "rshift" | "rightshift" => Some(0xA1),
+        "lctrl" | "leftctrl" => Some(0xA2),
+        "rctrl" | "rightctrl" => Some(0xA3),
+        other => multi_vk(other),
+    }
+}
+
+/// The nitro as the online mod's settings say it (on and left Shift when they say nothing).
+fn nitro_in(text: &str) -> Nitro {
+    let values = super::linko_menu::menu_style_values(text);
+    let get = |k: &str| {
+        values
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(k))
+            .map(|(_, v)| v.trim().to_ascii_lowercase())
+    };
+    let on = !get("nitro").is_some_and(|v| matches!(v.as_str(), "0" | "off" | "no" | "false"));
+    let key = get("nitro_key")
+        .and_then(|v| nitro_vk(&v))
+        .filter(|vk| nitro_key_ok(*vk))
+        .unwrap_or(NITRO_KEY);
+    Nitro { on, key }
+}
+
+/// `text` (the online mod's settings) with the nitro turned on or off and its key.
+fn with_nitro(text: &str, on: Option<bool>, key: Option<u16>) -> Result<String, String> {
+    let mut text = text.to_owned();
+    if let Some(on) = on {
+        text = super::linko_menu::flat_with(&text, "nitro", Some(if on { "1" } else { "0" }));
+    }
+    if let Some(key) = key {
+        if key == 0x45 {
+            return Err(msg!(
+                "The nitro cannot be on E: at the wheel E gets out of the car, and it is an RP place's action."
+            ));
+        }
+        let name = nitro_name(key).filter(|_| nitro_key_ok(key)).ok_or_else(|| {
+            let code = format!("0x{key:02X}");
+            msg!(
+                "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12."
+            )
+        })?;
+        text = super::linko_menu::flat_with(&text, "nitro_key", Some(&name));
+    }
+    Ok(text)
 }
 
 /// A key the nitro may be held on: a keyboard key larp can name (not a mouse button), not Esc,
-/// Windows' or the build's F keys.
+/// Windows' or the build's F keys, not E.
 fn nitro_key_ok(key: u16) -> bool {
     larp_name(key).is_some()
         && !(0x01..=0x06).contains(&key)
         && key != 0x1B
+        && key != 0x45
         && !(0x70..=0x7B).contains(&key)
 }
 
-/// The script with the key the player chose.
-pub(crate) fn nitro_script(key: u16) -> String {
-    let name = larp_name(key).unwrap_or_else(|| format!("0x{key:02X}"));
-    NITRO_SOURCE
-        .replace("__KEY__", &format!("0x{key:02X}"))
-        .replace("__KEY_NAME__", &name)
-}
-
-/// Before a start: the nitro script into `runner\scripts` where it may run (`allowed`: single
-/// player, or a server that lets it in, with VISE in the build), out of it everywhere else. A note
-/// for the log.
-pub(crate) fn place_nitro(runner: &Path, allowed: bool, vise_in: bool) -> Option<String> {
+/// Before a start: launcher 0.8.25's VISE nitro script out of `runner\scripts` (two nitros on one
+/// car otherwise). A note for the log when one was there.
+pub(crate) fn take_out_vise_nitro(runner: &Path) -> Option<String> {
     let file = runner.join("scripts").join(NITRO_SCRIPT);
-    let n = nitro();
-    if allowed && vise_in && n.on {
-        let text = nitro_script(n.key);
-        if std::fs::read_to_string(&file).is_ok_and(|now| now == text) {
-            return None;
-        }
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        return Some(match std::fs::write(&file, text) {
-            Ok(()) => format!(
-                "keys: the nitro (VISE script {NITRO_SCRIPT}) in, held on {}",
-                larp_name(n.key).unwrap_or_default()
-            ),
-            Err(error) => format!("keys: the nitro script could not be written: {error}"),
-        });
-    }
     if !file.exists() {
         return None;
     }
-    let why = if !n.on {
-        "turned off on the Keys page"
-    } else if !vise_in {
-        "VISE is not in this start"
-    } else {
-        "not in a start on a server that does not allow it"
-    };
     Some(match std::fs::remove_file(&file) {
-        Ok(()) => format!("keys: the nitro script out ({why})"),
-        Err(error) => format!("keys: the nitro script could not be taken out: {error}"),
+        Ok(()) => format!(
+            "keys: the old VISE nitro script out ({NITRO_SCRIPT}): the online mod does the nitro"
+        ),
+        Err(error) => format!("keys: the old VISE nitro script could not be taken out: {error}"),
     })
-}
-
-/// Whether a server's list of allowed mods lets the nitro in.
-pub(crate) fn nitro_allowed_by(list: &[String]) -> bool {
-    list.iter().any(|m| m.eq_ignore_ascii_case("nitro"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1167,7 +1168,7 @@ fn view_files(files: &Files) -> Value {
         &|id| super::mods::mod_on(id),
         &|file| files.mods.get(file).cloned().unwrap_or_default(),
         &super::linko::package_dir().join("runner").join("scripts"),
-        files.nitro,
+        files.nitro(),
     );
     v["copies"] = json!(copies_beside(&super::linko::larp_controls_file()));
     v
@@ -1256,20 +1257,21 @@ fn view_of(
             ));
         }
     }
+    let multi = mod_on("kerosene-multi");
     list.push(binding(
         "nitro",
         "nitro",
         &[nitro.key],
-        SOLO,
+        EVERYWHERE,
         When::Car,
-        nitro.on && vise,
+        nitro.on && multi,
         true,
     ));
     json!({
         "layout": layout,
         "file": super::linko::larp_controls_file().display().to_string(),
         "bindings": list,
-        "nitro": { "on": nitro.on, "key": nitro.key, "vise": vise, "default_key": NITRO_KEY },
+        "nitro": { "on": nitro.on, "key": nitro.key, "multi": multi, "default_key": NITRO_KEY },
     })
 }
 
@@ -1360,17 +1362,51 @@ mod tests {
     }
 
     #[test]
-    fn the_nitro_script_has_the_chosen_key_and_goes_only_where_allowed() {
-        let script = nitro_script(0x58);
-        assert!(script.contains("local KEY = 0x58"));
-        assert!(script.contains("local KEY_NAME = \"X\""));
-        assert!(!script.contains("__KEY"));
-        assert!(nitro_key_ok(0xA0));
-        assert!(!nitro_key_ok(0x1B));
-        assert!(!nitro_key_ok(0x79));
-        assert!(!nitro_key_ok(0x01));
-        assert!(nitro_allowed_by(&["vise".into(), "Nitro".into()]));
-        assert!(!nitro_allowed_by(&["vise".into()]));
+    fn the_nitro_is_the_online_mods_on_left_shift_and_never_e() {
+        assert_eq!(
+            nitro_in(""),
+            Nitro {
+                on: true,
+                key: 0xA0
+            }
+        );
+        assert_eq!(
+            nitro_in("nitro=0\nnitro_key=x\n"),
+            Nitro {
+                on: false,
+                key: 0x58
+            }
+        );
+        assert_eq!(
+            nitro_in("nitro_key=e\n").key,
+            0xA0,
+            "E is refused, as the mod does"
+        );
+        let text = with_nitro("hud_key=f8\n", Some(false), Some(0xA1)).unwrap();
+        assert!(
+            text.contains("nitro = 0")
+                && text.contains("nitro_key = rshift")
+                && text.contains("hud_key=f8"),
+            "{text}"
+        );
+        assert_eq!(
+            nitro_in(&text),
+            Nitro {
+                on: false,
+                key: 0xA1
+            }
+        );
+        assert_eq!(
+            nitro_in(&with_nitro(&text, Some(true), Some(0xA0)).unwrap()),
+            Nitro::default()
+        );
+        for bad in [0x45, 0x1B, 0x79, 0x01] {
+            assert!(with_nitro("", None, Some(bad)).is_err(), "0x{bad:02X}");
+        }
+        assert_eq!(
+            nitro_in(&with_nitro("", None, Some(0x58)).unwrap()).key,
+            0x58
+        );
     }
 
     #[test]
@@ -1378,7 +1414,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("linko-keymap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("vehicle_sandbox.luau"), "--").unwrap();
-        let on = |id: &str| id == "vise" || id == "kerosene";
+        let on = |id: &str| id == "vise" || id == "kerosene" || id == "kerosene-multi";
         let v = view_of("", &on, &|_| String::new(), &dir, Nitro::default());
         let list = v["bindings"].as_array().unwrap();
         let get = |id: &str| list.iter().find(|b| b["id"] == id).cloned();
@@ -1389,6 +1425,11 @@ mod tests {
             json!([0x46, 0x45])
         );
         assert_eq!(get("nitro").unwrap()["on"], true);
+        assert_eq!(
+            get("nitro").unwrap()["modes"],
+            json!(["solo", "online", "rp"])
+        );
+        assert_eq!(get("nitro").unwrap()["keys"], json!([0xA0]));
         assert_eq!(get("script.vehicle_sandbox.boost").unwrap()["when"], "car");
         assert!(get("script.vise_trainer.god").is_none());
         // Kerosene on: its menu has F5, not the build.
@@ -1410,7 +1451,6 @@ mod tests {
         Files {
             controls: controls.to_owned(),
             mods: BTreeMap::new(),
-            nitro: Nitro::default(),
         }
     }
 
@@ -1442,11 +1482,16 @@ mod tests {
             after.controls.contains("jump = B") && after.controls.contains("sensitivity = 1.5")
         );
         assert_eq!(
-            after.nitro,
+            after.nitro(),
             Nitro {
                 on: false,
                 key: 0x5A
             }
+        );
+        assert!(after.mods[MULTI_FILE].contains("nitro_key = z"));
+        assert!(
+            !now.mods.contains_key(MULTI_FILE),
+            "nothing written to the files read"
         );
         // No edits: the same files, so a save writes nothing.
         assert_eq!(with_edits(&now, &[]).unwrap(), now);
@@ -1541,15 +1586,18 @@ mod tests {
     }
 
     #[test]
-    fn placing_the_nitro_writes_and_takes_it_out() {
+    fn the_old_vise_nitro_script_is_taken_out() {
         let dir = std::env::temp_dir().join(format!("linko-nitro-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("scripts").join(NITRO_SCRIPT);
-        // Out where it is not allowed, and nothing to say when it was not there.
-        assert_eq!(place_nitro(&dir, false, true), None);
+        assert_eq!(
+            take_out_vise_nitro(&dir),
+            None,
+            "nothing to say when it was not there"
+        );
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, "old").unwrap();
-        assert!(place_nitro(&dir, false, true).unwrap().contains("out"));
+        assert!(take_out_vise_nitro(&dir).unwrap().contains("out"));
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

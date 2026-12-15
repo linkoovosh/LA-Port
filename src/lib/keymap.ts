@@ -47,10 +47,10 @@ export function otherKey(id: string): string {
 }
 
 /**
- * Pairs that share a key on purpose: the nitro on X with the game's right trigger on X, which at
- * the wheel is the gas (holding it is gas and nitro together).
+ * Pairs that share a key on purpose: the nitro on Left Shift with Classic PC's crouch (Shift, the
+ * left stick's click), which has nothing to do at the wheel.
  */
-const TOGETHER: readonly (readonly [string, string])[] = [["nitro", "game.shoot_key"]]
+const TOGETHER: readonly (readonly [string, string])[] = [["nitro", "game.crouch"]]
 
 function together(a: string, b: string): boolean {
   return TOGETHER.some(([x, y]) => (x === a && y === b) || (x === b && y === a))

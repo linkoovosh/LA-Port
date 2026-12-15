@@ -272,5 +272,6 @@
   "The game cannot use the key {code}.": "Игра не принимает клавишу {code}.",
   "That copy of the key layout is not there any more.": "Этой копии раскладки уже нет.",
   "Kerosene cannot take the key {code} as a hotkey: it takes F1-F12, the letters but W, A, S and D, the digits, Home, End, Page Up, Page Down and a few others.": "Kerosene не берёт клавишу {code}: подходят F1–F12, буквы кроме W, A, S и D, цифры, Home, End, Page Up, Page Down и ещё несколько.",
-  "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12.": "Нитро нельзя повесить на клавишу {code}: выберите клавишу клавиатуры, кроме Esc и F1–F12."
+  "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12.": "Нитро нельзя повесить на клавишу {code}: выберите клавишу клавиатуры, кроме Esc и F1–F12.",
+  "The nitro cannot be on E: at the wheel E gets out of the car, and it is an RP place's action.": "Нитро нельзя повесить на E: за рулём E высаживает из машины, а на РП это действие у мест."
 }

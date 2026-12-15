@@ -23,7 +23,7 @@ function refusedKey(key: number): boolean {
 
 /**
  * The Keys page («Раскладка»): the game's controls (controls.ini), the keys of our mods and of the
- * build, VISE's scripts and the nitro, with every key two of them use at the same time. Changes
+ * build, VISE's scripts and the online mod's nitro, with every key two of them use at the same time. Changes
  * are held until Save (the page shows them through `keymap_preview`); a save keeps a copy of the
  * layout first, and a kept copy can be brought back.
  */
@@ -255,14 +255,14 @@ export function KeysView() {
                 </Button>
               ),
             )}
-          {!map.nitro.vise && (
+          {!map.nitro.multi && (
             <Row label={<span className="text-warn">{t("keys.nitro.needsVise")}</span>}>
               <Button size="sm" onClick={() => setView("mods")}>
                 <Puzzle /> {t("keys.nitro.toMods")}
               </Button>
             </Row>
           )}
-          {map.nitro.vise && <Row label={<span className="text-secondary text-fg-3">{t("keys.nitro.hornBoost")}</span>} />}
+          {map.nitro.multi && <Row label={<span className="text-secondary text-fg-3">{t("keys.nitro.hornBoost")}</span>} />}
         </Group>
 
         <section className="space-y-6">

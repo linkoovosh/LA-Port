@@ -16,7 +16,6 @@ const b = (id: string, keys: number[], over: Partial<KeyBinding> = {}): KeyBindi
 })
 
 const E = 0x45
-const X = 0x58
 
 describe("held changes", () => {
   it("keep one change a control, merge the nitro's, and a picked layout drops the game's keys before it", () => {
@@ -46,12 +45,13 @@ describe("clashes", () => {
     expect(clashesOf("rp.place", found).map((x) => x.id)).toEqual(["game.enter_vehicle"])
   })
 
-  it("VISE's horn boost on E clashes at the wheel in single player; the nitro on X with the gas does not", () => {
+  it("VISE's horn boost on E clashes at the wheel in single player; the nitro on Left Shift with crouch does not", () => {
+    const LSHIFT = 0xa0
     const list = [
       b("game.enter_vehicle", [0x46, E]),
-      b("game.shoot_key", [X]),
+      b("game.crouch", [LSHIFT]),
       b("vise.horn_boost", [E], { modes: ["solo"], when: "car" }),
-      b("nitro", [X], { modes: ["solo"], when: "car", source: "nitro" }),
+      b("nitro", [LSHIFT], { when: "car", source: "nitro" }),
     ]
     const found = clashes(list)
     expect(found.map((c) => [c.a.id, c.b.id])).toEqual([["game.enter_vehicle", "vise.horn_boost"]])
