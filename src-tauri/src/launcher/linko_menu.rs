@@ -404,11 +404,10 @@ pub(crate) fn ini_with(text: &str, section: &str, key: &str, value: Option<&str>
     text
 }
 
+/// Writes one of F10's files (or a mod's settings) atomically, as the game writes them: the game
+/// never reads half a file, and a change it reads again while it plays is whole (`f10_sync`).
 pub(crate) fn write_ini(file: &Path, text: &str) -> Result<(), String> {
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(file, text).map_err(|e| e.to_string())
+    super::f10_sync::write_atomic(file, text.as_bytes())
 }
 
 /// The other name of a key larp renamed (larp's `RENAMED_KEYS`, as the build dumped them,
@@ -663,7 +662,7 @@ pub(crate) fn larp_table_into_ini(table: &BTreeMap<String, String>) -> (Vec<Stri
         if let Some(folder) = menu_path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        match std::fs::write(&menu_path, menu_style_with(&menu_text, &set)) {
+        match write_ini(&menu_path, &menu_style_with(&menu_text, &set)) {
             Ok(()) => notes.push(format!(
                 "Into F10's menu file, where it had none: {}.",
                 set.iter()
@@ -685,7 +684,7 @@ pub(crate) fn larp_table_into_ini(table: &BTreeMap<String, String>) -> (Vec<Stri
         if let Some(folder) = controls_path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
-        match std::fs::write(&controls_path, text) {
+        match write_ini(&controls_path, &text) {
             Ok(()) => notes.push(format!(
                 "Into F10's controls file, where it had none: {}.",
                 controls_done.join(", ")
@@ -1083,10 +1082,7 @@ pub(crate) fn set_larp_input(controls: &str, prompts: &str) -> Result<(), String
     let file = linko::larp_menu_style_file();
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     let text = menu_style_with(&text, &[("controls", controls), ("prompts", prompts)]);
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&file, text).map_err(|e| e.to_string())
+    write_ini(&file, &text)
 }
 
 /// The Mode tab's view of a build on larp: every row, its value from the player's own lines in

@@ -33,6 +33,8 @@ pub(crate) struct Snapshot {
     linko: LinkoView,
     /// MurCHAT on this PC (`murchat::view`): the link, the friends, an invite taken.
     murchat: serde_json::Value,
+    /// F10's files kept in step with the game (`f10_sync::view`): the last change, by whom.
+    f10_sync: super::f10_sync::View,
 }
 
 #[derive(Serialize)]
@@ -547,6 +549,7 @@ impl App {
                 .collect(),
             system: self.system.lock().unwrap().clone(),
             murchat: super::murchat::view(),
+            f10_sync: super::f10_sync::view(),
             linko: LinkoView {
                 mode: self.saved.linko_mode.checked(),
                 nvidia_ready: linko::nvidia_ready(),

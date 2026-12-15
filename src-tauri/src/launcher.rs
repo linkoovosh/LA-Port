@@ -22,6 +22,7 @@ pub(crate) mod accounts;
 mod actions;
 pub(crate) mod cleanup;
 pub(crate) mod crash;
+pub(crate) mod f10_sync;
 mod first_run;
 pub(crate) mod host;
 pub(crate) mod keymap;
@@ -1623,6 +1624,24 @@ fn project_data(repo: &str) -> PathBuf {
         return shared_saves().unwrap_or_else(linko::data_dir);
     }
     shared_saves().unwrap_or_else(|| project_state(repo))
+}
+
+/// F10's files of every mode put in step now (`f10_sync`), as lines for the log.
+fn linko_f10_sync_now() -> Vec<String> {
+    f10_sync::sync_now()
+        .into_iter()
+        .map(|s| {
+            format!(
+                "F10's {} from {} into {}: one for every mode.",
+                s.file,
+                s.from.display(),
+                s.to.iter()
+                    .map(|t| t.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .collect()
 }
 
 /// The launcher's own notes on a build (`last-run.txt`): always `<workspace>\data\<build>`,
@@ -5161,7 +5180,8 @@ fn play(
         None
     };
     let copied = ours && back_up_saves(job, profile);
-    let mut mode_settings = None;
+    // The folder the game plays from, for F10's files kept in step with it (`f10_sync`).
+    let mut playing_in = data.clone();
     if let Some(profile) = profile {
         let mode = linko::mode_data(Some(profile));
         if copied {
@@ -5187,16 +5207,17 @@ fn play(
                 "The {profile} saves are not moved to their own data folder until a copy is made."
             ));
         }
-        for file in linko::copy_shared_settings(&data, &mode, None) {
-            job.lock().unwrap().log.push(format!(
-                "F10's {file} copied into the {profile} data folder."
-            ));
+        // F10's files are one for every mode: put in step now (the watcher keeps them so while
+        // the launcher runs; this is for a folder made just now, or changes made while it did not).
+        let _ = std::fs::create_dir_all(&mode);
+        for synced in linko_f10_sync_now() {
+            job.lock().unwrap().log.push(synced);
         }
         job.lock().unwrap().log.push(format!(
             "Data folder of this start ({profile}): {}; saves, storage and achievements of its own, the shader cache shared.",
             mode.display()
         ));
-        mode_settings = Some((linko::shared_settings_now(&mode), mode.clone()));
+        playing_in = mode.clone();
         c.env("VICTORY_DATA_DIR", mode);
     } else if data != project_data {
         c.env("VICTORY_DATA_DIR", &data);
@@ -5229,19 +5250,20 @@ fn play(
     };
     // The watch on another fork's F1 menu file (it closes and restarts the game) and that fork's
     // DLSS switches are not for this build: its settings are all set above.
+    if ours {
+        f10_sync::playing_in(Some(&playing_in));
+    }
     let result = if ours {
         run_with(job, ctx, &mut c, spawned)
     } else {
         run_until_f1_restart(job, ctx, &mut c, l, spawned)
     };
-    if let Some((before, mode)) = &mode_settings {
-        for file in linko::copy_shared_settings(mode, &data, Some(before)) {
-            job.lock().unwrap().log.push(format!(
-                "F10's {file} changed in this start: back in the single-player data folder, for every mode."
-            ));
-        }
-    }
     if ours {
+        f10_sync::playing_in(None);
+        // What F10 changed at the very end, in step everywhere (the watcher did the rest).
+        for synced in linko_f10_sync_now() {
+            job.lock().unwrap().log.push(synced);
+        }
         // The player's changes to the mods' settings files, kept for the next update.
         mods::harvest();
         // MurCHAT's one-time token goes out of the mod's settings.

@@ -992,50 +992,6 @@ pub(crate) fn save_places() -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
-/// F10's files, one for every mode: a mode's folder takes them from the single-player one before
-/// a start, and gives back what the player changed after it.
-const SHARED_SETTINGS: [&str; 2] = ["7952987A/settings.ini", "7952987A/menu_style.ini"];
-
-/// Copies F10's files from `from` to `to` where they differ; `only_changed_since`: only those
-/// that are not as they were then (after a start: what F10 changed in it). Returns the ones copied.
-pub(crate) fn copy_shared_settings(
-    from: &Path,
-    to: &Path,
-    only_changed_since: Option<&BTreeMap<&'static str, Vec<u8>>>,
-) -> Vec<&'static str> {
-    let path = |root: &Path, file: &str| file.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
-    SHARED_SETTINGS
-        .into_iter()
-        .filter(|file| {
-            let Ok(text) = std::fs::read(path(from, file)) else {
-                return false;
-            };
-            if only_changed_since.is_some_and(|was| was.get(file) == Some(&text)) {
-                return false;
-            }
-            let target = path(to, file);
-            if std::fs::read(&target).ok().as_ref() == Some(&text) {
-                return false;
-            }
-            target
-                .parent()
-                .is_some_and(|dir| std::fs::create_dir_all(dir).is_ok())
-                && std::fs::write(&target, &text).is_ok()
-        })
-        .collect()
-}
-
-/// F10's files in `dir` as they are now, for [`copy_shared_settings`] after a start.
-pub(crate) fn shared_settings_now(dir: &Path) -> BTreeMap<&'static str, Vec<u8>> {
-    SHARED_SETTINGS
-        .into_iter()
-        .filter_map(|file| {
-            let path = file.split('/').fold(dir.to_path_buf(), |p, s| p.join(s));
-            Some((file, std::fs::read(path).ok()?))
-        })
-        .collect()
-}
-
 /// Launcher 0.8.19 and older kept a profile's saves (`saves-online`, `saves-rp`) in the
 /// single-player data folders (`singles`): they move, once, to the profile's own folder `mode`,
 /// under the same name. A profile already there is not overwritten (the old one stays where it
@@ -1565,10 +1521,7 @@ pub(crate) fn keep_console_choice() -> Option<String> {
         new.push('\n');
     }
     new.push_str(&format!("console = {console}\n"));
-    let written = file
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, new));
+    let written = super::linko_menu::write_ini(&file, &new);
     Some(match written {
         Ok(()) => format!("The F10 menu's console is the build's default ({console}): it can be changed in F10 now."),
         Err(e) => format!("The F10 menu's console was not written ({e}): the build's --console {console} stays."),
@@ -3413,31 +3366,30 @@ mod mode_tests {
     }
 
     #[test]
-    fn f10_is_one_for_every_mode_in_before_a_start_and_back_after_it() {
+    fn f10_is_one_for_every_mode_and_the_saves_stay_apart() {
         let dir = scratch("f10");
         let (single, online) = (dir.join("data"), dir.join("data-online"));
         write(&single.join("7952987A/settings.ini"), "dlss=1");
         write(&single.join("7952987A/menu_style.ini"), "style=a");
         write(&single.join("7952987A/saves/slot"), "single");
-        // Before the start: both in, nothing else.
-        let mut copied = copy_shared_settings(&single, &online, None);
-        copied.sort();
-        assert_eq!(copied, ["7952987A/menu_style.ini", "7952987A/settings.ini"]);
+        std::fs::create_dir_all(&online).unwrap();
+        let folders = [single.clone(), online.clone()];
+        // Both of F10's files in, nothing else.
+        let copied = super::super::f10_sync::sync_folders(&folders);
+        assert_eq!(copied.len(), 2);
         assert!(!online.join("7952987A/saves").exists());
-        assert!(copy_shared_settings(&single, &online, None).is_empty());
-        // F10 changes one in the game: only that one goes back.
-        let before = shared_settings_now(&online);
+        assert!(super::super::f10_sync::sync_folders(&folders).is_empty());
+        // F10 changes one in the game: it goes back, the other stays.
+        std::thread::sleep(std::time::Duration::from_millis(30));
         write(&online.join("7952987A/settings.ini"), "dlss=0");
-        assert_eq!(
-            copy_shared_settings(&online, &single, Some(&before)),
-            ["7952987A/settings.ini"]
-        );
+        let back = super::super::f10_sync::sync_folders(&folders);
+        assert_eq!(back.len(), 1);
         assert_eq!(read(&single.join("7952987A/settings.ini")), "dlss=0");
-        // Unchanged in the game: what the Mode tab wrote meanwhile in the single-player one stays.
-        let before = shared_settings_now(&online);
+        // What the Mode tab writes in the single-player one reaches the mode's at once.
+        std::thread::sleep(std::time::Duration::from_millis(30));
         write(&single.join("7952987A/menu_style.ini"), "style=b");
-        assert!(copy_shared_settings(&online, &single, Some(&before)).is_empty());
-        assert_eq!(read(&single.join("7952987A/menu_style.ini")), "style=b");
+        super::super::f10_sync::sync_folders(&folders);
+        assert_eq!(read(&online.join("7952987A/menu_style.ini")), "style=b");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -1,0 +1,412 @@
+//! F10's files kept one for every mode and in step with the game, at once (the owner, 15 Dec
+//! 2026: "and what is applied, synced at once, instantly with the launcher!").
+//!
+//! - Single player, online and RP play from data folders of their own (`linko::mode_data`), each
+//!   with its `settings.ini` and `menu_style.ini`; `controls.ini` is one for all
+//!   (`VICTORY_CONTROLS_INI`). A watcher looks at them twice a second: a copy that changed goes
+//!   into the other folders, so the three are always the same (until 0.8.27 the mode's copy was
+//!   taken in at a start and given back at its end).
+//! - Of copies that differ, the newest counts; a copy whose bytes are those of the others is
+//!   never written, so a copy made here is no change the next round and nothing goes round in a
+//!   circle. Both sides write only on the player's action (the game on F10's Apply, the launcher
+//!   on a change in its window), as agreed with the build (0.48.33).
+//! - Every write is atomic: a new file in the same folder (`<name>.launcher.new`), put in place of
+//!   the old one; the game never reads half a file, and skips its own `.new` files as this one is
+//!   skipped by the game.
+//! - The window is told at once (`launcher://changed`) and shows "Synced with the game" for a
+//!   change made in the game, or one of its own that reached a game reading the files while it
+//!   runs (the build's mark `larp-live-sync.txt` beside its `settings.ini`).
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+
+/// F10's files a mode's data folder has of its own.
+pub(crate) const MODE_FILES: [&str; 2] = ["7952987A/settings.ini", "7952987A/menu_style.ini"];
+
+/// The build's mark that the game it runs reads F10's files again while it plays (0.48.33 on):
+/// beside its `settings.ini`, `pid=<pid>`, there while the game runs.
+const LIVE_MARK: &str = "7952987A/larp-live-sync.txt";
+
+fn part(root: &Path, file: &str) -> PathBuf {
+    file.split('/').fold(root.to_path_buf(), |p, s| p.join(s))
+}
+
+fn digest(bytes: &[u8]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+/// What the launcher itself last wrote to each file (its bytes' digest): a change found with
+/// these bytes is the launcher's own.
+static OWN: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+
+fn note_own(file: &Path, bytes: &[u8]) {
+    OWN.lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .insert(file.to_path_buf(), digest(bytes));
+}
+
+fn is_own(file: &Path, bytes: &[u8]) -> bool {
+    OWN.lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|own| own.get(file))
+        .is_some_and(|d| *d == digest(bytes))
+}
+
+/// Writes `bytes` to `file` atomically: a new file beside it, put in its place (a game reading it
+/// at that moment is waited for a little).
+pub(crate) fn write_atomic(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    let folder = file.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let new = folder.join(format!("{name}.launcher.new"));
+    std::fs::write(&new, bytes).map_err(|e| e.to_string())?;
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&new, file) {
+            Ok(()) => break,
+            Err(_) if tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&new);
+                return Err(format!("{}: {e}", file.display()));
+            }
+        }
+    }
+    note_own(file, bytes);
+    Ok(())
+}
+
+/// A copy of a file: its bytes and when it was written.
+type FileCopy = (Vec<u8>, SystemTime);
+
+/// One file put in step: which copy was taken, which were written.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Synced {
+    pub file: &'static str,
+    pub from: PathBuf,
+    pub to: Vec<PathBuf>,
+}
+
+/// One round over `folders` (single player's first): for each of [`MODE_FILES`] whose copies
+/// differ, the newest goes into the others (a missing one too); copies the same as it are left.
+/// Only folders that are there take part.
+pub(crate) fn sync_folders(folders: &[PathBuf]) -> Vec<Synced> {
+    let mut out = Vec::new();
+    let folders: Vec<&PathBuf> = folders.iter().filter(|f| f.is_dir()).collect();
+    for file in MODE_FILES {
+        let copies: Vec<(&PathBuf, Option<FileCopy>)> = folders
+            .iter()
+            .map(|f| {
+                let path = part(f, file);
+                let read = std::fs::read(&path).ok().map(|bytes| {
+                    let time = std::fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .unwrap_or(UNIX_EPOCH);
+                    (bytes, time)
+                });
+                (*f, read)
+            })
+            .collect();
+        // The newest; of the same time, the first (single player's).
+        let Some((from, (bytes, _))) = copies
+            .iter()
+            .filter_map(|(f, c)| c.as_ref().map(|c| (*f, c)))
+            .fold(
+                None::<(&PathBuf, &(Vec<u8>, SystemTime))>,
+                |best, (f, c)| match best {
+                    Some((_, b)) if b.1 >= c.1 => best,
+                    _ => Some((f, c)),
+                },
+            )
+        else {
+            continue;
+        };
+        let mut to = Vec::new();
+        for (f, c) in &copies {
+            if c.as_ref().is_some_and(|(b, _)| b == bytes) {
+                continue;
+            }
+            if write_atomic(&part(f, file), bytes).is_ok() {
+                to.push((*f).clone());
+            }
+        }
+        if !to.is_empty() {
+            out.push(Synced {
+                file,
+                from: from.clone(),
+                to,
+            });
+        }
+    }
+    out
+}
+
+/// Where the game plays from now and since when (set at a start, cleared at its end).
+static PLAYING: Mutex<Option<(PathBuf, SystemTime)>> = Mutex::new(None);
+
+pub(crate) fn playing_in(folder: Option<&Path>) {
+    *PLAYING.lock().unwrap() = folder.map(|f| (f.to_path_buf(), SystemTime::now()));
+}
+
+/// Whether the game that runs reads F10's files again while it plays: the build's mark, made
+/// since this start, beside the settings it plays with.
+pub(crate) fn live() -> bool {
+    let Some((folder, since)) = PLAYING.lock().unwrap().clone() else {
+        return false;
+    };
+    live_in(&folder, since)
+}
+
+fn live_in(folder: &Path, since: SystemTime) -> bool {
+    std::fs::metadata(part(folder, LIVE_MARK))
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t + Duration::from_secs(5) >= since)
+}
+
+/// What the window is told of the last change.
+#[derive(Clone, Debug, Default, Serialize)]
+pub(crate) struct View {
+    /// Goes up with every change of F10's files: the window reads them again.
+    pub generation: u64,
+    /// `game` (the game or anything but the launcher), `launcher`.
+    pub from: &'static str,
+    /// The file (`settings.ini`, `menu_style.ini`, `controls.ini`).
+    pub file: String,
+    /// The game that runs takes changes while it plays.
+    pub live: bool,
+}
+
+static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+pub(crate) fn view() -> View {
+    let mut v = VIEW.lock().unwrap().clone().unwrap_or_default();
+    v.live = live();
+    v
+}
+
+/// The files looked at: F10's two in every mode's folder, and the key layout.
+fn watched() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let folders = vec![
+        super::linko::larp_data_dir(),
+        super::linko::mode_data(Some(super::accounts::ONLINE_SAVES)),
+        super::linko::mode_data(Some(super::accounts::RP_SAVES)),
+    ];
+    let mut files: Vec<PathBuf> = folders
+        .iter()
+        .flat_map(|f| MODE_FILES.iter().map(move |m| part(f, m)))
+        .collect();
+    files.push(super::linko::larp_controls_file());
+    (folders, files)
+}
+
+type Stamp = Option<(SystemTime, u64)>;
+/// Every watched file's stamp.
+type Stamps = HashMap<PathBuf, Stamp>;
+/// A change told: by whom (`game`, `launcher`) and the file.
+type Change = (&'static str, String);
+
+fn stamp(file: &Path) -> Stamp {
+    let m = std::fs::metadata(file).ok()?;
+    Some((m.modified().unwrap_or(UNIX_EPOCH), m.len()))
+}
+
+/// One look: what changed since `last` (the stamps then); folders put in step. Returns the
+/// change to tell, if any, and the stamps to compare the next look with: taken before the
+/// copies (a write of the game's between the two is seen the next time), the launcher's copies'
+/// own after them.
+pub(crate) fn look(
+    folders: &[PathBuf],
+    files: &[PathBuf],
+    last: &Stamps,
+) -> (Option<Change>, Stamps) {
+    let mut now: Stamps = files.iter().map(|f| (f.clone(), stamp(f))).collect();
+    let changed: Vec<&PathBuf> = files
+        .iter()
+        .filter(|f| last.get(*f).copied().flatten() != now[*f])
+        .collect();
+    let first = last.is_empty();
+    if changed.is_empty() && !first {
+        return (None, now);
+    }
+    // Who made it: bytes the launcher wrote itself, or anyone else (the game, an editor).
+    let from = if changed
+        .iter()
+        .all(|f| std::fs::read(f).is_ok_and(|b| is_own(f, &b)))
+    {
+        "launcher"
+    } else {
+        "game"
+    };
+    let file = changed
+        .first()
+        .and_then(|f| f.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for synced in sync_folders(folders) {
+        for folder in synced.to {
+            let path = part(&folder, synced.file);
+            let s = stamp(&path);
+            now.insert(path, s);
+        }
+    }
+    // The first look only puts the folders in step: nothing is told.
+    ((!first).then_some((from, file)), now)
+}
+
+/// Puts the folders in step now (at a start and at its end, besides the watcher).
+pub(crate) fn sync_now() -> Vec<Synced> {
+    sync_folders(&watched().0)
+}
+
+/// Starts the watcher: twice a second, the folders put in step and `changed` called on a change.
+pub(crate) fn start(changed: impl Fn() + Send + 'static) {
+    std::thread::spawn(move || {
+        let mut last: Stamps = HashMap::new();
+        loop {
+            let (folders, files) = watched();
+            let (event, now) = look(&folders, &files, &last);
+            last = now;
+            if let Some((from, file)) = event {
+                {
+                    let mut v = VIEW.lock().unwrap();
+                    let v = v.get_or_insert_with(View::default);
+                    v.generation += 1;
+                    v.from = from;
+                    v.file = file;
+                }
+                changed();
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folders(name: &str) -> Vec<PathBuf> {
+        let root = std::env::temp_dir().join(format!("f10-sync-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let list: Vec<PathBuf> = ["data", "data-online", "data-rp"]
+            .iter()
+            .map(|n| root.join(n))
+            .collect();
+        for f in &list {
+            std::fs::create_dir_all(f.join("7952987A")).unwrap();
+        }
+        list
+    }
+
+    fn put(folder: &Path, file: &str, text: &str) {
+        // As the game writes it: a new file put in place, at a later time than anything before.
+        std::thread::sleep(Duration::from_millis(30));
+        let path = part(folder, file);
+        let new = path.with_extension("ini.new");
+        std::fs::write(&new, text).unwrap();
+        std::fs::rename(&new, &path).unwrap();
+    }
+
+    fn read(folder: &Path, file: &str) -> String {
+        std::fs::read_to_string(part(folder, file)).unwrap_or_default()
+    }
+
+    const S: &str = "7952987A/settings.ini";
+    const M: &str = "7952987A/menu_style.ini";
+
+    #[test]
+    fn a_change_in_any_mode_reaches_the_others_and_goes_no_further() {
+        let f = folders("circle");
+        put(&f[0], S, "upscaler = dlss\n");
+        put(&f[0], M, "style = new\n");
+        // The first round: the online and RP folders take single player's files.
+        let first = sync_folders(&f);
+        assert_eq!(first.len(), 2);
+        for folder in &f {
+            assert_eq!(read(folder, S), "upscaler = dlss\n");
+        }
+        // Nothing differs: nothing is written, however often it is looked at.
+        assert!(sync_folders(&f).is_empty());
+        // F10's Apply in the RP game: into single player and online at once, then still.
+        put(&f[2], S, "upscaler = fsr\n");
+        let rp = sync_folders(&f);
+        assert_eq!(
+            rp,
+            [Synced {
+                file: S,
+                from: f[2].clone(),
+                to: vec![f[0].clone(), f[1].clone()]
+            }]
+        );
+        assert!(sync_folders(&f).is_empty());
+        // A change in the launcher (single player's file): into the RP game's folder.
+        write_atomic(&part(&f[0], S), b"upscaler = off\n").unwrap();
+        sync_folders(&f);
+        assert_eq!(read(&f[2], S), "upscaler = off\n");
+        assert!(sync_folders(&f).is_empty());
+        // No `.new` file of the launcher's is left.
+        assert!(!part(&f[0], "7952987A/settings.ini.launcher.new").exists());
+        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    }
+
+    #[test]
+    fn the_watcher_tells_the_game_from_the_launcher_and_its_own_copies_are_no_change() {
+        let f = folders("watch");
+        let files: Vec<PathBuf> = f
+            .iter()
+            .flat_map(|d| MODE_FILES.iter().map(move |m| part(d, m)))
+            .collect();
+        put(&f[0], S, "a = 1\n");
+        let (event, mut last) = look(&f, &files, &HashMap::new());
+        assert!(
+            event.is_none(),
+            "the first look only puts the folders in step"
+        );
+        let (event, now) = look(&f, &files, &last);
+        assert!(event.is_none(), "its own copies are no change: {event:?}");
+        last = now;
+        // The game writes: told as the game's, and the others take it.
+        put(&f[1], S, "a = 2\n");
+        let (event, now) = look(&f, &files, &last);
+        assert_eq!(event, Some(("game", "settings.ini".to_owned())));
+        assert_eq!(read(&f[0], S), "a = 2\n");
+        last = now;
+        let (event, now) = look(&f, &files, &last);
+        assert!(event.is_none(), "{event:?}");
+        last = now;
+        // The launcher writes: told as its own.
+        write_atomic(&part(&f[0], S), b"a = 3\n").unwrap();
+        let (event, now) = look(&f, &files, &last);
+        assert_eq!(event, Some(("launcher", "settings.ini".to_owned())));
+        assert_eq!(read(&f[2], S), "a = 3\n");
+        let (event, _) = look(&f, &files, &now);
+        assert!(event.is_none(), "{event:?}");
+        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    }
+
+    #[test]
+    fn a_game_reading_the_files_while_it_runs_is_known_by_its_mark() {
+        let f = folders("live");
+        let since = SystemTime::now();
+        assert!(!live_in(&f[1], since));
+        std::fs::write(part(&f[1], LIVE_MARK), "pid=1\n").unwrap();
+        assert!(live_in(&f[1], since));
+        // A mark left by a game before this start is not this game's.
+        assert!(!live_in(&f[1], since + Duration::from_secs(60)));
+        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    }
+}

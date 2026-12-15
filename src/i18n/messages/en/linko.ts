@@ -27,6 +27,10 @@ export default {
     page: "The build on GitHub",
   },
   /** The Mode tab: the switches of the build's own play.ps1. */
+  /** F10's files kept in step with the game (src/App.tsx, launcher/f10_sync.rs). */
+  sync: {
+    done: "Synced with the game ✓",
+  },
   mode: {
     applies: "Every choice here applies at the next start.",
     /** F10's settings to and from a file (graphics-tab.tsx F10File, launcher/linko_share.rs). */

@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { Toaster } from "sonner"
+import { Toaster, toast } from "sonner"
 import { Sidebar } from "@/components/shell/sidebar"
 import { WindowControls } from "@/components/shell/window-controls"
 import { WinterGarland, WinterHost } from "@/components/shell/winter"
@@ -20,6 +20,8 @@ import { scheduleRefresh, useStore } from "@/lib/store"
 let heapOffered = false
 /** Whether this run showed the first-run screen already. */
 let firstRunShown = false
+/** The last change of F10's files the window has read (launcher/f10_sync.rs). */
+let f10Seen: number | null = null
 
 export function App() {
   const t = useT()
@@ -37,6 +39,18 @@ export function App() {
       useStore.getState().open({ kind: "first_run" })
     }
   }, [firstRun])
+  // F10's files changed (in the game, or by the launcher into a game that takes it while it plays):
+  // every page that shows them reads them again, and the player sees they are in step.
+  const sync = useStore((s) => s.snap?.f10_sync)
+  useEffect(() => {
+    if (!sync) return
+    const first = f10Seen === null
+    if (!first && sync.generation !== f10Seen) {
+      window.dispatchEvent(new Event("linko-f10-changed"))
+      if (sync.from === "game" || sync.live) toast.success(t("linko.sync.done"), { id: "f10-sync", duration: 2500 })
+    }
+    f10Seen = sync.generation
+  }, [sync, t])
   useEffect(() => {
     if (gpuKnown && !heapOffered) {
       heapOffered = true

@@ -407,6 +407,8 @@ export interface Snapshot {
   /** LinkoArts build: how it is started, and what that needs. */
   /** MurCHAT on this PC (absent in older snapshots). */
   murchat?: MurchatView
+  /** F10's files kept in step with the game (launcher/f10_sync.rs): the last change and by whom. */
+  f10_sync?: F10Sync
   linko: {
     mode: LinkoMode
     /** NVIDIA's files are there: without them DLSS and frame generation stay off. */
@@ -989,3 +991,14 @@ export type CrashKind =
   | "overlay_loop"
   | "disk_lost"
   | "unknown"
+
+/** The last change of F10's files (`settings.ini`, `menu_style.ini`, `controls.ini`) the launcher saw. */
+export interface F10Sync {
+  /** Goes up with every change: the window reads F10's settings, the key layout and the sets again. */
+  generation: number
+  /** `game`: the game (F10's Apply) or anything but the launcher; `launcher`: a change of its own. */
+  from: "game" | "launcher" | ""
+  file: string
+  /** The game that runs takes changes while it plays (build 0.48.33 and newer). */
+  live: boolean
+}

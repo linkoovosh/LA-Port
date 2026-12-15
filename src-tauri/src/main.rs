@@ -275,6 +275,11 @@ fn main() {
             launcher::murchat::start(move || {
                 let _ = murchat_handle.emit("launcher://changed", ());
             });
+            // F10's files of every mode in step, and the window told at once of a change.
+            let sync_handle = tauri_app.handle().clone();
+            launcher::f10_sync::start(move || {
+                let _ = sync_handle.emit("launcher://changed", ());
+            });
             tauri_app.manage(Shared {
                 app: Mutex::new(app),
                 written: Mutex::new(String::new()),

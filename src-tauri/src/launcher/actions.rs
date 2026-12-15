@@ -1474,7 +1474,7 @@ impl App {
                 super::linko_menu::view(&language, &self.saved.linko_mode.checked(), &card, &extra)
             }
             Action::SetLinkoMenu { var, value } => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::linko_menu::set(&var, value.as_deref())?;
                 Value::Null
             }
@@ -1484,28 +1484,28 @@ impl App {
             }
             Action::LinkoMfgStatus => super::linko::mfg_status(),
             Action::SetLinkoInput { controls, prompts } => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::linko_menu::set_larp_input(&controls, &prompts)?;
                 Value::Null
             }
             Action::LinkoProfile => json!({ "profile": super::linko_menu::larp_profile() }),
             Action::SetLinkoProfile { profile } => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::linko_menu::set_larp_profile(&profile)?;
                 json!({ "profile": super::linko_menu::larp_profile() })
             }
             Action::Keymap => super::keymap::view(),
             Action::KeymapPreview { edits } => super::keymap::preview(&edits)?,
             Action::SaveKeys { edits } => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::keymap::save(&edits)?
             }
             Action::RestoreKeys { name } => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::keymap::restore(&name)?
             }
             Action::ResetLinkoMenu => {
-                refuse_while_playing(self.game_running())?;
+                refuse_while_playing(self.game_running() && !super::f10_sync::live())?;
                 super::linko_menu::reset()?;
                 Value::Null
             }
@@ -2236,9 +2236,10 @@ fn saves_list(project: &Project) -> Value {
 }
 
 /// Refuses an Apply while a job runs (the window shows the same rule).
-/// F10's files are the game's while it runs: it read them at its start and writes them whole
-/// when F10 changes a setting, over anything written meanwhile; online and RP give their copy
-/// back to single player after the game. A change of them waits until the game is closed.
+/// F10's files while the game runs: a game that reads them again while it plays (the build's mark,
+/// `f10_sync::live`) takes a change at once; an older one read them at its start and writes them
+/// whole when F10 changes a setting, over anything written meanwhile, so there a change waits
+/// until the game is closed.
 fn refuse_while_playing(playing: bool) -> Result<(), String> {
     if playing {
         Err(msg!(

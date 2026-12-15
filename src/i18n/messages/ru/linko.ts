@@ -27,6 +27,10 @@ export default {
     page: "Билд на GitHub",
   },
   /** Вкладка «Режим»: ключи собственного play.ps1 билда. */
+  /** Файлы F10 в ладу с игрой (src/App.tsx, launcher/f10_sync.rs). */
+  sync: {
+    done: "Синхронизировано с игрой ✓",
+  },
   mode: {
     applies: "Всё, что выбрано здесь, применяется при следующем запуске.",
     /** Настройки F10 в файл и из файла (graphics-tab.tsx F10File, launcher/linko_share.rs). */

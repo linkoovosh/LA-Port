@@ -49,6 +49,16 @@ export function KeysView() {
   useEffect(() => {
     void load()
   }, [load])
+  // controls.ini changed in the game (F10's Apply) or elsewhere in the launcher: read again, the
+  // changes held here kept over it.
+  useEffect(() => {
+    const again = () => {
+      if (!edits.length) return void load()
+      void act<Keymap>({ type: "keymap_preview", edits }).then(setMap, () => undefined)
+    }
+    window.addEventListener("linko-f10-changed", again)
+    return () => window.removeEventListener("linko-f10-changed", again)
+  }, [edits, load])
 
   // A change is held: the page shows it, nothing is written until Save.
   const change = useCallback(async (edit: KeyEdit) => {
