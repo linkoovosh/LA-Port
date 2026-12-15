@@ -1,5 +1,13 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.26: property, garage, the RP map and how to play, in Home.**
+> - F10 → Home on an RP server: «Property» (what is for sale with its price, area and «Show on the map»; what you own,
+>   its tax paid ahead or owed, pay it, sell), «Garage» (your vehicles: call one, get it back from the impound, put it
+>   away, find it on the map), «RP map» (places by kind, nearest first, each sets a map mark), «How to play RP» (keys
+>   and where to start).
+> - «Job» says what to do next: drive to the mark, hold E in the circle, come back for a new order.
+> - Each shows once the server offers it and the online mod passes it on («How to play RP» always on RP).
+
 > **0.48.25: licences and rent priced in $ only.**
 > - F10 → Home → «Documents» and «Home»: licences and rental days showed a token mark (◆) beside their $ price, as if
 >   sold for Mur tokens too. They are paid in game $; the mark is gone.
@@ -478,6 +486,14 @@
 ---
 
 ## Русский
+
+> **0.48.26: недвижимость, гараж, карта РП и «Как играть» в Home.**
+> - F10 → Home на РП-сервере: «Недвижимость» (что продаётся, с ценой, районом и кнопкой «Показать на карте»; что
+>   ваше, на сколько оплачен налог или какой долг, оплатить, продать), «Гараж» (ваши машины: вызвать, забрать со
+>   штрафстоянки, убрать в гараж, найти на карте), «Карта РП» (места по видам, ближние первыми, каждое ставит метку),
+>   «Как играть на РП» (клавиши и с чего начать).
+> - В «Работе» видно, что делать дальше: ехать к метке, зажать E в круге, вернуться за новым заказом.
+> - Каждый пункт появится, когда его даст сервер и передаст онлайн-мод («Как играть на РП» есть на РП всегда).
 
 > **0.48.25: лицензии и аренда только в $.**
 > - F10 → Home → «Документы» и «Жильё»: рядом с ценой в $ у лицензий и дней аренды стоял значок токенов (◆), будто их
