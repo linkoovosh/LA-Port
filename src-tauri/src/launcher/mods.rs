@@ -1181,6 +1181,11 @@ pub(crate) fn install(id: &str) -> Result<(), String> {
                     return;
                 }
             }
+            // Our core for it, when there is one for its version (a failure: the next
+            // background pass tries again).
+            if d.id == "modmee" {
+                let _ = fetch_our_modmee();
+            }
         }
     });
     Ok(())
@@ -1291,6 +1296,11 @@ pub(crate) fn update_before_play() -> Vec<String> {
     let mut all = latest.take().map(|(_, t)| t).unwrap_or_default();
     all.extend(tags);
     *latest = Some((SystemTime::now(), all));
+    drop(latest);
+    // Our Modmee core for the version this start has, once (a few MB).
+    if enabled().contains("modmee") {
+        notes.extend(fetch_our_modmee());
+    }
     notes
 }
 
@@ -1345,6 +1355,10 @@ pub(crate) fn bring_up_to_date(now: &dyn Fn(&str)) -> (Vec<String>, Option<(Stri
     let mut all = latest.take().map(|(_, t)| t).unwrap_or_default();
     all.extend(tags);
     *latest = Some((SystemTime::now(), all));
+    drop(latest);
+    if on.contains("modmee") {
+        notes.extend(fetch_our_modmee());
+    }
     (notes, failed)
 }
 
@@ -1751,6 +1765,16 @@ pub(crate) fn deploy() -> Vec<String> {
             files_dir(&id).join(&rel)
         };
         wanted.insert(rel, from);
+    }
+    // LinkoArts' Modmee core over Modmee's own, for the version it was made from.
+    if on.contains("modmee") && wanted.contains_key(MODMEE_CORE) {
+        let tag = record("modmee").map(|r| r.tag).unwrap_or_default();
+        let (core, note) = modmee_core_for_start(&tag, our_modmee_here(&tag));
+        if let Some((dll, notice)) = core {
+            wanted.insert(MODMEE_CORE.to_owned(), dll);
+            wanted.insert(MODMEE_NOTICE.to_owned(), notice);
+        }
+        notes.push(note);
     }
     for rel in taken_out(&previous, &wanted) {
         if let Some(path) = target(&rel) {
@@ -2683,6 +2707,148 @@ fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<Stri
         Ok(()) => "mods: Modmee in Russian (runner\\plugins\\modmee_language.tsv)".to_owned(),
         Err(error) => format!("mods: could not put Modmee's Russian in: {error}"),
     })
+}
+
+// ---------------------------------------------------------------------------------------------
+// LinkoArts' build of Modmee's core: Modmee's own `modmee_core.dll` of one version with a way in
+// for the online mod to put a player's saved look on (`MODMEE_LOOK_API`; modmee-src, branch
+// `linkoarts-look-api`, GPL-3.0-or-later as Modmee). It goes over the core of the Modmee version
+// it was made from and no other: with another version the player keeps Modmee's own, and looks
+// from the online menu are not worn.
+
+/// One build of ours of Modmee's core, published in a release of LinkoArts-build.
+struct OurModmee {
+    /// Modmee's release it is made from (its tag).
+    modmee_tag: &'static str,
+    /// Our release in LinkoArts-build that has it as `modmee_core.dll`.
+    release: &'static str,
+    sha256: &'static str,
+    size: u64,
+}
+
+const OUR_MODMEE: &[OurModmee] = &[OurModmee {
+    modmee_tag: "v0.35.2",
+    release: "modmee-linkoarts-0.35.2-1",
+    sha256: "38cc8dc37e67ad6cacecab3d9d011e238f7ece2e30c0fa529400d8b5e4a228d3",
+    size: 3_909_632,
+}];
+
+/// Modmee's core in the build, and the notice that goes beside ours.
+const MODMEE_CORE: &str = "runner/plugins/modmee_core/modmee_core.dll";
+const MODMEE_NOTICE: &str = "runner/plugins/modmee_core/NOTICE-LinkoArts.md";
+const MODMEE_NOTICE_TEXT: &[u8] = include_bytes!("../../linkoarts/modmee-NOTICE-LinkoArts.md");
+
+/// Our build of the core for Modmee's release `tag`, if there is one.
+fn our_modmee_for(tag: &str) -> Option<&'static OurModmee> {
+    OUR_MODMEE
+        .iter()
+        .find(|o| o.modmee_tag.eq_ignore_ascii_case(tag.trim()))
+}
+
+fn our_modmee_dir(ours: &OurModmee) -> PathBuf {
+    root().join("modmee-linkoarts").join(ours.release)
+}
+
+/// Whether `path` is `ours`, byte for byte as published.
+fn is_our_modmee(path: &Path, ours: &OurModmee) -> bool {
+    std::fs::read(path).is_ok_and(|bytes| {
+        bytes.len() as u64 == ours.size
+            && hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()) == ours.sha256
+    })
+}
+
+/// Our core for the installed Modmee and its notice, when there is one and it is here and whole.
+fn our_modmee_here(tag: &str) -> Option<(&'static OurModmee, PathBuf, PathBuf)> {
+    let ours = our_modmee_for(tag)?;
+    let dir = our_modmee_dir(ours);
+    let dll = dir.join("modmee_core.dll");
+    if !is_our_modmee(&dll, ours) {
+        return None;
+    }
+    let notice = dir.join("NOTICE-LinkoArts.md");
+    if std::fs::read(&notice).ok().as_deref() != Some(MODMEE_NOTICE_TEXT) {
+        std::fs::write(&notice, MODMEE_NOTICE_TEXT).ok()?;
+    }
+    Some((ours, dll, notice))
+}
+
+/// Gets our core for the installed Modmee when there is one for its version and it is not here
+/// yet: from our release on GitHub, else the MurCHAT mirror (only the same file, by its SHA-256).
+/// A line for the log when something was done or failed.
+pub(crate) fn fetch_our_modmee() -> Option<String> {
+    let tag = record("modmee").filter(|_| installed("modmee"))?.tag;
+    let ours = our_modmee_for(&tag)?;
+    if our_modmee_here(&tag).is_some() {
+        return None;
+    }
+    let found = Found {
+        tag: ours.release.to_owned(),
+        asset: "modmee_core.dll".to_owned(),
+        size: ours.size,
+        url: format!(
+            "https://github.com/{}/releases/download/{}/modmee_core.dll",
+            super::linko::REPO,
+            ours.release
+        ),
+        sha256: Some(ours.sha256.to_owned()),
+    };
+    let bytes = match download("modmee-linkoarts", &found) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Some(format!(
+                "mods: LinkoArts' Modmee core {} could not be downloaded: {error}",
+                ours.release
+            ))
+        }
+    };
+    let dir = our_modmee_dir(ours);
+    let part = dir.join("modmee_core.dll.part");
+    let put = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&part, &bytes))
+        .and_then(|()| std::fs::rename(&part, dir.join("modmee_core.dll")));
+    Some(match put {
+        Ok(()) => format!(
+            "mods: LinkoArts' Modmee core {} downloaded (for Modmee {tag})",
+            ours.release
+        ),
+        Err(error) => {
+            let _ = std::fs::remove_file(&part);
+            format!(
+                "mods: LinkoArts' Modmee core {} could not be kept: {error}",
+                ours.release
+            )
+        }
+    })
+}
+
+/// What a start puts as Modmee's core (`deploy`): ours over Modmee `tag`'s own when it is here,
+/// with its notice beside it, and a line for the log.
+fn modmee_core_for_start(
+    tag: &str,
+    here: Option<(&'static OurModmee, PathBuf, PathBuf)>,
+) -> (Option<(PathBuf, PathBuf)>, String) {
+    match (our_modmee_for(tag), here) {
+        (Some(_), Some((ours, dll, notice))) => (
+            Some((dll, notice)),
+            format!(
+                "mods: Modmee {tag} with LinkoArts' core {} (looks from the online menu)",
+                ours.release
+            ),
+        ),
+        (Some(ours), None) => (
+            None,
+            format!(
+                "mods: LinkoArts' core {} for Modmee {tag} is not downloaded yet: Modmee's own this start (looks from the online menu are not worn)",
+                ours.release
+            ),
+        ),
+        (None, _) => (
+            None,
+            format!(
+                "mods: no LinkoArts core for Modmee {tag}: Modmee's own (looks from the online menu are not worn)"
+            ),
+        ),
+    }
 }
 
 /// Modmee's editor key with Kerosene on (see `deploy`).
@@ -4050,6 +4216,66 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn our_modmee_core_goes_only_over_the_version_it_was_made_from() {
+        // There is one for Modmee 0.35.2, none for another version.
+        let ours = our_modmee_for("v0.35.2").unwrap();
+        assert_eq!(
+            our_modmee_for(" V0.35.2 ").map(|o| o.release),
+            Some(ours.release)
+        );
+        assert!(our_modmee_for("v0.35.3").is_none());
+        assert!(our_modmee_for("v0.35.1").is_none());
+        // Here: ours and the notice go in, said in the log.
+        let dll = PathBuf::from("ours.dll");
+        let notice = PathBuf::from("NOTICE-LinkoArts.md");
+        let (core, note) =
+            modmee_core_for_start("v0.35.2", Some((ours, dll.clone(), notice.clone())));
+        assert_eq!(core, Some((dll, notice)));
+        assert!(note.contains(ours.release), "{note}");
+        // Not downloaded yet: Modmee's own this start.
+        let (core, note) = modmee_core_for_start("v0.35.2", None);
+        assert!(core.is_none());
+        assert!(note.contains("not downloaded yet"), "{note}");
+        // Modmee updated to a version we have no core for: its own, whatever is here.
+        let (core, note) = modmee_core_for_start(
+            "v0.36.0",
+            Some((ours, PathBuf::from("ours.dll"), PathBuf::from("n"))),
+        );
+        assert!(core.is_none());
+        assert!(
+            note.contains("no LinkoArts core for Modmee v0.36.0"),
+            "{note}"
+        );
+        // Its notice is ours, the one of the release.
+        assert!(std::str::from_utf8(MODMEE_NOTICE_TEXT)
+            .unwrap()
+            .contains("version 0.35.2 (commit 744dc73)"));
+    }
+
+    #[test]
+    fn our_modmee_core_is_taken_only_byte_for_byte() {
+        let dir =
+            std::env::temp_dir().join(format!("linkoarts-modmee-core-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("modmee_core.dll");
+        let bytes = b"a core".to_vec();
+        let sha = hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref());
+        let sha: &'static str = Box::leak(sha.into_boxed_str());
+        let ours = OurModmee {
+            modmee_tag: "v1",
+            release: "r",
+            sha256: sha,
+            size: bytes.len() as u64,
+        };
+        std::fs::write(&file, &bytes).unwrap();
+        assert!(is_our_modmee(&file, &ours));
+        std::fs::write(&file, b"a corf").unwrap();
+        assert!(!is_our_modmee(&file, &ours));
+        assert!(!is_our_modmee(&dir.join("none.dll"), &ours));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
