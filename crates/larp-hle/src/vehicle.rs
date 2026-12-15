@@ -419,7 +419,7 @@ pub fn seat() -> Seat {
                 if let Some(veh) = veh {
                     vehicle_handle = ((veh + 0x9c) as *const u32).read_unaligned();
                 }
-                let seat = seat_of(veh, driver, is_aircraft);
+                let seat = seat_of(veh, player, driver, is_aircraft);
                 reason = match (veh, driver, seat) {
                     (None, _, _) => "no_vehicle_component_or_invalid_ped_handle",
                     (Some(_), true, _) => "driver",
@@ -444,16 +444,25 @@ pub fn seat() -> Seat {
 /// player stays its driver until they leave it.
 static DRIVER_OF: AtomicU64 = AtomicU64::new(0);
 
-/// The seat from what was read: the vehicle the player is in (if any) and whether its seat
-/// manager names them its driver, kept as driver in the vehicle they drove ([`DRIVER_OF`]).
-fn seat_of(veh: Option<u64>, driver: bool, aircraft: unsafe fn(u64) -> bool) -> Seat {
+/// LinkoArts: whose body drove [`DRIVER_OF`] (the local player's ped). The game's character
+/// swap (Q at the wheel, Jason <-> Lucia) puts the player into the other lead in their seat
+/// of the same car: a passenger is not kept as its driver, or Q, now D-pad Left from the
+/// passenger's seat, turned the radio on.
+static DRIVER_PED: AtomicU64 = AtomicU64::new(0);
+
+/// The seat from what was read: the vehicle the player (`ped`) is in (if any) and whether its
+/// seat manager names them its driver, kept as driver in the vehicle the same ped drove
+/// ([`DRIVER_OF`], [`DRIVER_PED`]).
+fn seat_of(veh: Option<u64>, ped: u64, driver: bool, aircraft: unsafe fn(u64) -> bool) -> Seat {
     let Some(veh) = veh else {
         DRIVER_OF.store(0, Ordering::Relaxed);
+        DRIVER_PED.store(0, Ordering::Relaxed);
         return Seat::None;
     };
     if driver {
         DRIVER_OF.store(veh, Ordering::Relaxed);
-    } else if DRIVER_OF.load(Ordering::Relaxed) != veh {
+        DRIVER_PED.store(ped, Ordering::Relaxed);
+    } else if DRIVER_OF.load(Ordering::Relaxed) != veh || DRIVER_PED.load(Ordering::Relaxed) != ped {
         return Seat::Passenger;
     }
     // SAFETY: `is_aircraft` checks the pointer it reads through.
@@ -816,19 +825,43 @@ mod tests {
         false
     }
 
+    /// The seat tests share [`DRIVER_OF`] / [`DRIVER_PED`]: one at a time.
+    static SEAT_STATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn the_driver_stays_driver_in_the_same_car_when_its_seat_is_misread() {
+        let _one = SEAT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        const ME: u64 = 0x7_0000;
         DRIVER_OF.store(0, Ordering::Relaxed);
         // Got in as a passenger: passenger.
-        assert_eq!(seat_of(Some(0x1000), false, not_aircraft), Seat::Passenger);
+        assert_eq!(seat_of(Some(0x1000), ME, false, not_aircraft), Seat::Passenger);
         // Moved to the wheel: driver; a frame where the seat manager does not say so: still driver.
-        assert_eq!(seat_of(Some(0x1000), true, not_aircraft), Seat::Driver);
-        assert_eq!(seat_of(Some(0x1000), false, not_aircraft), Seat::Driver);
+        assert_eq!(seat_of(Some(0x1000), ME, true, not_aircraft), Seat::Driver);
+        assert_eq!(seat_of(Some(0x1000), ME, false, not_aircraft), Seat::Driver);
         // Another car without the wheel: passenger. Out of the car: none, and the car forgotten.
-        assert_eq!(seat_of(Some(0x2000), false, not_aircraft), Seat::Passenger);
-        assert_eq!(seat_of(None, false, not_aircraft), Seat::None);
-        assert_eq!(seat_of(Some(0x1000), false, not_aircraft), Seat::Passenger);
+        assert_eq!(seat_of(Some(0x2000), ME, false, not_aircraft), Seat::Passenger);
+        assert_eq!(seat_of(None, ME, false, not_aircraft), Seat::None);
+        assert_eq!(seat_of(Some(0x1000), ME, false, not_aircraft), Seat::Passenger);
         DRIVER_OF.store(0, Ordering::Relaxed);
+        DRIVER_PED.store(0, Ordering::Relaxed);
+    }
+
+    /// The character swap in a car (Jason at the wheel, Lucia beside him, Q): the player is
+    /// now the passenger of the car Jason drove, so not its driver, and swapping back to the
+    /// one at the wheel is driving again.
+    #[test]
+    fn a_character_swap_in_the_car_leaves_the_other_lead_a_passenger() {
+        let _one = SEAT_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        const JASON: u64 = 0x7_0000;
+        const LUCIA: u64 = 0x8_0000;
+        DRIVER_OF.store(0, Ordering::Relaxed);
+        DRIVER_PED.store(0, Ordering::Relaxed);
+        assert_eq!(seat_of(Some(0x1000), JASON, true, not_aircraft), Seat::Driver);
+        assert_eq!(seat_of(Some(0x1000), JASON, false, not_aircraft), Seat::Driver);
+        assert_eq!(seat_of(Some(0x1000), LUCIA, false, not_aircraft), Seat::Passenger);
+        assert_eq!(seat_of(Some(0x1000), JASON, true, not_aircraft), Seat::Driver);
+        DRIVER_OF.store(0, Ordering::Relaxed);
+        DRIVER_PED.store(0, Ordering::Relaxed);
     }
 
     /// Keyboard driving follows the menu at once, and only on the supported build.

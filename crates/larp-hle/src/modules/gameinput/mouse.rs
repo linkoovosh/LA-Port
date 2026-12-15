@@ -3719,6 +3719,44 @@ fn lb_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
         .any(|&(vk, bit)| bit == LEFT_SHOULDER && bound_vk_held(keys, mb, vk))
 }
 
+/// Whether the horn / radio / headlights keys act as such now (at the wheel, the weapon /
+/// item wheel key not held), not as their on-foot binding.
+fn vehicle_keys_at_wheel(cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool) -> bool {
+    driving && !lb_key_held(cfg, keys, mb)
+}
+
+/// A horn / radio / headlights key is held.
+fn vehicle_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
+    any_bound_vk_held(keys, mb, &cfg.horn_vks)
+        || any_bound_vk_held(keys, mb, &cfg.radio_vks)
+        || any_bound_vk_held(keys, mb, &cfg.headlights_vks)
+}
+
+/// LinkoArts: how the press of the horn / radio / headlights keys now held began (0: none
+/// held, 1: at the wheel, 2: elsewhere, 3: stale, the seat changed under it). See
+/// [`vehicle_key_press`].
+static VEHICLE_KEY_PRESS: AtomicU8 = AtomicU8::new(0);
+
+/// LinkoArts: a horn / radio / headlights key keeps, until it is let go, the meaning its press
+/// began with. The game's character swap (Q at the wheel, Jason <-> Lucia) moves the player
+/// into the other lead's seat while Q is still down: Q, D-pad Left at the wheel, turned into
+/// RB or (a passenger kept as the driver) a fresh D-pad Left there, and the radio came on.
+/// From `began` (as [`VEHICLE_KEY_PRESS`]), whether one is held now and whether they act at
+/// the wheel now: what to keep, and whether the held keys are stale (they press nothing
+/// until let go).
+fn vehicle_key_press(began: u8, held: bool, at_wheel: bool) -> (u8, bool) {
+    if !held {
+        return (0, false);
+    }
+    let now = if at_wheel { 1 } else { 2 };
+    match began {
+        0 => (now, false),
+        // Once stale, stale until let go: a seat read back for a frame is no fresh press.
+        b if b == now => (b, false),
+        _ => (3, true),
+    }
+}
+
 fn eval_buttons(
     cfg: &Bindings,
     keys: &[KeyState],
@@ -3727,11 +3765,28 @@ fn eval_buttons(
     cinematic: bool,
     direct_active: bool,
 ) -> u32 {
+    eval_buttons_held(cfg, keys, mb, driving, cinematic, direct_active, false)
+}
+
+/// [`eval_buttons`]; `stale_vehicle_keys`: the horn / radio / headlights keys held began their
+/// press in the other seat ([`vehicle_key_press`]), and press nothing until let go.
+fn eval_buttons_held(
+    cfg: &Bindings,
+    keys: &[KeyState],
+    mb: u32,
+    driving: bool,
+    cinematic: bool,
+    direct_active: bool,
+    stale_vehicle_keys: bool,
+) -> u32 {
     // Horn / radio / headlights keys act only at the wheel; their on-foot action stays on foot.
     // While the weapon / item wheel key (LB, Tab) is held they keep their on-foot action
     // there too: the wheel's "next panel" prompt is RB (Q), which the radio key would
     // otherwise turn into D-pad Left, so Tab + Q could not switch panels on a bike or in a car.
-    let in_vehicle = driving && !lb_key_held(cfg, keys, mb);
+    let in_vehicle = vehicle_keys_at_wheel(cfg, keys, mb, driving);
+    let vehicle_key = |vk: u8| {
+        cfg.horn_vks.contains(&vk) || cfg.radio_vks.contains(&vk) || cfg.headlights_vks.contains(&vk)
+    };
     // At the wheel Shift / Ctrl lean, and the configurable handbrake key (default
     // Space) acts as Xbox A handbrake instead of its on-foot binding — yielding
     // back to its on-foot binding (Xbox X) in Cinematic Camera so holding Space
@@ -3749,14 +3804,11 @@ fn eval_buttons(
             !(lean_active && lean_key(vk))
                 && !(handbrake_active && vk == cfg.handbrake_vk)
                 // Horn / radio keys do that, not their on-foot action, at the wheel.
-                && !(in_vehicle
-                    && (cfg.horn_vks.contains(&vk)
-                        || cfg.radio_vks.contains(&vk)
-                        || cfg.headlights_vks.contains(&vk)))
+                && !((in_vehicle || stale_vehicle_keys) && vehicle_key(vk))
                 && bound_vk_held(keys, mb, vk)
         })
         .fold(0u32, |all, &(_, bit)| all | bit);
-    if in_vehicle {
+    if in_vehicle && !stale_vehicle_keys {
         if any_bound_vk_held(keys, mb, &cfg.horn_vks) {
             buttons |= LEFT_STICK;
         }
@@ -4303,7 +4355,11 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let mut buttons = if flying {
         eval_flight_buttons(&cfg, keys, mb, direct_active)
     } else {
-        eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
+        let held = vehicle_key_held(&cfg, keys, mb);
+        let at_wheel = vehicle_keys_at_wheel(&cfg, keys, mb, driving);
+        let (began, stale) = vehicle_key_press(VEHICLE_KEY_PRESS.load(Ordering::Relaxed), held, at_wheel);
+        VEHICLE_KEY_PRESS.store(began, Ordering::Relaxed);
+        eval_buttons_held(&cfg, keys, mb, driving, cinematic, direct_active, stale)
     };
 
     let wheel = wheel_press();
@@ -4852,6 +4908,37 @@ mod tests {
         // On foot H does nothing; driving, H is headlights (X).
         assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, false, false, false), 0);
         assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), X);
+    }
+
+    /// The owner, 2026-12-15: the character swap on Q in a car turned the radio on. Q goes on
+    /// meaning what its press began as; when the seat changed under it, it presses nothing
+    /// (neither D-pad Left nor RB) until let go, and the next press is the new seat's.
+    #[test]
+    fn a_vehicle_key_held_through_a_seat_change_presses_nothing_until_let_go() {
+        let b = build_bindings(&preset_entries(Profile::Classic));
+        let q = [ks(b'Q')];
+        // Q down at the wheel: D-pad Left (the swap), kept while held there.
+        let (began, stale) = vehicle_key_press(0, true, true);
+        assert_eq!((began, stale), (1, false));
+        assert_eq!(eval_buttons_held(&b, &q, 0, true, false, false, stale), LEFT);
+        // Swapped into the passenger, Q still down: stale, so no RB and no D-pad Left.
+        let (began, stale) = vehicle_key_press(began, true, false);
+        assert_eq!((began, stale), (3, true));
+        assert_eq!(eval_buttons_held(&b, &q, 0, false, false, false, stale), 0);
+        // The wheel's seat read back before letting go: still nothing (no second D-pad Left).
+        assert_eq!(vehicle_key_press(began, true, true), (3, true));
+        // Let go: forgotten; the next press is the passenger's RB.
+        assert_eq!(vehicle_key_press(began, false, false), (0, false));
+        let (began, stale) = vehicle_key_press(0, true, false);
+        assert_eq!((began, stale), (2, false));
+        assert_eq!(eval_buttons_held(&b, &q, 0, false, false, false, stale), RIGHT_SHOULDER);
+        // On foot into a car with Q held (cover, then the seat at the wheel): no radio.
+        let (_, stale) = vehicle_key_press(began, true, true);
+        assert!(stale);
+        assert_eq!(eval_buttons_held(&b, &q, 0, true, false, false, stale), 0);
+        // Other keys are untouched by a stale vehicle key.
+        let qw = [ks(b'Q'), ks(0x20)];
+        assert_eq!(eval_buttons_held(&b, &qw, 0, true, false, false, true), A);
     }
 
     /// 9soqko, 2026-12-09: on a bike, Tab opened the item wheel but Q (its
