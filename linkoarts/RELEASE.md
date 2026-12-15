@@ -1,5 +1,15 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.21: multithreaded command recording without frame generation, the whole program optimised at once.**
+> - From VODKA (skuza-oss/vodka, GPL-3.0): the game's command lists are written by threads of ours, beside the game's
+>   (VODKA measured +6.8 % in the city). On by default while frame generation is off; off for a run that starts with
+>   MVFG or DLSS FG (with MVFG 2x it had halved the game's frames on an RTX 4060), and the game's threads take over
+>   again if frame generation is turned on while playing. After a crash or a GPU loss with it on, the next start does
+>   without it. F10 → Frames → «Multithreaded command recording» (Auto / On / Off; `LARP_DEFER_LISTS`), changing it
+>   does not rebuild the kept shaders. The log says whether it is on and why; the `last run` line says a crash.
+> - The build: whole-program optimisation in one unit (`lto = "fat"`, `codegen-units = 1`), as VODKA builds, without
+>   AVX2-only code.
+
 > **0.48.20: the character swap in a car no longer turns the radio on.**
 > - Q at the wheel (D-pad Left) swapped Jason and Lucia, but the one swapped into, a passenger, was still taken for the
 >   driver, so Q went on being D-pad Left from the passenger's seat, which is the radio. The driver is now kept only for
@@ -441,6 +451,16 @@
 ---
 
 ## Русский
+
+> **0.48.21: многопоточная запись команд без генерации кадров, вся программа оптимизируется целиком.**
+> - Из VODKA (skuza-oss/vodka, GPL-3.0): списки команд игры записывают наши потоки рядом с потоками игры (у VODKA
+>   +6,8 % в городе). По умолчанию включено, пока генерация кадров выключена; запуск с MVFG или DLSS FG обходится без
+>   неё (с MVFG 2x она вдвое роняла кадры игры на RTX 4060), а если генерацию включить во время игры, запись снова
+>   берут потоки игры. После вылета или потери видеокарты с ней следующий запуск обходится без неё. F10 → «Кадры» →
+>   «Многопоточная запись команд» (Авто / Вкл. / Выкл.; `LARP_DEFER_LISTS`), смена не пересобирает удержанные
+>   шейдеры. В журнале — включена ли и почему; строка `last run` говорит о вылете.
+> - Сборка: вся программа оптимизируется целиком, одним блоком (`lto = "fat"`, `codegen-units = 1`), как у VODKA, без
+>   кода только для AVX2.
 
 > **0.48.20: смена персонажа в машине больше не включает радио.**
 > - Q за рулём (крестовина влево) меняла Джейсона и Люсию, но персонаж, в которого переключились (пассажир), всё ещё
