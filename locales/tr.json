@@ -494,6 +494,8 @@
         "player.refused.rate_limited": "Çok sık. Birkaç saniye bekleyin. Token düşülmedi.",
         "player.refused.short": "Yeterli token yok: {0} gerekli, sizde {1} var. MurCHAT'te yükleyin.",
         "player.refused.timeout": "Sunucu yanıt vermedi. Token düşülmedi; düşüldüyse geri iade edilecek.",
+    "player.refused.no_license": "You need a licence: buy one (car or aircraft) in Home → City documents.",
+    "player.refused.unpaid_fines": "Pay your fines first: Home → Documents.",
         "player.report": "Şikâyet et",
         "player.report.cheats": "Hile",
         "player.report.dm": "Sebepsiz öldürme (DM)",

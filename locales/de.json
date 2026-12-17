@@ -497,6 +497,8 @@
         "player.refused.rate_limited": "Zu oft. Warten Sie ein paar Sekunden. Keine Tokens abgebucht.",
         "player.refused.short": "Nicht genug Tokens: {0} nötig, Sie haben {1}. Laden Sie in MurCHAT auf.",
         "player.refused.timeout": "Der Server hat nicht geantwortet. Keine Tokens abgebucht; falls doch, werden sie zurückgebucht.",
+    "player.refused.no_license": "You need a licence: buy one (car or aircraft) in Home → City documents.",
+    "player.refused.unpaid_fines": "Pay your fines first: Home → Documents.",
         "player.report": "Melden",
         "player.report.cheats": "Cheats",
         "player.report.dm": "Töten ohne Grund (DM)",

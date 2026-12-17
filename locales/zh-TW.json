@@ -496,6 +496,8 @@
         "player.refused.rate_limited": "操作過於頻繁。請等待幾秒。未扣除代幣。",
         "player.refused.short": "代幣不足：需要 {0}，您有 {1}。請在 MurCHAT 儲值。",
         "player.refused.timeout": "伺服器未回應。未扣除代幣；若已扣除，將會退回。",
+    "player.refused.no_license": "You need a licence: buy one (car or aircraft) in Home → City documents.",
+    "player.refused.unpaid_fines": "Pay your fines first: Home → Documents.",
         "player.report": "檢舉",
         "player.report.cheats": "作弊",
         "player.report.dm": "無故殺人 (DM)",

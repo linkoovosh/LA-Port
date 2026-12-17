@@ -1,5 +1,8 @@
 **English** · [Русский ниже](#русский)
 
+> **0.48.35: a refused purchase says why.** Buying a car or an aircraft for tokens without a licence (or with unpaid fines) said
+> «something went wrong (code no_license)»; it now says to buy the licence (Home → City documents) or pay the fines.
+
 > **0.48.34: the game's nitrous on a key of its own; headlights and horn have keys in Modern PC too.**
 > - F10 → Controls: «Nitrous (in vehicle, with the throttle)», N by default. The game's own nitrous (a car tuned with it at a
 >   mod shop: Performance, Boost) fires on LS with the throttle held, the horn's button; now it has a key of its own.
@@ -564,6 +567,9 @@
 ---
 
 ## Русский
+
+> **0.48.35: отказ в покупке говорит почему.** Покупка машины или авиа за токены без прав (или с неоплаченными штрафами) писала
+> «Что-то пошло не так (код no_license)»; теперь — купить лицензию (Home → Документы мэрии) или оплатить штрафы.
 
 > **0.48.34: нитро самой игры на своей клавише; у фар и гудка есть клавиши и в Modern PC.**
 > - F10 → «Управление»: «Нитро (в машине, с газом)», по умолчанию N. Нитро самой игры (машина, протюнингованная им в

@@ -493,6 +493,8 @@
         "player.refused.rate_limited": "Zbyt często. Poczekaj kilka sekund. Tokeny nie zostały pobrane.",
         "player.refused.short": "Za mało tokenów: potrzeba {0}, masz {1}. Doładuj w MurCHAT.",
         "player.refused.timeout": "Serwer nie odpowiedział. Tokeny nie zostały pobrane; jeśli zostały, wrócą.",
+    "player.refused.no_license": "You need a licence: buy one (car or aircraft) in Home → City documents.",
+    "player.refused.unpaid_fines": "Pay your fines first: Home → Documents.",
         "player.report": "Zgłoś",
         "player.report.cheats": "Cheaty",
         "player.report.dm": "Zabijanie bez powodu (DM)",

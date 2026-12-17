@@ -4628,6 +4628,8 @@ fn refusal(code: &str, price: i64, have: Option<i64>) -> String {
         "perks_off" => "player.refused.perks_off",
         "not_connected" => "player.refused.not_connected",
         "timeout" => "player.refused.timeout",
+        "no_license" => "player.refused.no_license",
+        "unpaid_fines" => "player.refused.unpaid_fines",
         other => return larp_core::i18n::format("player.refused.other", &[&other]),
     };
     t(key).to_owned()

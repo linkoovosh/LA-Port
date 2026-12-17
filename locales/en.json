@@ -494,6 +494,8 @@
         "player.refused.rate_limited": "Too often. Wait a couple of seconds. Tokens not taken.",
         "player.refused.short": "Not enough tokens: {0} needed, you have {1}. Top up in MurCHAT.",
         "player.refused.timeout": "The server did not answer. Tokens were not taken; if they were, they will come back.",
+    "player.refused.no_license": "You need a licence: buy one (car or aircraft) in Home → City documents.",
+    "player.refused.unpaid_fines": "Pay your fines first: Home → Documents.",
         "player.report": "Report",
         "player.report.cheats": "Cheats",
         "player.report.dm": "Killing for no reason (DM)",

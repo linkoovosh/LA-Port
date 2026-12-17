@@ -491,6 +491,8 @@
     "player.refused.rate_limited": "Слишком часто. Подождите пару секунд. Токены не списаны.",
     "player.refused.short": "Не хватает токенов: нужно {0}, у вас {1}. Пополнить можно в MurCHAT.",
     "player.refused.timeout": "Сервер не ответил. Токены не списаны — если списались, они вернутся.",
+    "player.refused.no_license": "Нужны права: купите лицензию (на машину или на авиа) в Home → Документы мэрии.",
+    "player.refused.unpaid_fines": "Сначала оплатите штрафы: Home → Документы.",
     "player.report": "Пожаловаться",
     "player.report.cheats": "Читы",
     "player.report.dm": "Убийство без причины (DM)",
