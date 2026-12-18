@@ -464,15 +464,27 @@ pub(crate) enum Action {
     },
     /// F10's settings from a file the player picked (`linko_share`): what it would change, and
     /// with `apply` that written into `settings.ini`.
+    /// A ZIP is a whole profile (`linko_profile`): `settings`, `keys` and `saves` say which of its
+    /// parts are taken (left out: every part it has).
     LinkoSettingsImport {
         path: String,
         apply: bool,
+        #[serde(default)]
+        settings: Option<bool>,
+        #[serde(default)]
+        keys: Option<bool>,
+        #[serde(default)]
+        saves: Option<bool>,
     },
     /// The launcher's sets apply again over F10's settings an import set (a ready-made set picked).
     ForgetF10Import,
     /// F10's settings into a file at `path`, as F10's own export writes it.
+    /// With `profile`, a whole profile instead (`linko_profile`): F10's settings, the game's own
+    /// settings file, the key layout and the save, in one ZIP.
     LinkoSettingsExport {
         path: String,
+        #[serde(default)]
+        profile: bool,
     },
     /// NVIDIA's shader heap for the build (`again`: read it again).
     LinkoNvStatus {
@@ -1509,9 +1521,34 @@ impl App {
                 super::linko_menu::reset()?;
                 Value::Null
             }
-            Action::LinkoSettingsImport { path, apply } => {
+            Action::LinkoSettingsImport {
+                path,
+                apply,
+                settings,
+                keys,
+                saves,
+            } => {
                 let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;
-                let text = super::linko_share::read_file(Path::new(&path))?;
+                // A whole profile (a ZIP): the parts the player ticked of those it has.
+                let file = Path::new(&path);
+                let profile = if super::linko_profile::is_profile(file) {
+                    Some(super::linko_profile::read(file)?)
+                } else {
+                    None
+                };
+                let take = profile.as_ref().map(|p| super::linko_profile::Parts {
+                    settings: p.parts.settings && settings.unwrap_or(true),
+                    keys: p.parts.keys && keys.unwrap_or(true),
+                    saves: p.parts.saves && saves.unwrap_or(true),
+                });
+                let text = match (&profile, take) {
+                    (Some(p), Some(take)) => super::linko_profile::sections(
+                        p.f10.as_deref().unwrap_or("[larp-settings]\nversion = 1\n"),
+                        take.settings,
+                        take.keys,
+                    ),
+                    _ => super::linko_share::read_file(file)?,
+                };
                 let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
                 let (_, extra) = self.saved.launch_overrides(linko::REPO);
                 let mut fixed_vars = linko::player_vars(&extra);
@@ -1540,13 +1577,42 @@ impl App {
                     }
                     super::linko_share::apply(&plan, &text)?;
                 }
-                serde_json::to_value(&plan).map_err(|e| e.to_string())?
+                let mut out = serde_json::to_value(&plan).map_err(|e| e.to_string())?;
+                if let (Some(p), Some(take)) = (&profile, take) {
+                    let title = p.title.as_deref().filter(|_| take.settings);
+                    let mut checkpoint = None;
+                    if apply {
+                        // The game's own settings: it writes them itself when it closes.
+                        if let Some(title) = title {
+                            refuse_while_playing(plan.playing)?;
+                            let stamp = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map_or(0, |d| d.as_secs());
+                            let folders: Vec<PathBuf> =
+                                linko::save_places().into_iter().map(|(_, f)| f).collect();
+                            super::linko_profile::put_title(&folders, title, stamp)?;
+                        }
+                        if take.saves {
+                            let root = workspace().join("checkpoints");
+                            let (name, _) = save_zip::import(&root, file)
+                                .map_err(|error| msg!("Could not import the save: {error}"))?;
+                            checkpoint = Some(name);
+                        }
+                    }
+                    out["profile"] = json!({
+                        "has": p.parts,
+                        "take": take,
+                        "title": title.is_some(),
+                        "checkpoint": checkpoint,
+                    });
+                }
+                out
             }
             Action::ForgetF10Import => {
                 super::linko_menu::forget_import();
                 Value::Null
             }
-            Action::LinkoSettingsExport { path } => {
+            Action::LinkoSettingsExport { path, profile } => {
                 let rows = super::linko_menu::larp_rows_with_values().ok_or("not_larp")?;
                 let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
                 let current = super::linko_menu::ini_values(&read(linko::larp_settings_file()));
@@ -1556,9 +1622,31 @@ impl App {
                 let system = crate::system::known_or_detect();
                 let pc = super::linko_share::pc_line(&system, linko::installed_tag().as_deref());
                 let text = super::linko_share::export(&rows, &current, &menu, &controls, &pc);
-                std::fs::write(&path, text.replace('\n', "\r\n"))
-                    .map_err(|e| format!("cannot write {path}: {e}"))?;
-                Value::Null
+                if profile {
+                    let data = linko::larp_data_dir();
+                    let saves = data.join("7952987A").join("saves");
+                    let build = linko::installed_tag().unwrap_or_default();
+                    let have = super::linko_profile::export(
+                        Path::new(&path),
+                        super::linko_profile::Parts {
+                            settings: true,
+                            keys: true,
+                            saves: true,
+                        },
+                        &super::linko_profile::Source {
+                            f10: &text,
+                            title: super::linko_profile::title_of(&data),
+                            saves: Some(&saves),
+                            build: &build,
+                            pc: &pc,
+                        },
+                    )?;
+                    json!({ "parts": have })
+                } else {
+                    std::fs::write(&path, text.replace('\n', "\r\n"))
+                        .map_err(|e| format!("cannot write {path}: {e}"))?;
+                    Value::Null
+                }
             }
             Action::LinkoNvStatus { again } => super::linko_menu::nv_status(again),
             Action::SetLinkoNvHeap { mb } => {

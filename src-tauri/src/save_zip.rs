@@ -157,7 +157,7 @@ pub fn export(source: &Path, destination: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn write_tree(
+pub(crate) fn write_tree(
     archive: &mut ZipWriter<io::Cursor<Vec<u8>>>,
     source: &Path,
     prefix: &str,

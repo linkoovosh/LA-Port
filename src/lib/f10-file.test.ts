@@ -24,6 +24,7 @@ it("counts what an import leaves out", () => {
     kept: ["settings.no_such_option", "menu.newer_switch"],
     fixed: [],
     later: [],
+    table: [],
     playing: false,
     untested_now: [],
     frames: [null, null],

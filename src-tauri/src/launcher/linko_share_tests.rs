@@ -774,7 +774,9 @@ fn every_key_of_an_import_is_in_f10s_files_and_stays_at_play() {
         plan.ignored,
         plan.kept
     );
-    assert_eq!(plan.imported.len(), 115);
+    // Only the keys with a value of their own: `default` is left to the build's table (DLSS).
+    assert_eq!(plan.imported.len(), 115 - 62);
+    assert_eq!(plan.table, ["upscaler"]);
     let (s, m, c) = applied_texts(&plan, before, "", "");
     let (settings, menu) = (ini_values(&s), menu_style_values(&m));
     let controls = build::controls(&c);
@@ -809,7 +811,8 @@ fn every_key_of_an_import_is_in_f10s_files_and_stays_at_play() {
     }
     assert!(menu.len() <= 22);
     assert_eq!(controls.profile, "classic");
-    // At Play, the build's table for this card and mode: nothing of it goes over the import.
+    // At Play, the build's table for this card and mode: nothing of it goes over a value the file
+    // has, and it fills what the file leaves at `default` (its DLSS: the export was made with it).
     let table: BTreeMap<String, String> = [
         ("VICTORY_UPSCALER", "dlss"),
         ("VICTORY_UPSCALER_SCALE", "0.58"),
@@ -822,17 +825,32 @@ fn every_key_of_an_import_is_in_f10s_files_and_stays_at_play() {
     .collect();
     let imported: std::collections::BTreeSet<String> = plan.imported.iter().cloned().collect();
     let (writes, handled) = table_into_ini(&table, &rows, &settings, &imported);
-    assert!(writes.is_empty(), "{writes:?}");
+    assert_eq!(
+        writes,
+        [(
+            "upscaler".to_owned(),
+            "picture".to_owned(),
+            Some("dlss".to_owned())
+        )],
+        "the file's `upscaler = default` with `upscaler_mode = balanced`: DLSS, as when exported"
+    );
     let chosen = chosen_in(&s, &m, &imported);
     for name in table.keys() {
         assert!(
             handled.contains(name) || chosen.contains(&name.as_str()),
-            "{name} would be set over the import"
+            "{name} would be a variable of the start, fixing F10's row"
         );
     }
-    // Before this, the defaults were filled from the table.
-    let (old_writes, _) = table_into_ini(&table, &rows, &settings, &Default::default());
-    assert!(!old_writes.is_empty());
+    // The file's own values stay: its MVFG 3x, its textures two levels down.
+    for (key, value) in [
+        ("frame_generation", "3x"),
+        ("frame_generator", "mvfg"),
+        ("texture_detail", "2 levels down"),
+        ("upscaler_mode", "balanced"),
+    ] {
+        assert_eq!(settings.get(key).map(String::as_str), Some(value), "{key}");
+        assert!(!writes.iter().any(|(k, ..)| k == key), "{key}");
+    }
 }
 
 #[test]

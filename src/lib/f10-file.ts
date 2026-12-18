@@ -12,6 +12,10 @@ export interface F10Plan {
   ignored: string[]
   /** Keys this build does not have (a newer build's): kept in F10's files as written. */
   kept: string[]
+  /** Options the file leaves at `default` that the launcher's own set (the Mode tab) fills at the next Play. */
+  table: string[]
+  /** A whole profile (a ZIP, launcher/linko_profile.rs): the parts it has, the ones taken, whether it has the game's own settings file, and the checkpoint its save became. */
+  profile?: { has: ProfileParts; take: ProfileParts; title: boolean; checkpoint: string | null }
   /** Changes a game that runs takes only at its next start (it takes the rest at once). */
   later: string[]
   /** The game runs now. */
@@ -22,6 +26,13 @@ export interface F10Plan {
   frames: [string | null, string | null]
   /** What something else fixes at the start (the player's own lines, the launcher's MFG Unlocker, the way to play): written, but it waits. */
   fixed: string[]
+}
+
+/** The parts of a profile: F10's settings (and the game's own), the key layout, the save. */
+export interface ProfileParts {
+  settings: boolean
+  keys: boolean
+  saves: boolean
 }
 
 /** Where the last import is kept: its file's name and the Mode tab's choices at that moment. */

@@ -285,7 +285,16 @@ pub(crate) struct Plan {
     /// The frame generation the file leaves F10 with: (`frame_generator`, `frame_generation`),
     /// `None` for the build's own. The window warns of MVFG above 2x on an RTX 20 or 30.
     pub frames: (Option<String>, Option<String>),
-    /// Every key of `[settings]` the file sets (`default` too), kept as imported.
+    /// Options the file leaves at `default` that the launcher's own set (the Mode tab: DLSS, frame
+    /// generation, texture detail) fills at the next Play, as after an import in F10 itself.
+    pub table: Vec<String>,
+    /// Every key of `[settings]` the file sets to a value of its own, kept as imported: the build's
+    /// table leaves them at Play. A `default` is not one: F10's export writes `default` for an
+    /// option a variable of the start fixed when it was made (the launcher's DLSS, frame
+    /// generation, texture detail), and F10's own import leaves such an option to the variable.
+    /// Taken as the player's choice (0.8.12 to 0.8.29), it turned DLSS off at the next start: the
+    /// picture drawn at full size, half the frames (players, 19 Dec 2026: "20-30 fps, after the
+    /// launcher's import 10-18 on the same PC").
     #[serde(skip)]
     pub imported: Vec<String>,
     /// Every line of `[controls]` taken, as the build's import takes it (key, value; `None`: its
@@ -633,7 +642,11 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
                     plan.skipped.push((name, "value"));
                     continue;
                 };
-                plan.imported.push(key.clone());
+                if to.is_some() {
+                    plan.imported.push(key.clone());
+                } else if super::linko_menu::table_key(key) {
+                    plan.table.push(key.clone());
+                }
                 if env.as_deref().is_some_and(fixed_by) {
                     plan.fixed.push(key.clone());
                 }

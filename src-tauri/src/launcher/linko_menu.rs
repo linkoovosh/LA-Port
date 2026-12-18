@@ -784,6 +784,11 @@ const LARP_INI_FIRST: [(&str, &str); 8] = [
     ("VICTORY_LANGUAGE", "language"),
 ];
 
+/// Whether `key` of `settings.ini` is one the launch table sets (the Mode tab's sets).
+pub(crate) fn table_key(key: &str) -> bool {
+    LARP_INI_FIRST.iter().any(|(_, k)| *k == key)
+}
+
 /// The launch table's switches a build on larp takes from its menu's own file
 /// (`menu_style.ini`) when a value is there: how the player plays and which buttons the game
 /// shows, chosen in F10 or in the launcher's question at Play. The table says keyboard and key

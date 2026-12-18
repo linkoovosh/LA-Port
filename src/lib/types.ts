@@ -913,8 +913,8 @@ export type Action =
   | { type: "set_linko_menu"; var: string; value: string | null }
   | { type: "reset_linko_menu" }
   | { type: "linko_nv_status"; again: boolean }
-  | { type: "linko_settings_import"; path: string; apply: boolean }
-  | { type: "linko_settings_export"; path: string }
+  | { type: "linko_settings_import"; path: string; apply: boolean; settings?: boolean; keys?: boolean; saves?: boolean }
+  | { type: "linko_settings_export"; path: string; profile?: boolean }
   | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }
   | { type: "raise_linko_tdr" }

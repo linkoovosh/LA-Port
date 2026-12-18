@@ -364,28 +364,41 @@ function F10File({ mode }: { mode: LinkoMode }) {
   const card = cardOf(withSpec(detected, spec))
   const [pending, setPending] = useState<{ path: string; plan: F10Plan } | null>(null)
   const [busy, setBusy] = useState(false)
+  // A whole profile (a ZIP): the parts the player takes of those it has.
+  const [parts, setParts] = useState({ settings: true, keys: true, saves: true })
   if (!larp) return null
   const why = (e: unknown) => {
     const code = String(e)
     return code === "not_settings" ? t("linko.mode.file.notSettings") : code === "newer" ? t("linko.mode.file.newer") : code === "not_larp" ? t("linko.mode.file.notLarp") : code
   }
-  const pick = async () => {
-    const path = inTauri ? await pickFile(t("linko.mode.file.import"), [{ name: t("linko.mode.file.filter"), extensions: ["ini"] }]) : MOCK_FILE
-    if (!path) return
+  const look = async (path: string, take: typeof parts) => {
     try {
-      setPending({ path, plan: await act<F10Plan>({ type: "linko_settings_import", path, apply: false }) })
+      setPending({ path, plan: await act<F10Plan>({ type: "linko_settings_import", path, apply: false, ...take }) })
     } catch (e) {
       toast.error(t("linko.mode.file.failed"), { description: why(e) })
     }
+  }
+  const pick = async () => {
+    const path = inTauri ? await pickFile(t("linko.mode.file.import"), [{ name: t("linko.mode.file.filterAny"), extensions: ["ini", "zip"] }]) : MOCK_FILE
+    if (!path) return
+    const all = { settings: true, keys: true, saves: true }
+    setParts(all)
+    await look(path, all)
+  }
+  const tick = (part: keyof typeof parts) => {
+    if (!pending) return
+    const next = { ...parts, [part]: !parts[part] }
+    setParts(next)
+    void look(pending.path, next)
   }
   const apply = async () => {
     if (!pending) return
     setBusy(true)
     try {
-      await act<F10Plan>({ type: "linko_settings_import", path: pending.path, apply: true })
-      localStorage.setItem(IMPORTED_KEY, keepImported(pending.path, mode))
+      const done = await act<F10Plan>({ type: "linko_settings_import", path: pending.path, apply: true, ...parts })
+      if (done.changes.length) localStorage.setItem(IMPORTED_KEY, keepImported(pending.path, mode))
       window.dispatchEvent(new Event("linko-f10-changed"))
-      toast.success(t("linko.mode.file.applied", { file: fileName(pending.path) }))
+      toast.success(t("linko.mode.file.applied", { file: fileName(pending.path) }), { description: done.profile?.checkpoint ? t("linko.mode.file.checkpoint", { name: done.profile.checkpoint }) : undefined })
       setPending(null)
     } catch (e) {
       toast.error(t("linko.mode.file.failed"), { description: why(e) })
@@ -393,17 +406,26 @@ function F10File({ mode }: { mode: LinkoMode }) {
       setBusy(false)
     }
   }
-  const save = async () => {
-    const path = inTauri ? await saveFile(t("linko.mode.file.export"), t("linko.mode.file.exportName"), [{ name: t("linko.mode.file.filter"), extensions: ["ini"] }]) : "mock.ini"
+  const save = async (profile: boolean) => {
+    const path = inTauri
+      ? await saveFile(
+          t(profile ? "linko.mode.file.exportProfile" : "linko.mode.file.export"),
+          t(profile ? "linko.mode.file.exportProfileName" : "linko.mode.file.exportName"),
+          [profile ? { name: t("linko.mode.file.filterProfile"), extensions: ["zip"] } : { name: t("linko.mode.file.filter"), extensions: ["ini"] }],
+        )
+      : "mock.ini"
     if (!path) return
     try {
-      await act({ type: "linko_settings_export", path })
-      toast.success(t("linko.mode.file.exported", { file: fileName(path) }))
+      const made = await act<{ parts: { settings: boolean; keys: boolean; saves: boolean } } | null>({ type: "linko_settings_export", path, profile })
+      toast.success(t("linko.mode.file.exported", { file: fileName(path) }), { description: made && !made.parts.saves ? t("linko.mode.file.exportedNoSave") : undefined })
     } catch (e) {
       toast.error(t("linko.mode.file.failed"), { description: why(e) })
     }
   }
   const plan = pending?.plan
+  const profile = plan?.profile
+  // A profile's other parts are something to apply too, besides F10's changes.
+  const more = Boolean(profile && ((profile.title && profile.take.settings) || profile.take.saves))
   const out = plan ? leftOut(plan) : null
   const shown = (v: string | null) => v ?? t("linko.mode.file.default")
   return (
@@ -415,7 +437,8 @@ function F10File({ mode }: { mode: LinkoMode }) {
         </div>
         <div className="flex shrink-0 gap-2">
           <Button size="sm" disabled={running && !live} onClick={() => void pick()}><Download />{t("linko.mode.file.import")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => void save()}><Upload />{t("linko.mode.file.export")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => void save(false)}><Upload />{t("linko.mode.file.export")}</Button>
+          <Button size="sm" variant="ghost" title={t("linko.mode.file.exportProfileHint")} onClick={() => void save(true)}><Upload />{t("linko.mode.file.exportProfile")}</Button>
         </div>
       </div>
       <Dialog
@@ -426,12 +449,25 @@ function F10File({ mode }: { mode: LinkoMode }) {
         footer={
           <>
             <Button variant="ghost" onClick={() => setPending(null)}>{t("common.cancel")}</Button>
-            <Button variant="primary" disabled={busy || !plan?.changes.length} onClick={() => void apply()}>{t("linko.mode.file.apply")}</Button>
+            <Button variant="primary" disabled={busy || (!plan?.changes.length && !more)} onClick={() => void apply()}>{t("linko.mode.file.apply")}</Button>
           </>
         }
       >
         {plan && out && (
           <div className="space-y-3 text-secondary">
+            {profile && (
+              <div className="space-y-1 rounded-md border border-line bg-fill-1 px-3 py-2">
+                <p className="text-fg-2">{t("linko.mode.file.profileParts")}</p>
+                {(["settings", "keys", "saves"] as const).map((part) => (
+                  <label key={part} className={profile.has[part] ? "flex items-center gap-2 text-fg" : "flex items-center gap-2 text-fg-4"}>
+                    <input type="checkbox" checked={profile.has[part] && parts[part]} disabled={!profile.has[part] || busy} onChange={() => tick(part)} />
+                    <span>{t(`linko.mode.file.part.${part}`)}{!profile.has[part] && ` ${t("linko.mode.file.partMissing")}`}</span>
+                  </label>
+                ))}
+                {profile.title && profile.take.settings && <p className="text-fg-3">{t("linko.mode.file.profileTitle")}</p>}
+                {profile.take.saves && <p className="text-fg-3">{t("linko.mode.file.profileSaves", { name: fileName(pending?.path ?? "").replace(/\.zip$/i, "") })}</p>}
+              </div>
+            )}
             {plan.changes.length ? (
               <>
                 <p className="text-fg-2">{t("linko.mode.file.changes", { count: plan.changes.length })}</p>
@@ -453,6 +489,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
             {out.invalid > 0 && <p className="text-fg-3">{t("linko.mode.file.invalid", { count: out.invalid, keys: plan.skipped.filter(([, w]) => w === "value").map(([k]) => k.replace(/^settings\./, "")).join(", ") })}</p>}
             {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
             {out.kept > 0 && <p className="text-fg-3">{t("linko.mode.file.kept", { count: out.kept, keys: plan.kept.join(", ") })}</p>}
+            {plan.table.length > 0 && <p className="text-fg-3">{t("linko.mode.file.table", { count: plan.table.length, keys: plan.table.join(", ") })}</p>}
             {plan.fixed.length > 0 && <p className="text-warn">{t("linko.mode.file.fixed", { keys: plan.fixed.join(", ") })}</p>}
             {plan.playing && (
               <p className="text-warn">
