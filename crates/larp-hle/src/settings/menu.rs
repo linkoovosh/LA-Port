@@ -31,9 +31,6 @@ pub const FIRST_PERSON: u32 = 0x200;
 pub const RESET: u32 = 0x400;
 /// Every option of the tab back to its default, asked first (Y on a pad, F).
 pub const RESET_ALL: u32 = 0x800;
-/// LinkoArts: «Применить изменения» (Ctrl+S): the options picked in the new look applied.
-pub const APPLY: u32 = 0x1000;
-
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// LinkoArts: the key of the player menu on a LinkoArts server (Home).
@@ -207,9 +204,6 @@ pub(super) struct Menu {
     pub(super) review: Option<super::recommend::Review>,
     /// The first start's question waits for the title's first poll of its input.
     pub(super) prompt_due: bool,
-    /// LinkoArts: the options picked in the new look and not applied yet: option, its pick. The
-    /// file and the title get them at «Применить изменения» ([`apply_pending`]).
-    pub(super) pending: std::collections::BTreeMap<usize, Pick>,
     /// LinkoArts: `settings.ini`, `menu_style.ini` and `controls.ini` as last seen (when written,
     /// how long), and when they were looked at ([`watch`]).
     files: [Option<(std::time::SystemTime, u64)>; 3],
@@ -755,11 +749,7 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
             s.menu.swallow = None;
             show(s);
         } else if !open_requested {
-            if ask_leave(s) {
-                show(s);
-            } else {
-                close(s);
-            }
+            close(s);
         }
         return true;
     }
@@ -1332,71 +1322,9 @@ fn reload_settings(s: &mut State) {
         }
         let was = s.opts[o].text(s.opts[o].wanted);
         s.opts[o].wanted = to;
-        if s.menu.pending.get(&o) == Some(&to) {
-            s.menu.pending.remove(&o);
-        }
         let when = give(s, o, to, batch);
         println!("settings       {}: {} {} -> {}, by another program, {when}", s.path.display(), s.opts[o].def.key, was, s.opts[o].text(to));
     }
-}
-
-/// The pick option `o` shows: the one picked and not applied yet, else the file's.
-pub(super) fn shown(s: &State, o: usize) -> Pick {
-    s.menu.pending.get(&o).copied().unwrap_or(s.opts[o].wanted)
-}
-
-/// Option `o` picked as `to` in the new look: held until «Применить изменения»; picking the file's
-/// value again takes the change back.
-pub(super) fn pick_pending(s: &mut State, o: usize, to: Pick) {
-    if to == s.opts[o].wanted {
-        s.menu.pending.remove(&o);
-    } else {
-        s.menu.pending.insert(o, to);
-    }
-}
-
-/// The options picked and not applied yet: what «Применить изменения» shows on itself.
-pub(super) fn pending_count(s: &State) -> usize {
-    s.menu.pending.len()
-}
-
-/// «Применить изменения»: every option picked is written to the file and given to the title
-/// ([`change`]); what says how it went, with the options that take effect only at the next start
-/// named. `None` when nothing was picked.
-pub(super) fn apply_pending(s: &mut State) -> Option<String> {
-    let picked = std::mem::take(&mut s.menu.pending);
-    if picked.is_empty() {
-        return None;
-    }
-    let mut later = Vec::new();
-    let batch = picked.len() > 1;
-    for (&o, &to) in &picked {
-        let when = if batch { s.opts[o].when_in_batch(s.live) } else { s.opts[o].when(s.live) };
-        change_in(s, o, to, batch);
-        if matches!(when, When::Start(_)) {
-            later.push(setting_label(s.opts[o].def).to_owned());
-        }
-    }
-    let mut said = larp_core::i18n::format("look.apply.done", &[&picked.len()]);
-    if !later.is_empty() {
-        said = format!("{said} {}", larp_core::i18n::format("look.apply.later", &[&later.join(", ")]));
-    }
-    Some(said)
-}
-
-/// The options picked and not applied are dropped.
-pub(super) fn discard_pending(s: &mut State) {
-    s.menu.pending.clear();
-}
-
-/// Leaving the new look with options picked and not applied: it asks «Применить / Отменить /
-/// Остаться» instead ([`super::look`]); whether it did.
-pub(super) fn ask_leave(s: &mut State) -> bool {
-    if s.menu.pending.is_empty() || classic(s) {
-        return false;
-    }
-    super::look::ask_leave(s);
-    true
 }
 
 /// Words / characters of `text` in lines of at most `width` display columns.
@@ -2132,44 +2060,38 @@ mod apply_tests {
         SETTINGS.iter().position(|d| d.key == "gamma").expect("the gamma option")
     }
 
+    /// A value picked in the new look is the file's and the game's at once: no «Применить».
     #[test]
-    fn a_pick_waits_for_apply_and_picking_the_files_value_takes_it_back() {
+    fn a_pick_in_the_new_look_is_written_and_given_at_once() {
         let _g = super::super::test_globals();
-        let (mut s, dir) = scratch("wait");
+        let (mut s, dir) = scratch("now");
+        s.live = true;
         let g = gamma();
         let choice = SETTINGS[g].choices[0].text;
-        pick_pending(&mut s, g, Some(0));
-        assert_eq!((s.opts[g].wanted, shown(&s, g), pending_count(&s)), (None, Some(0), 1));
-        assert!(!s.path.exists(), "nothing written before «Применить»");
-        pick_pending(&mut s, g, None);
-        assert_eq!(pending_count(&s), 0, "the file's value again: no change");
-        assert_eq!(apply_pending(&mut s), None, "nothing to apply");
-        pick_pending(&mut s, g, Some(0));
-        let said = apply_pending(&mut s).expect("applied");
+        super::super::look::set_opt(&mut s, g, Some(0));
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let saved = std::fs::read_to_string(&s.path).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!((s.opts[g].wanted, pending_count(&s)), (Some(0), 0));
+        assert_eq!((s.opts[g].wanted, s.opts[g].queued), (Some(0), Some(Some(0))), "the file's value, waiting only for the title's update");
         assert!(saved.contains(&format!("gamma = {choice}")), "{saved}");
-        assert!(said.contains('1'), "the count of what was applied: {said}");
+        assert_eq!(s.menu.note, None, "nothing to say: it is taken");
     }
 
+    /// One that takes effect only at the next start (the upscaler's mode: its frame reset crashed
+    /// the title) is written, not given to this run, and the panel says so by its name.
     #[test]
-    fn leaving_with_picks_not_applied_asks_and_x_drops_them() {
+    fn a_pick_that_waits_for_the_next_start_is_written_and_says_so() {
         let _g = super::super::test_globals();
-        let (mut s, dir) = scratch("leave");
-        let g = gamma();
-        s.menu.open = true;
-        assert!(!ask_leave(&mut s), "nothing picked: it just closes");
-        pick_pending(&mut s, g, Some(0));
-        assert!(ask_leave(&mut s));
-        super::super::look::act_on(&mut s, BACK);
-        assert!(s.menu.open && pending_count(&s) == 1, "back: stays, the pick kept");
-        assert!(ask_leave(&mut s));
-        super::super::look::act_on(&mut s, RESET);
+        let (mut s, dir) = scratch("later");
+        s.live = true;
+        let o = SETTINGS.iter().position(|d| d.key == "upscaler_mode").expect("the option");
+        super::super::look::set_opt(&mut s, o, Some(0));
         let written = s.path.exists();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(!s.menu.open && pending_count(&s) == 0 && s.opts[g].wanted.is_none(), "X: dropped, closed");
-        assert!(!written);
+        assert_eq!((s.opts[o].wanted, s.opts[o].queued, s.opts[o].running), (Some(0), None, None), "written, not given to this run");
+        assert!(written);
+        let note = s.menu.note.clone().unwrap_or_default();
+        assert!(note.contains(setting_label(s.opts[o].def)), "{note}");
     }
 
     #[test]
@@ -2178,12 +2100,10 @@ mod apply_tests {
         let (mut s, dir) = scratch("reload");
         let g = gamma();
         let choice = SETTINGS[g].choices[0].text;
-        pick_pending(&mut s, g, Some(0));
         std::fs::write(&s.path, format!("[settings]\ngamma = {choice}\n")).expect("written");
         reload_settings(&mut s);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(s.opts[g].wanted, Some(0), "the launcher's value is the file's now");
-        assert_eq!(pending_count(&s), 0, "the same pick waits no more");
     }
 }
 
@@ -2224,10 +2144,10 @@ mod batch_tests {
         }
     }
 
-    /// «Применить изменения» with two picks gives the tested one and leaves the untested one for
-    /// the next start, naming it.
+    /// Two options given together (an import, a preset): the tested one is given at once, the
+    /// untested one is written and left for the next start.
     #[test]
-    fn apply_of_several_names_the_untested_one_for_the_next_start() {
+    fn a_batch_gives_the_tested_one_and_leaves_the_untested_one_for_the_next_start() {
         let _g = super::super::test_globals();
         let dir = std::env::temp_dir().join(format!("larp-batch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
@@ -2242,14 +2162,11 @@ mod batch_tests {
         };
         let decal = s.opts.iter().position(|o| o.def.key == "decal_quality").unwrap();
         let gamma = s.opts.iter().position(|o| o.def.key == "gamma").unwrap();
-        pick_pending(&mut s, decal, Some(0));
-        pick_pending(&mut s, gamma, Some(0));
-        let said = apply_pending(&mut s).expect("applied");
+        change_batch(&mut s, decal, Some(0));
+        change_batch(&mut s, gamma, Some(0));
         QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!((s.opts[decal].wanted, s.opts[decal].queued, s.opts[decal].running), (Some(0), None, None), "written, not given to this run");
         assert_eq!(s.opts[gamma].queued, Some(Some(0)), "the tested one waits for the title's update, at once");
-        assert!(said.contains(setting_label(s.opts[decal].def)), "{said}");
-        assert!(!said.contains(setting_label(s.opts[gamma].def)), "{said}");
     }
 }
