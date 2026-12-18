@@ -1238,10 +1238,14 @@ mod chan {
 /// Starts the thread (once): registers the scheme and keeps the channel while the player wants
 /// it. `changed` tells the window to read [`view`] again.
 pub(crate) fn start(changed: impl Fn() + Send + 'static) {
-    std::thread::spawn(move || {
-        register_scheme();
-        run_on(PIPE, changed, &|| false);
-    });
+    // The single-player edition has no MurCHAT link: the `linkoarts://` links (an invite to a
+    // lobby) and MurCHAT's channel stay the RP/MP launcher's. Its reports still go out.
+    if !crate::brand::SP {
+        std::thread::spawn(move || {
+            register_scheme();
+            run_on(PIPE, changed, &|| false);
+        });
+    }
     // Reports the player let go go straight to the server when MurCHAT is not there to take
     // them: at once, and again every half minute for one that met a network error.
     std::thread::spawn(|| loop {

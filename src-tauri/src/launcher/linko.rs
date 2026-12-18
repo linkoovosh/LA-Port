@@ -782,6 +782,76 @@ fn data_base() -> PathBuf {
     }
 }
 
+/// The SP edition's saves folder beside the RP/MP launcher's single-player one (`<data>-sp`): a
+/// newer build of the RP/MP launcher never opens the SP edition's saves. `None` in the RP/MP
+/// launcher.
+fn sp_data_name(data: &str) -> Option<String> {
+    brand::SP.then(|| format!("{data}-sp"))
+}
+
+/// Once, at the SP edition's first start: the player's single-player saves, F10 files and the
+/// game's own settings are copied (not moved) into its own saves folder. Says what it did.
+pub(crate) fn sp_take_saves() -> Option<String> {
+    if !brand::SP {
+        return None;
+    }
+    let name = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
+    let (from, to) = (data_base().join(&name), data_dir());
+    if to.exists() || !from.join("7952987A").is_dir() {
+        return None;
+    }
+    match crate::saves::copy_tree(&from, &to) {
+        Ok(()) => Some(format!(
+            "The single-player saves and settings were copied to the SP launcher's own folder: {} (the ones in {} are left as they are).",
+            to.display(),
+            from.display()
+        )),
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&to);
+            Some(format!("The single-player saves could not be copied to {}: {error}", to.display()))
+        }
+    }
+}
+
+/// The SP edition's stable build: the tag its channel named last (kept in the workspace), else
+/// the one it was made with.
+pub(crate) fn sp_stable_tag() -> String {
+    std::fs::read_to_string(workspace().join("sp-channel.txt"))
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| valid_tag(t))
+        .unwrap_or_else(|| brand::SP_BUILD.to_owned())
+}
+
+/// Reads the SP edition's channel (a thread at the launcher's start) and keeps the tag it names.
+pub(crate) fn sp_follow_channel() {
+    if !brand::SP {
+        return;
+    }
+    std::thread::spawn(|| {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(brand::USER_AGENT)
+            .build();
+        let Some(text) = agent
+            .get(brand::SP_CHANNEL)
+            .call()
+            .ok()
+            .and_then(|r| r.into_string().ok())
+        else {
+            return;
+        };
+        let tag = text
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('#'));
+        if let Some(tag) = tag.filter(|t| valid_tag(t)) {
+            let _ = std::fs::create_dir_all(workspace());
+            let _ = std::fs::write(workspace().join("sp-channel.txt"), tag);
+        }
+    });
+}
+
 /// The build's folder: the ZIP's contents.
 pub(crate) fn package_dir() -> PathBuf {
     repo_dir(REPO)
@@ -848,7 +918,8 @@ pub(crate) fn cache_dir(chosen: Option<PathBuf>) -> PathBuf {
 
 /// The saves, where the build's scripts keep them.
 pub(crate) fn data_dir() -> PathBuf {
-    data_base().join(manifest().unwrap_or_else(|_| Manifest::builtin()).data)
+    let data = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
+    data_base().join(sp_data_name(&data).unwrap_or(data))
 }
 
 /// NVIDIA's folder (where `Скачать DLSS (один раз).cmd` and the launcher's own download put the files).
@@ -1765,6 +1836,9 @@ pub(crate) fn wanted_tag() -> Option<String> {
         .ok()
         .map(|tag| tag.trim().to_string())
         .filter(|tag| valid_tag(tag))
+        // The SP edition never follows the newest build: its stable channel's, unless the player
+        // picked a version themself.
+        .or_else(|| brand::SP.then(sp_stable_tag))
 }
 
 /// Keeps the player's choice of a release; `None`: the newest again.
@@ -3062,7 +3136,13 @@ mod tests {
         assert_eq!(mark(), "two");
 
         // The folders a start uses are the build's own scripts', under the data folder.
-        assert_eq!(data_dir(), root.join("VIctory").join("data-coolfox"));
+        // (The single-player edition's saves are in a folder of their own.)
+        let data = if brand::SP {
+            "data-coolfox-sp"
+        } else {
+            "data-coolfox"
+        };
+        assert_eq!(data_dir(), root.join("VIctory").join(data));
         assert_eq!(
             project_cache(REPO),
             root.join("VIctory").join("cache-victory-nvidia-b2")
@@ -3100,10 +3180,7 @@ mod tests {
         assert!(!set.contains_key("PATH"));
         assert_eq!(
             set["VICTORY_DATA_DIR"],
-            root.join("VIctory")
-                .join("data-coolfox")
-                .display()
-                .to_string()
+            root.join("VIctory").join(data).display().to_string()
         );
         assert_eq!(
             command.get_current_dir(),

@@ -1,6 +1,6 @@
 [package]
 name = "linkoarts-launcher"
-version = "0.8.29"
+version = "0.8.30"
 edition = "2021"
 rust-version = "1.82"
 description = "LinkoArts Launcher: installs, updates and starts LinkoArts build with your own copy of the game files. A fork of VILauncher by the VIPortLive team, which is a fork of Mandyhub."
@@ -19,6 +19,10 @@ tauri-build = { version = "2", features = [] }
 # A test launcher beside the player's own: its own folders, link scheme and MurCHAT channel,
 # no self-update (`cargo build --features testbuild`).
 testbuild = []
+# The single-player edition, "LinkoArts Launcher SP" (brand.rs): a stable build pinned by its own
+# channel, no online, RP or MurCHAT, folders, saves and releases of its own, so nothing of the
+# RP/MP launcher's updates reaches it (`pnpm tauri build --no-bundle --features sp`).
+sp = []
 
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }

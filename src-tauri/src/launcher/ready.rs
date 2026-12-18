@@ -292,10 +292,11 @@ fn pass(plan: Plan) -> Option<Failure> {
         }) {
             first.get_or_insert(("mod", name, error));
         }
-        match super::first_run::online_default() {
-            Ok(Some(note)) => log(&note),
-            Ok(None) => {}
-            Err(error) => {
+        // (The single-player edition turns no online on.)
+        match (!crate::brand::SP).then(super::first_run::online_default) {
+            Some(Ok(Some(note))) => log(&note),
+            Some(Ok(None)) | None => {}
+            Some(Err(error)) => {
                 first.get_or_insert(("mod", "Kerosene Multi".to_owned(), error));
             }
         }
@@ -312,8 +313,10 @@ fn pass(plan: Plan) -> Option<Failure> {
         first.get_or_insert(("mod", name, error));
     }
     // The RP pack of the server the online mod joins, if it is one of ours.
-    if let Err(failure) = pack(&plan.ctx) {
-        first.get_or_insert(failure);
+    if !crate::brand::SP {
+        if let Err(failure) = pack(&plan.ctx) {
+            first.get_or_insert(failure);
+        }
     }
     // NVIDIA's files for DLSS, or AMD's for FSR.
     if let Some((shared, dir)) = &plan.nvidia {

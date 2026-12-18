@@ -454,7 +454,7 @@ function snapshot(): Snapshot {
     version: promo ? "0.7.14" : "0.1.0",
     locale,
     notice_accepted: state.notice,
-    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows" },
+    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false },
     // `?solo=1`: the build alone, as most players see it.
     list: { status: "ready", error: null, items: [project(locale)] },
     custom: state.other ? [other()] : [],

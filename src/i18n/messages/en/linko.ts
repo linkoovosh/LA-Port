@@ -31,6 +31,15 @@ export default {
   sync: {
     done: "Synced with the game ✓",
   },
+  /** The two launchers: the single-player one and the RP/MP one (src-tauri/src/brand.rs). */
+  edition: {
+    toMp: "Play with others: RP/MP launcher",
+    toMpHint: "Multiplayer, co-op and the RP server are in the other launcher, LinkoArts Launcher (RP/MP). This one is single player only and is not changed by its updates.",
+    toSp: "Single player: SP launcher",
+    toSpHint: "LinkoArts Launcher SP: the stable single-player game with the base mods and the trainer, with saves of its own that the multiplayer's updates do not touch.",
+    getMp: "The RP/MP launcher is not on this PC yet: download LinkoArts-Launcher.exe from the page that opened and start it once.",
+    getSp: "The SP launcher is not on this PC yet: download LinkoArts-Launcher-SP.exe from the page that opened and start it once.",
+  },
   /** Frame generation that lost the card on RTX 20 and 30 (lib/linko-presets.ts `mvfgRisky`). */
   mvfg: {
     risk: "MVFG at {generation} on an RTX 20 or 30: such cards lost the GPU with frame generation above 2x (an RTX 3070 at 3x and 4x, within minutes). 2x is safer.",

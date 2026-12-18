@@ -462,6 +462,9 @@ pub(crate) enum Action {
     RestoreKeys {
         name: String,
     },
+    /// Opens the other edition of the launcher (the RP/MP one from the single-player one, and
+    /// back): its program when it was started on this PC, else the page with its download.
+    OpenOtherEdition,
     /// Clears the old shader caches (`storage::clear_stale`): the drivers' files and the caches of
     /// builds no longer played, not written for two weeks. Returns the bytes freed.
     ClearStaleCaches,
@@ -1356,6 +1359,22 @@ impl App {
                 self.start_cache_move(&ctx, old, project_cache(linko::REPO));
                 Value::Null
             }
+            Action::OpenOtherEdition => match brand::other_edition() {
+                Some(exe) => {
+                    let mut command = std::process::Command::new(&exe);
+                    if let Some(folder) = exe.parent() {
+                        command.current_dir(folder);
+                    }
+                    command
+                        .spawn()
+                        .map_err(|error| format!("{}: {error}", exe.display()))?;
+                    json!({ "opened": "program" })
+                }
+                None => {
+                    crate::platform::open_url(brand::RELEASES_PAGE)?;
+                    json!({ "opened": "page" })
+                }
+            },
             Action::ClearStaleCaches => {
                 // The game holds its own caches' files while it runs; the old ones are not its,
                 // but nothing is deleted under a job.

@@ -3397,7 +3397,9 @@ pub(crate) fn set_multi_enabled(on: bool) -> Result<(), String> {
 /// Whether online is on: the multiplayer (and what it needs) installed and switched on in the
 /// launcher, and on in its own settings.
 pub(crate) fn online_on() -> bool {
-    online_state() == "ready"
+    // The single-player edition has no online: playing with others is the RP/MP launcher's.
+    !crate::brand::SP
+        && online_state() == "ready"
         && enabled().contains(MULTI)
         && ini_lines(&multi_settings_text())
             .get("enabled")

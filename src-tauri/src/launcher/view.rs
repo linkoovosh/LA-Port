@@ -78,6 +78,10 @@ struct BrandView {
     /// "windows", "macos" or the system's own name: the UI follows it for
     /// labels, shortcuts and window chrome.
     platform: &'static str,
+    /// `sp` (the single-player launcher: no online, RP or MurCHAT) or `mp` (the RP/MP launcher).
+    edition: &'static str,
+    /// The other edition was started on this PC: it can be opened from here.
+    other_edition: bool,
 }
 
 #[derive(Serialize)]
@@ -471,6 +475,8 @@ impl App {
                 site: brand::SITE,
                 site_label: brand::SITE_LABEL,
                 source: brand::SOURCE_URL,
+                edition: brand::edition(),
+                other_edition: brand::other_edition().is_some(),
                 platform: std::env::consts::OS,
             },
             list: ListView {

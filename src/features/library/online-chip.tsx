@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch"
 import { Tooltip } from "@/components/ui/tooltip"
 import { useT } from "@/i18n"
 import { act as send } from "@/lib/api"
-import { run } from "@/lib/store"
+import { run, useStore } from "@/lib/store"
 import type { ModsView as Mods } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
  */
 export function OnlineChip() {
   const t = useT()
+  const sp = useStore((s) => s.snap?.brand.edition) === "sp"
   const [mods, setMods] = useState<Mods | null>(null)
   const [setup, setSetup] = useState(false)
   // Quietly: a refusal here is not worth a toast every two seconds.
@@ -31,7 +32,8 @@ export function OnlineChip() {
     return () => window.clearInterval(timer)
   }, [load])
   const m = mods?.murchat
-  if (!mods || !m) return null
+  // The single-player launcher has no online switch.
+  if (sp || !mods || !m) return null
   const job = m.online_job ?? ""
   const installing = job === "installing"
   const on = Boolean(m.online)

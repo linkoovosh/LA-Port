@@ -18,6 +18,10 @@ On a failure, each failing step prints its last 40 lines with colour codes remov
 
 Only Windows is built and released. The platform code for macOS and Linux (`src-tauri/src/platform/`) is VILauncher's and is kept so the tree still compiles there; it is not tested.
 
+## Two editions
+
+One code, two products (`src-tauri/src/brand.rs`): the RP/MP launcher (the default build, "LinkoArts Launcher": online, co-op, RP, MurCHAT, the newest build) and the single-player launcher (`--features sp`, "LinkoArts Launcher SP": no online, its own folder `LinkoArts-Launcher-SP`, its own saves folder `<data>-sp`, its own releases `launcher-sp-v<version>` with `LinkoArts-Launcher-SP.exe`, and the build named in `sp-channel.txt` of this branch). A change for one edition is gated by `brand::SP`; check both: `cargo clippy --features sp -- -D warnings` beside the usual checks.
+
 ## The build
 
 - `src-tauri/src/launcher/linko.rs` is everything about LinkoArts build: its release on GitHub, the download and its check, the unpacker, the mode, and the settings a start gets.

@@ -271,6 +271,13 @@ fn main() {
             let ctx = notify::Ctx::new(move || {
                 let _ = handle.emit("launcher://changed", ());
             });
+            // Each edition says where it is, for the other to open it; the single-player one takes
+            // its own copy of the saves once and follows its stable channel.
+            brand::note_edition();
+            launcher::linko::sp_follow_channel();
+            if let Some(note) = launcher::linko::sp_take_saves() {
+                eprintln!("{note}");
+            }
             let app = App::new(ctx, settings_store::load());
             // F10's Linkomods may ask for the multiplayer mod.
             launcher::mods::start_offers();
@@ -336,6 +343,15 @@ fn context() -> tauri::Context<tauri::Wry> {
     if cfg!(feature = "testbuild") {
         let identifier = test_identifier(&context.config().identifier);
         context.config_mut().identifier = identifier;
+    }
+    // The single-player edition is another program: its own WebView2 data and window place,
+    // its own name on the window.
+    if brand::SP {
+        let identifier = format!("{}-sp", context.config().identifier);
+        context.config_mut().identifier = identifier;
+        for window in &mut context.config_mut().app.windows {
+            window.title = brand::NAME.to_owned();
+        }
     }
     context
 }

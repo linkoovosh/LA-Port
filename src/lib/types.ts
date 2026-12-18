@@ -315,7 +315,7 @@ export interface Snapshot {
   /** The language the launcher's messages in this snapshot are in (src/i18n/locales.ts). */
   locale: string
   notice_accepted: boolean
-  brand: { name: string; team: string; site: string; site_label: string; source: string; platform: "windows" | "macos" | string }
+  brand: { name: string; team: string; site: string; site_label: string; source: string; platform: "windows" | "macos" | string; /** `sp`: the single-player launcher (no online, RP or MurCHAT); `mp`: the RP/MP launcher. */ edition?: "sp" | "mp"; /** The other edition was started on this PC. */ other_edition?: boolean }
   list: { status: "loading" | "error" | "ready"; error: string | null; items: Project[] }
   custom: Project[]
   selected: string | null
@@ -925,6 +925,7 @@ export type Action =
   | { type: "linko_settings_import"; path: string; apply: boolean; settings?: boolean; keys?: boolean; saves?: boolean }
   | { type: "linko_settings_export"; path: string; profile?: boolean }
   | { type: "clear_stale_caches" }
+  | { type: "open_other_edition" }
   | { type: "set_cache_autoclean"; on: boolean }
   | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }

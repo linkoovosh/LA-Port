@@ -31,6 +31,12 @@ export function Sidebar() {
   const site = useStore((s) => s.snap?.brand.site)
   const screenshot = useStore((s) => s.screenshot)
   const open = useStore((s) => s.open)
+  // The single-player launcher has no online page: playing with others is the RP/MP launcher's.
+  const sp = useStore((s) => s.snap?.brand.edition) === "sp"
+  const other = async () => {
+    const done = await run<{ opened: "program" | "page" }>({ type: "open_other_edition" })
+    if (done?.opened === "page") toast.message(t(sp ? "linko.edition.getMp" : "linko.edition.getSp"))
+  }
   return (
     <aside className="snow-cap flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar">
       <div data-tauri-drag-region="deep" className={cn("drag flex shrink-0 items-center px-4", mac ? "h-[78px] items-end pb-3" : "h-12")}>
@@ -38,7 +44,7 @@ export function Sidebar() {
       </div>
       <nav className="space-y-1 px-2 pt-1" aria-label={t("shell.nav.label")}>
         <NavItem icon={<Gamepad2 />} label={t("shell.nav.library")} active={view === "library"} onClick={() => setView("library")} />
-        <NavItem icon={<Globe />} label={t("shell.nav.online")} active={view === "online"} onClick={() => setView("online")} />
+        {!sp && <NavItem icon={<Globe />} label={t("shell.nav.online")} active={view === "online"} onClick={() => setView("online")} />}
         <NavItem icon={<Puzzle />} label={t("shell.nav.mods")} active={view === "mods"} onClick={() => setView("mods")} />
         <NavItem icon={<Keyboard />} label={t("shell.nav.keys")} active={view === "keys"} onClick={() => setView("keys")} />
         <NavItem icon={<Settings2 />} label={t("shell.nav.settings")} active={view === "settings"} onClick={() => setView("settings")} />
@@ -53,6 +59,11 @@ export function Sidebar() {
         <ReadyLine />
         <JobCard />
         {!screenshot && <UpdateCheck />}
+        {!screenshot && (
+          <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2" title={t(sp ? "linko.edition.toMpHint" : "linko.edition.toSpHint")} onClick={() => void other()}>
+            {sp ? <Globe className="size-4!" /> : <Gamepad2 className="size-4!" />} {t(sp ? "linko.edition.toMp" : "linko.edition.toSp")}
+          </Button>
+        )}
         {!screenshot && (
           <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2 text-accent-fg" onClick={() => void openUrl(SUPPORT_URL)}>
             <Heart className="size-4!" /> {t("linko.links.support")}

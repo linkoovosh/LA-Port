@@ -585,7 +585,21 @@ fn release_links_follow_the_brand() {
     );
 }
 
+/// Each edition takes only its own series: a release of the RP/MP launcher is none for the
+/// single-player one, and the other way round.
 #[cfg(test)]
+#[test]
+fn a_release_of_the_other_edition_is_not_this_ones() {
+    let (mine, others) = if crate::brand::SP {
+        ("launcher-sp-v0.1.2", "launcher-v0.8.30")
+    } else {
+        ("launcher-v0.8.30", "launcher-sp-v0.1.2")
+    };
+    assert!(launcher_version(mine).is_some());
+    assert_eq!(launcher_version(others), None);
+}
+
+#[cfg(all(test, not(feature = "sp")))]
 #[test]
 fn the_newest_launcher_release_is_found_among_the_builds_releases() {
     let release = |tag: &str, draft: bool, asset: &str| Release {
@@ -654,7 +668,7 @@ fn compares_stable_versions_numerically() {
     assert!(version("v0.3.0/other").is_none());
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "sp")))]
 #[test]
 fn the_system_s_asset_is_picked_from_a_release() {
     let release = Release {
