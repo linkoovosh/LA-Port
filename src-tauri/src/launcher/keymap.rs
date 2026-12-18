@@ -130,6 +130,9 @@ pub(crate) const GAME: &[GameControl] = &[
     control("horn", &[], "G", "car", When::Car),
     control("radio_wheel", &[], "none", "car", When::Car),
     control("headlights", &[], "H", "car", When::Car),
+    // Build 0.48.36: the hit out of the vehicle (the pad's X at the wheel) has a row of its own;
+    // the headlights' key presses B, the game's real headlights.
+    control("vehicle_melee", &[], "B", "car", When::Car),
     control("nitrous", &[], "N", "car", When::Car),
     control("left_stick_drag", &[], "none", "camera", When::Any),
     control("right_stick_drag", &[], "none", "camera", When::Any),
@@ -227,6 +230,7 @@ pub(crate) const CLASSIC: &[(&str, &str)] = &[
     ("horn", "G"),
     ("radio_wheel", "Q"),
     ("headlights", "H"),
+    ("vehicle_melee", "B"),
     ("nitrous", "N"),
     ("left_stick_drag", "MOUSE4"),
     ("right_stick_drag", "R, MOUSE5"),

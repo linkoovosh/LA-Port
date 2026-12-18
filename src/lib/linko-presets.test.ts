@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import buildContract from "../../src-tauri/linkoarts/f10-build-0.48.34.json"
+import buildContract from "../../src-tauri/linkoarts/f10-build-0.48.36.json"
 import { cardOf, DETAILS, LARP_8GB, LARP_BIG, LARP_SMALL, larpFrameGeneration, larpRecommended, framegenHere, mvfgRisky, notesFor, PRESETS, presetOf, recommendedFor, suggestedDetail, suggestedPreset, withPreset, withRecommended } from "./linko-presets"
 import type { LinkoMode, SystemInfo } from "./types"
 

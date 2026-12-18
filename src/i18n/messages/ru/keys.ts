@@ -149,6 +149,7 @@ export default {
       horn: "Гудок",
       radio_wheel: "Радио, меню машины",
       headlights: "Фары",
+      vehicle_melee: "Ближний бой в авто",
       nitrous: "Нитро (игровое, с газом)",
       left_stick_drag: "Головоломка: левый стик (удерживать)",
       right_stick_drag: "Головоломка: правый стик (удерживать)",

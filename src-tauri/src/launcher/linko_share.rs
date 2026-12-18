@@ -47,7 +47,7 @@ const HEAD: &str = "; LarpCity settings export (F10 menu). Share this file and i
 ; memory budgets. Unknown keys are ignored and invalid values skipped.\n";
 
 /// What the build reads from F10's files besides `[settings]`' options, as the build dumped it.
-const CONTRACT: &str = include_str!("../../linkoarts/f10-build-0.48.34.json");
+const CONTRACT: &str = include_str!("../../linkoarts/f10-build-0.48.36.json");
 
 /// A start option of F10 (larp's `settings::extra::STARTS`).
 #[derive(Debug, Deserialize)]

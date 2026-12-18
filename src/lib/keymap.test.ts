@@ -45,6 +45,13 @@ describe("clashes", () => {
     expect(clashesOf("rp.place", found).map((x) => x.id)).toEqual(["game.enter_vehicle"])
   })
 
+  it("the hit on foot and the hit out of the vehicle share B without a clash (build 0.48.36)", () => {
+    const found = clashes([b("game.jump", [0x42]), b("game.vehicle_melee", [0x42], { when: "car" }), b("game.headlights", [0x48], { when: "car" })])
+    expect(found).toEqual([])
+    // Another control put on B at the wheel is a clash still.
+    expect(clashes([b("game.vehicle_melee", [0x42], { when: "car" }), b("game.headlights", [0x42], { when: "car" })]).length).toBe(1)
+  })
+
   it("VISE's horn boost on E clashes at the wheel in single player; the nitro on Left Shift with crouch does not", () => {
     const LSHIFT = 0xa0
     const list = [

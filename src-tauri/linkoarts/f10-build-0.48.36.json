@@ -1,5 +1,5 @@
 {
- "build": "0.48.34",
+ "build": "0.48.36",
  "settings": [
   {
    "key": "language",
@@ -132,7 +132,7 @@
    "key": "upscaler",
    "section": "picture",
    "env": "LARP_UPSCALER",
-   "when": "reset",
+   "when": "start",
    "label": "Upscaler",
    "choices": [
     [
@@ -157,7 +157,7 @@
    "key": "upscaler_mode",
    "section": "picture",
    "env": "LARP_UPSCALER_SCALE",
-   "when": "reset",
+   "when": "start",
    "label": "Upscaler mode",
    "choices": [
     [
@@ -4119,6 +4119,14 @@
    "default": "H"
   },
   {
+   "key": "vehicle_melee",
+   "aliases": [],
+   "names": [
+    "vehicle_melee"
+   ],
+   "default": "B"
+  },
+  {
    "key": "nitrous",
    "aliases": [],
    "names": [
@@ -4390,6 +4398,10 @@
    "H"
   ],
   [
+   "vehicle_melee",
+   "B"
+  ],
+  [
    "nitrous",
    "N"
   ],
@@ -4445,6 +4457,8 @@
  "additions": [
   "radio_wheel",
   "headlights",
+  "vehicle_melee",
+  "nitrous",
   "left_stick_drag",
   "right_stick_drag",
   "flight_throttle_up",

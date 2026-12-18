@@ -83,7 +83,7 @@ const CLASSIC_KEYS: [string, string, number[], KeyBinding["when"]][] = [
   ["aim_key", "fight", [0x5a], "any"], ["handbrake", "car", [0x20], "car"], ["right_stick_mouse", "camera", [0x12], "any"],
   ["right_stick_up", "camera", [0x49], "any"], ["right_stick_down", "camera", [0x4b], "any"],
   ["right_stick_left", "camera", [0x4a], "any"], ["right_stick_right", "camera", [0x4c], "any"], ["walk", "move", [0x47], "any"],
-  ["horn", "car", [0x47], "car"], ["radio_wheel", "car", [0x51], "car"], ["headlights", "car", [0x48], "car"],
+  ["horn", "car", [0x47], "car"], ["radio_wheel", "car", [0x51], "car"], ["headlights", "car", [0x48], "car"], ["vehicle_melee", "car", [0x42], "car"],
   ["left_stick_drag", "camera", [0x05], "any"], ["right_stick_drag", "camera", [0x52, 0x06], "any"],
   ["flight_throttle_up", "air", [0x57, 0x6b], "air"], ["flight_throttle_down", "air", [0x53, 0x6d], "air"],
   ["flight_yaw_left", "air", [0x41, 0x67], "air"], ["flight_yaw_right", "air", [0x44, 0x69], "air"],

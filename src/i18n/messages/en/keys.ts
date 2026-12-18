@@ -149,6 +149,7 @@ export default {
       horn: "Horn",
       radio_wheel: "Radio, car menu",
       headlights: "Headlights",
+      vehicle_melee: "Melee in a vehicle",
       nitrous: "Nitrous (the game's, with the throttle)",
       left_stick_drag: "Puzzle: left stick (hold)",
       right_stick_drag: "Puzzle: right stick (hold)",

@@ -8,7 +8,8 @@
 //!   taken in at a start and given back at its end).
 //! - Of copies that differ, the newest counts; a copy whose bytes are those of the others is
 //!   never written, so a copy made here is no change the next round and nothing goes round in a
-//!   circle. Both sides write only on the player's action (the game on F10's Apply, the launcher
+//!   circle. Both sides write only on the player's action (the game as F10 takes a pick: at once
+//!   from build 0.48.36, on «Применить изменения» before it; the launcher
 //!   on a change in its window), as agreed with the build (0.48.33).
 //! - Every write is atomic: a new file in the same folder (`<name>.launcher.new`), put in place of
 //!   the old one; the game never reads half a file, and skips its own `.new` files as this one is
@@ -42,15 +43,16 @@ fn digest(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
-/// What the launcher itself last wrote to each file (its bytes' digest): a change found with
-/// these bytes is the launcher's own.
-static OWN: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+/// What the launcher itself last wrote to each file: its bytes' digest and the file's time and
+/// length right after. A change found with these bytes and that time is the launcher's own; the
+/// same bytes written again later (the game putting a value back) are the game's.
+static OWN: Mutex<Option<HashMap<PathBuf, (u64, Stamp)>>> = Mutex::new(None);
 
 fn note_own(file: &Path, bytes: &[u8]) {
     OWN.lock()
         .unwrap()
         .get_or_insert_with(HashMap::new)
-        .insert(file.to_path_buf(), digest(bytes));
+        .insert(file.to_path_buf(), (digest(bytes), stamp(file)));
 }
 
 fn is_own(file: &Path, bytes: &[u8]) -> bool {
@@ -58,7 +60,7 @@ fn is_own(file: &Path, bytes: &[u8]) -> bool {
         .unwrap()
         .as_ref()
         .and_then(|own| own.get(file))
-        .is_some_and(|d| *d == digest(bytes))
+        .is_some_and(|(d, at)| *d == digest(bytes) && *at == stamp(file))
 }
 
 /// Writes `bytes` to `file` atomically: a new file beside it, put in its place (a game reading it
@@ -403,6 +405,40 @@ mod tests {
         let (event, now) = look(&f, &files, &last);
         assert_eq!(event, Some(("launcher", "settings.ini".to_owned())));
         assert_eq!(read(&f[2], S), "a = 3\n");
+        let (event, _) = look(&f, &files, &now);
+        assert!(event.is_none(), "{event:?}");
+        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    }
+
+    /// Build 0.48.36: F10 writes its file at every pick, with no «Применить изменения». Picks made
+    /// one after another between two looks are one change, the last one's, everywhere; a pick
+    /// made while the launcher was copying the one before is seen at the next look.
+    #[test]
+    fn picks_taken_at_once_in_f10_reach_every_mode_and_the_last_one_counts() {
+        let f = folders("instant");
+        let files: Vec<PathBuf> = f
+            .iter()
+            .flat_map(|d| MODE_FILES.iter().map(move |m| part(d, m)))
+            .collect();
+        put(&f[0], S, "shadows = high\n");
+        let (_, mut last) = look(&f, &files, &HashMap::new());
+        // Three picks in the RP game before the launcher looks again.
+        for value in ["medium", "low", "off"] {
+            put(&f[2], S, &format!("shadows = {value}\n"));
+        }
+        let (event, now) = look(&f, &files, &last);
+        assert_eq!(event, Some(("game", "settings.ini".to_owned())));
+        for folder in &f {
+            assert_eq!(read(folder, S), "shadows = off\n");
+        }
+        last = now;
+        // A pick right after the copies (the launcher's stamps are of its own copies): told as
+        // the game's again, not taken for the launcher's own, and nothing goes back over it.
+        put(&f[2], S, "shadows = high\n");
+        let (event, now) = look(&f, &files, &last);
+        assert_eq!(event, Some(("game", "settings.ini".to_owned())));
+        assert_eq!(read(&f[0], S), "shadows = high\n");
+        assert_eq!(read(&f[2], S), "shadows = high\n");
         let (event, _) = look(&f, &files, &now);
         assert!(event.is_none(), "{event:?}");
         let _ = std::fs::remove_dir_all(f[0].parent().unwrap());

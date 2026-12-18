@@ -7,7 +7,8 @@ export const GAME_IDS = [
   "move_up", "move_down", "move_left", "move_right", "sprint", "jump", "reload", "enter_vehicle", "interact",
   "weapon_wheel", "cover", "crouch", "look_behind", "focus", "menu", "view", "dpad_up", "dpad_down", "dpad_left",
   "dpad_right", "shoot_key", "aim_key", "handbrake", "right_stick_mouse", "right_stick_up", "right_stick_down",
-  "right_stick_left", "right_stick_right", "walk", "horn", "radio_wheel", "headlights", "nitrous", "left_stick_drag",
+  "right_stick_left", "right_stick_right", "walk", "horn", "radio_wheel", "headlights", "vehicle_melee", "nitrous",
+  "left_stick_drag",
   "right_stick_drag", "flight_throttle_up", "flight_throttle_down", "flight_yaw_left", "flight_yaw_right",
   "flight_pitch_down", "flight_pitch_up", "flight_roll_left", "flight_roll_right", "flight_fire", "flight_gear",
 ] as const
@@ -50,7 +51,11 @@ export function otherKey(id: string): string {
  * Pairs that share a key on purpose: the nitro on Left Shift with Classic PC's crouch (Shift, the
  * left stick's click), which has nothing to do at the wheel.
  */
-const TOGETHER: readonly (readonly [string, string])[] = [["nitro", "game.crouch"]]
+const TOGETHER: readonly (readonly [string, string])[] = [
+  ["nitro", "game.crouch"],
+  // One button of the pad (X): the hit on foot and the hit out of the vehicle, each in its place.
+  ["game.jump", "game.vehicle_melee"],
+]
 
 function together(a: string, b: string): boolean {
   return TOGETHER.some(([x, y]) => (x === a && y === b) || (x === b && y === a))
