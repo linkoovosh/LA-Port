@@ -66,7 +66,6 @@ pub mod xefg;
 mod fsrfg;
 pub mod capture;
 pub mod console;
-pub mod antilag;
 pub mod copyback;
 #[cfg(feature = "diagnostics")]
 mod constcheck;
@@ -94,7 +93,6 @@ mod fillclose;
 mod formatviews;
 mod halves;
 mod host;
-pub mod nvapi;
 mod indirect;
 pub mod list;
 #[cfg(feature = "diagnostics")]

@@ -330,27 +330,6 @@ pub fn interface_area(client: [u32; 2], output: (u32, u32), _stage: (u32, u32)) 
 /// The whole client area, as [`picture_area`] gives areas.
 const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
-/// The exposure offset the settings ask for, EV as an `f32`'s bits; 0.0 until they ask.
-static EXPOSURE_ASKED: AtomicU32 = AtomicU32::new(0);
-
-/// Notes the exposure offset the settings ask for, in EV (0.0: none). LinkoArts 0.48.35 scaled
-/// the picture by it as it drew the first plane; this runtime's pass has no such step (the first
-/// plane is copied as it is), so nothing takes the value: see [`exposure_status`].
-pub fn ask_exposure(ev: f64) {
-    let ev = if ev.is_finite() { ev as f32 } else { 0.0 };
-    EXPOSURE_ASKED.store(ev.to_bits(), Ordering::Relaxed);
-}
-
-/// For the settings menu: how the exposure offset stands. Empty while none is asked for; asked
-/// for, that it is not there.
-pub fn exposure_status() -> String {
-    exposure_said(f32::from_bits(EXPOSURE_ASKED.load(Ordering::Relaxed)))
-}
-
-fn exposure_said(ev: f32) -> String {
-    if ev.abs() > 1e-4 { "Not there: this runtime has no exposure offset.".to_owned() } else { String::new() }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,14 +348,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// An exposure offset asked for is answered with its absence; none says nothing.
-    #[test]
-    fn an_exposure_ask_is_answered_with_its_absence() {
-        assert_eq!(exposure_said(0.0), "");
-        assert_eq!(exposure_said(-0.0), "");
-        assert!(exposure_said(0.5).starts_with("Not there: "));
-        assert!(exposure_said(-2.0).starts_with("Not there: "));
     }
 }
