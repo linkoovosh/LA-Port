@@ -1882,6 +1882,57 @@ mod tests {
         std::fs::remove_file(s.path).unwrap();
     }
 
+    /// The only test of this crate that switches `larp_core::i18n`: it puts
+    /// English back when it ends.
+    #[test]
+    fn a_language_chosen_in_the_menu_is_shown_at_once_and_saved() {
+        struct RestoreEnglish;
+        impl Drop for RestoreEnglish {
+            fn drop(&mut self) {
+                larp_core::i18n::set_language(Some("en"));
+            }
+        }
+        let _guard = RestoreEnglish;
+
+        let mut s = open_menu();
+        s.path = std::env::temp_dir().join(format!("larp-language-menu-{}.ini", std::process::id()));
+        let contents = "[picture]\nlanguage = default\n; keep\n";
+        std::fs::write(&s.path, contents).unwrap();
+        s.file = file::File::parse(contents);
+        s.opts = crate::settings::options(&s.path, &s.file);
+        let i = s.opts.iter().position(|o| o.def.target == Target::Language).unwrap();
+        // Were LARP_LANGUAGE set where the tests run, it would fix the option.
+        s.opts[i].env = None;
+        assert!(on_page(&s, PICTURE_PAGE).contains(&i));
+        assert_eq!(s.opts[i].when(false), When::Now);
+        assert_eq!(s.opts[i].text(None), "default (auto)");
+        let def = s.opts[i].def;
+        let pick = |tag: &str| -> Pick { Some(def.choices.iter().position(|c| c.text == tag).unwrap()) };
+        for tag in ["ru", "zh-TW", "en", "pt-BR"] {
+            let to = pick(tag);
+            change(&mut s, i, to);
+            assert_eq!(larp_core::i18n::language(), tag);
+            assert_eq!((s.opts[i].wanted, s.opts[i].running, s.opts[i].queued), (to, to, None));
+            let saved = std::fs::read_to_string(&s.path).unwrap();
+            assert_eq!(saved, format!("[picture]\nlanguage = {tag}\n; keep\n"));
+            let mut reread = crate::settings::options(&s.path, &file::File::parse(&saved));
+            reread[i].env = None;
+            assert_eq!(reread[i].written(), s.opts[i].written());
+            assert_eq!(larp_game::settings::language_tag(reread[i].written().unwrap()), Some(tag));
+        }
+        // What the start gives the layer from the saved file is that language.
+        larp_core::i18n::set_language(Some("en"));
+        crate::settings::ours(Target::Language, s.opts[i].written());
+        assert_eq!(larp_core::i18n::language(), "pt-BR");
+        // The environment's `auto` is a number that is no choice's: no tag.
+        assert_eq!(larp_game::settings::language_tag(-1.0), None);
+        // Back to default: saved as such; the file then names no language.
+        change(&mut s, i, None);
+        assert_eq!(std::fs::read_to_string(&s.path).unwrap(), contents);
+        assert_eq!(s.opts[i].written(), None);
+        std::fs::remove_file(&s.path).unwrap();
+    }
+
     #[test]
     fn neural_rendering_round_trips_launcher_and_f10_choices() {
         use crate::settings::options;

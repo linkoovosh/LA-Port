@@ -101,6 +101,10 @@ pub enum Target {
     StickSensitivity(Stick),
     /// How one of the pad's sticks answers small moves: 0 linear, 1 quadratic.
     StickCurve(Stick),
+    /// The language the layer's own texts are shown in (`larp_core::i18n`):
+    /// the value is its choice's, whose text is the language's tag
+    /// ([`language_tag`]); default follows the launch and the system.
+    Language,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -138,6 +142,7 @@ impl Target {
             Target::HdrPaperWhite => Some("150"),
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
+            Target::Language => Some("auto"),
             Target::StickCurve(_) => Some("linear"),
             Target::DrawScale
             | Target::CrowdDensity
@@ -177,7 +182,8 @@ impl Target {
             | Target::RainFix
             | Target::PerfAlerts
             | Target::StickSensitivity(_)
-            | Target::StickCurve(_) => false,
+            | Target::StickCurve(_)
+            | Target::Language => false,
         }
     }
 }
@@ -437,6 +443,69 @@ const HDR_LEVELS: &[Choice] = numbers![
 ];
 /// Nits for the interface's white on an HDR10 output (BT.2408 puts it at 203).
 const HDR_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 400, 500];
+/// The languages `larp_core::i18n` has a catalog for, by their tags, with
+/// the numbers larp 0.48 gave them (`tests/settings_catalog.rs` holds the
+/// list to the catalogs).
+const LANGUAGES: &[Choice] = &[
+    c("en", 0.0),
+    c("de", 1.0),
+    c("fr", 2.0),
+    c("pl", 3.0),
+    c("tr", 4.0),
+    c("zh-CN", 5.0),
+    c("zh-TW", 6.0),
+    c("es", 7.0),
+    c("pt-BR", 8.0),
+    c("ru", 9.0),
+    c("it", 10.0),
+];
+
+/// The tag of the language a [`Target::Language`] value stands for; none
+/// for a number that is no choice's (the environment's `auto`).
+pub fn language_tag(value: f64) -> Option<&'static str> {
+    LANGUAGES.iter().find(|c| c.value == value).map(|c| c.text)
+}
+
+/// The message key (`larp_core::i18n`) of a choice's text, or of an option's
+/// [`Target::layer_default`]; none for a number, a size or a technical name
+/// (`dlss`, `rcas`), which is shown as written. A language's choice is shown
+/// by its catalog's name instead (`larp_core::i18n::language_name`).
+pub fn choice_key(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "off" => "menu.choice.off",
+        "on" => "menu.choice.on",
+        "low" => "menu.choice.low",
+        "medium" => "menu.choice.medium",
+        "high" => "menu.choice.high",
+        "ultra" => "menu.choice.ultra",
+        "native" => "menu.choice.native",
+        "ultra quality" => "menu.choice.ultra_quality",
+        "quality" => "menu.choice.quality",
+        "balanced" => "menu.choice.balanced",
+        "performance" => "menu.choice.performance",
+        "ultra performance" => "menu.choice.ultra_performance",
+        "boost" => "menu.choice.boost",
+        "full" => "menu.choice.full",
+        "1 level down" => "menu.choice.1_level_down",
+        "2 levels down" => "menu.choice.2_levels_down",
+        "auto" => "menu.choice.auto",
+        "always" => "menu.choice.always",
+        "borderless" => "menu.choice.borderless",
+        "windowed" => "menu.choice.windowed",
+        "linear" => "menu.choice.linear",
+        "quadratic" => "menu.choice.quadratic",
+        "game" => "menu.choice.game",
+        "launcher" => "menu.choice.launcher",
+        "DLSS where the card has it, else FSR" => "menu.default.dlss_or_fsr",
+        _ => return None,
+    })
+}
+
+/// The message keys (`larp_core::i18n`) of an option's label and of what it
+/// does; the texts here are the English catalog's.
+pub fn message_keys(key: &str) -> (String, String) {
+    (format!("setting.{key}.label"), format!("setting.{key}.about"))
+}
 
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
@@ -452,6 +521,47 @@ const fn untested(
     when: When,
 ) -> Setting {
     Setting { key, page: Page::Untested, label, about, target: field(at, kind), choices, when, env: None }
+}
+
+/// Keys a `settings.ini` written by larp 0.48 (the LinkoArts build before it
+/// moved onto this table) may hold, each with the key the same option has
+/// here (old key, current key). Such a line is read, and saved again, under
+/// the current key (`larp_hle::settings`' file), so the player's value stays.
+///
+/// All but the last are the same field of the title's settings block, with
+/// the same values, under the name larp 0.48 gave it. `hdr_peak_nits` was
+/// the display's peak told to the title (`LARP_HDR_MAX_NITS`, which stays
+/// a variable here); `hdr_peak_brightness` is the title's own HDR peak
+/// setting. Both are the peak the HDR picture aims at, in nits, and every
+/// value of the old one (400 to 4000) is a value of the new one.
+pub const RENAMED_KEYS: &[(&str, &str)] = &[
+    ("object_detail_distance", "lod_scale"),
+    ("texture_distance_all", "tex_lod_scale_global"),
+    ("texture_distance_high_mat", "tex_lod_scale_mat_high"),
+    ("texture_distance_medium_mat", "tex_lod_scale_mat_med"),
+    ("texture_distance_low_mat", "tex_lod_scale_mat_low"),
+    ("texture_distance_buildings", "tex_lod_scale_buildings"),
+    ("texture_distance_objects", "tex_lod_scale_objects"),
+    ("texture_distance_hd_models", "tex_lod_scale_hd"),
+    ("texture_distance_lone_hd", "tex_lod_scale_orphan_hd"),
+    ("texture_distance_distant", "tex_lod_scale_lod"),
+    ("texture_distance_far_1", "tex_lod_scale_slod1"),
+    ("texture_distance_far_2", "tex_lod_scale_slod2"),
+    ("texture_distance_far_3", "tex_lod_scale_slod3"),
+    ("texture_distance_far_4", "tex_lod_scale_slod4"),
+    ("texture_upgrades_a_frame", "max_tex_upgrades_per_frame"),
+    ("decoration_texture_shift", "decoration_resolution_shift"),
+    ("texture_level_bias", "manual_mip_bias"),
+    ("people_texture_limit", "ped_max_texture_quality"),
+    ("people_props_texture_limit", "ped_prop_max_texture_quality"),
+    ("vehicle_texture_limit", "vehicle_max_texture_quality"),
+    ("weapon_texture_limit", "weapon_max_texture_quality"),
+    ("hdr_peak_nits", "hdr_peak_brightness"),
+];
+
+/// The current key of a renamed option's old key; none for any other key.
+pub fn renamed_key(key: &str) -> Option<&'static str> {
+    RENAMED_KEYS.iter().find(|(old, _)| *old == key).map(|&(_, new)| new)
 }
 
 /// Every option: those of the file and the menu in their order there, and
@@ -968,6 +1078,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "language",
+        page: Page::Picture,
+        label: "Language",
+        about: "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+        target: Target::Language,
+        choices: LANGUAGES,
+        when: When::Now,
+        env: Some("LARP_LANGUAGE"),
+    },
+    Setting {
         key: "left_stick_sensitivity",
         page: Page::Picture,
         label: "Left stick sensitivity",
@@ -1333,5 +1453,81 @@ mod tests {
             assert!(s.about.starts_with("Experimental"), "{key}");
             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
         }
+    }
+
+    #[test]
+    fn the_language_is_the_layers_own_live_option_with_its_variable() {
+        let def = SETTINGS.iter().find(|s| s.key == "language").unwrap();
+        assert_eq!((def.page, def.target, def.when), (Page::Picture, Target::Language, When::Now));
+        assert_eq!(def.env, Some("LARP_LANGUAGE"));
+        assert_eq!(def.target.layer_default(), Some("auto"));
+        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
+        assert!(def.label.len() < 32 && lines(def.about, 74) <= 2, "{}", def.about);
+        // A choice's text is the language's tag and its number the one larp 0.48 wrote.
+        let choices: Vec<(&str, f64)> = def.choices.iter().map(|c| (c.text, c.value)).collect();
+        assert_eq!(
+            choices,
+            [
+                ("en", 0.0), ("de", 1.0), ("fr", 2.0), ("pl", 3.0), ("tr", 4.0), ("zh-CN", 5.0),
+                ("zh-TW", 6.0), ("es", 7.0), ("pt-BR", 8.0), ("ru", 9.0), ("it", 10.0),
+            ]
+        );
+        for c in def.choices {
+            assert_eq!(language_tag(c.value), Some(c.text));
+        }
+        // The environment's `auto` and anything else that is no choice's number.
+        for v in [-1.0, 0.5, 11.0, f64::NAN] {
+            assert_eq!(language_tag(v), None, "{v}");
+        }
+        // Beside the layer's other options for what it shows itself.
+        let at = |key| SETTINGS.iter().position(|s| s.key == key).unwrap();
+        assert_eq!(at("language"), at("perf_alerts") + 1);
+    }
+
+    #[test]
+    fn a_renamed_key_leads_to_an_option_and_its_old_key_is_no_option() {
+        for (n, &(old, new)) in RENAMED_KEYS.iter().enumerate() {
+            assert!(SETTINGS.iter().any(|s| s.key == new), "{new} is no option");
+            assert!(SETTINGS.iter().all(|s| s.key != old), "{old} is still an option");
+            assert_eq!(renamed_key(old), Some(new));
+            assert_eq!(renamed_key(new), None, "{new} is renamed again");
+            assert!(RENAMED_KEYS[n + 1..].iter().all(|o| o.0 != old), "{old} twice");
+        }
+        assert_eq!(renamed_key("lod_scale"), None);
+        assert_eq!(renamed_key("object_detail_distance"), Some("lod_scale"));
+    }
+
+    #[test]
+    fn a_value_of_the_old_hdr_peak_is_a_value_of_the_titles() {
+        // larp 0.48's `hdr_peak_nits` choices, in nits as these are.
+        let def = SETTINGS.iter().find(|s| s.key == "hdr_peak_brightness").unwrap();
+        assert_eq!(renamed_key("hdr_peak_nits"), Some(def.key));
+        for nits in [400.0, 600.0, 800.0, 1000.0, 1500.0, 2000.0, 4000.0] {
+            assert!(def.choices.iter().any(|c| c.value == nits && c.text.parse() == Ok(nits)), "{nits}");
+        }
+    }
+
+    #[test]
+    fn a_worded_choice_or_default_has_a_message_key_and_a_number_or_name_none() {
+        // Shown as written: numbers, sizes, ratios and the techniques' own names.
+        let plain = |t: &str| {
+            t.chars().all(|c| c.is_ascii_digit() || "+-./%x".contains(c))
+                || matches!(t, "dlss" | "fsr" | "xess" | "rcas" | "cas")
+        };
+        for s in SETTINGS {
+            if s.target == Target::Language {
+                // By the catalog's name, not a message.
+                assert!(s.choices.iter().all(|c| choice_key(c.text).is_none()), "{}", s.key);
+                assert_eq!(choice_key(s.target.layer_default().unwrap()), Some("menu.choice.auto"));
+                continue;
+            }
+            for text in s.choices.iter().map(|c| c.text).chain(s.target.layer_default()) {
+                match choice_key(text) {
+                    Some(key) => assert!(key.starts_with("menu.") && !plain(text), "{}: {text}", s.key),
+                    None => assert!(plain(text), "{}: `{text}` has no message key", s.key),
+                }
+            }
+        }
+        assert_eq!(message_keys("upscaler"), ("setting.upscaler.label".to_owned(), "setting.upscaler.about".to_owned()));
     }
 }

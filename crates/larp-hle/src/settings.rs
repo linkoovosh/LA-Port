@@ -305,6 +305,19 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => parse_panel_scale_env(&text),
         Target::HdrPaperWhite => larp_gpu::hdr::parse_paper_white(&text).map(f64::from),
+        // A language `larp_core::i18n` knows, by its tag, an alias or a
+        // longer tag (`ru-RU`), or the system's (`auto`, `system`): a number
+        // that is no choice's, so that no tag is given ([`ours`]).
+        Target::Language => {
+            let tag = text.trim();
+            if tag.eq_ignore_ascii_case("auto") || tag.eq_ignore_ascii_case("system") {
+                Some(-1.0)
+            } else {
+                larp_core::i18n::language_tag(tag)
+                    .and_then(|tag| s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(tag)))
+                    .map(|c| c.value)
+            }
+        }
     };
     match value {
         Some(v) => Some((text.trim().to_owned(), v)),
@@ -376,6 +389,11 @@ fn ours(target: Target, value: Option<f64>) {
             use larp_gpu::overlay::advisor;
             advisor::set_mode(advisor::Mode::from_setting(value));
         }
+        // The chosen language's tag; none (the default, or the environment's
+        // `auto`) is the system's language.
+        Target::Language => {
+            larp_core::i18n::set_language(value.and_then(larp_game::settings::language_tag));
+        }
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -424,6 +442,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::ScreenEffect(_)
         | Target::DrawScale
         | Target::PanelScale
+        | Target::Language
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
     }
@@ -530,7 +549,11 @@ pub fn load(path: PathBuf) {
     let file = file::File::parse(&text);
     let opts = options(&path, &file);
     for o in &opts {
-        ours(o.def.target, o.written());
+        // With no language in the file or the environment, the one chosen
+        // at the launch (`larp_core::i18n::initialize`) stays.
+        if o.def.target != Target::Language || o.written().is_some() {
+            ours(o.def.target, o.written());
+        }
         if o.def.key == "frame_rate" {
             larp_gpu::frame::configure_fps(o.written().map(|v| v.round() as u32));
             note_frame_cap(o.written());
@@ -844,7 +867,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
-            | Target::PerfAlerts => None,
+            | Target::PerfAlerts
+            | Target::Language => None,
         }
     }
 }
@@ -890,7 +914,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
-            | Target::PerfAlerts => {}
+            | Target::PerfAlerts
+            | Target::Language => {}
         }
     }
 }
@@ -1591,6 +1616,42 @@ mod tests {
         let mode = opts.iter_mut().find(|o| o.def.target == Target::UpscalerScale).unwrap();
         mode.env = Some(("0.5".into(), 0.5));
         assert_eq!(mode.written(), Some(0.5));
+    }
+
+    #[test]
+    fn a_settings_file_of_larp_0_48_keeps_its_renamed_options_values() {
+        let file = file::File::parse(
+            "[picture]\nhdr_peak_nits = 1500\nlanguage = pt-BR\n\n[untested]\nobject_detail_distance = 2\ntexture_distance_far_1 = 16\nvehicle_texture_limit = ultra\ntexture_level_bias = -0.5\n",
+        );
+        let mut opts = options(Path::new("settings.ini"), &file);
+        for (key, value) in [
+            ("hdr_peak_brightness", 1500.0),
+            ("language", 8.0),
+            ("lod_scale", 2.0),
+            ("tex_lod_scale_slod1", 16.0),
+            ("vehicle_max_texture_quality", 3.0),
+            ("manual_mip_bias", -0.5),
+        ] {
+            let opt = opts.iter_mut().find(|o| o.def.key == key).unwrap();
+            opt.env = None;
+            assert_eq!(opt.written(), Some(value), "{key}");
+        }
+        assert_eq!(opts.iter().filter(|o| o.wanted.is_some()).count(), 6);
+    }
+
+    #[test]
+    fn the_language_is_read_from_the_file_by_its_tag_in_any_case() {
+        let def = SETTINGS.iter().find(|d| d.target == Target::Language).unwrap();
+        assert_eq!(parse(def, "default"), Some(None));
+        for (n, choice) in def.choices.iter().enumerate() {
+            assert_eq!(parse(def, choice.text), Some(Some(n)));
+            assert_eq!(parse(def, &choice.text.to_ascii_uppercase()), Some(Some(n)));
+            assert_eq!(larp_game::settings::language_tag(choice.value), Some(choice.text));
+        }
+        assert_eq!(parse(def, "klingon"), None);
+        assert!(!def.target.in_block());
+        assert_eq!(ours_status(def), "");
+        assert!(file::default_text().contains("\nlanguage = default\n"));
     }
 
     #[test]

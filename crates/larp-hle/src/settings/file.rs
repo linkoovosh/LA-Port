@@ -44,7 +44,14 @@ impl File {
         File {
             bom,
             newline: if text.contains("\r\n") { "\r\n" } else { "\n" },
-            lines: text.lines().map(str::to_owned).collect(),
+            lines: text
+                .lines()
+                .map(|l| match entry(l).and_then(|(k, _)| larp_game::settings::renamed_key(k).map(|new| (k, new))) {
+                    // An option's old key is read, and saved again, as its current one.
+                    Some((old, new)) => l.replacen(old, new, 1),
+                    None => l.to_owned(),
+                })
+                .collect(),
         }
     }
 
@@ -184,4 +191,61 @@ pub(super) fn default_text() -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_key_is_read_and_saved_as_the_current_one() {
+        // A settings.ini larp 0.48 wrote, read by this table.
+        let old = "; mine\r\n[untested]\r\ntexture_distance_buildings = 0.75 ; near\r\n  object_detail_distance=2\r\n\r\n[picture]\r\nhdr_peak_nits = 1000\r\nreflex = boost\r\n";
+        let mut file = File::parse(old);
+        let entries: Vec<(&str, &str)> = file.entries().map(|e| (e.key, e.value)).collect();
+        assert_eq!(
+            entries,
+            [
+                ("tex_lod_scale_buildings", "0.75"),
+                ("lod_scale", "2"),
+                ("hdr_peak_brightness", "1000"),
+                ("reflex", "boost"),
+            ]
+        );
+        assert_eq!(file.strays().count(), 0);
+        // Saved, every such line has its current key and nothing else of it changed.
+        assert_eq!(
+            file.text(),
+            "; mine\r\n[untested]\r\ntex_lod_scale_buildings = 0.75 ; near\r\n  lod_scale=2\r\n\r\n[picture]\r\nhdr_peak_brightness = 1000\r\nreflex = boost\r\n"
+        );
+        // A change from the menu replaces that line: no second one for the key.
+        file.set("tex_lod_scale_buildings", "1", Page::Untested);
+        file.set("hdr_peak_brightness", "default", Page::Picture);
+        let entries: Vec<(&str, &str)> = file.entries().map(|e| (e.key, e.value)).collect();
+        assert_eq!(
+            entries,
+            [
+                ("tex_lod_scale_buildings", "1"),
+                ("lod_scale", "2"),
+                ("hdr_peak_brightness", "default"),
+                ("reflex", "boost"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_current_key_and_a_comment_naming_an_old_one_stay_as_written() {
+        let text = "[untested]\n; object_detail_distance = 2 was mine\nlod_scale = 1.5\nmanual_mip_bias = -1\n";
+        assert_eq!(File::parse(text).text(), text);
+    }
+
+    #[test]
+    fn every_renamed_key_is_read_as_its_option() {
+        for &(old, new) in larp_game::settings::RENAMED_KEYS {
+            let file = File::parse(&format!("{old} = default\n"));
+            let keys: Vec<&str> = file.entries().map(|e| e.key).collect();
+            assert_eq!(keys, [new], "{old}");
+            assert!(SETTINGS.iter().any(|s| s.key == new && !s.at_launch()), "{new} is not read from the file");
+        }
+    }
 }
