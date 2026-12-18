@@ -1109,3 +1109,7 @@ mod sampler {
         }
     }
 }
+
+/// Held by the tests that show or hide in the corner.
+#[cfg(test)]
+pub(super) static CORNER_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
