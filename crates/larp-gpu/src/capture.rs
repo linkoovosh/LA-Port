@@ -22,6 +22,13 @@ pub(crate) fn folder() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
+/// Whether frames are captured (`LARP_CAPTURE` names a folder): without
+/// it the capture key ([`key`]) has nothing to do, so input can leave the
+/// key alone.
+pub fn on() -> bool {
+    folder().is_some()
+}
+
 /// With `LARP_CAPTURE_SCENE=1`, read back the rendered scene plane directly
 /// instead of the swap-chain back buffer (avoids occluded swap-chain reads).
 pub(crate) fn scene_only() -> bool {

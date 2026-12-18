@@ -229,8 +229,9 @@ pub fn missing(upscaler: u32, why: &str) {
 /// Asks for a render size of `scale` of the output size (see
 /// [`render_size`]); from any thread, taken at the title's frame
 /// reset. None follows the console, including after an F10 reset.
-pub fn ask_scale(scale: Option<f64>) {
-    ASKED_SCALE.store(scale.map_or(DEFAULT, |value| (value as f32).to_bits()), Relaxed);
+/// Takes a plain `f64` as well as an `Option<f64>`.
+pub fn ask_scale(scale: impl Into<Option<f64>>) {
+    ASKED_SCALE.store(scale.into().map_or(DEFAULT, |value| (value as f32).to_bits()), Relaxed);
 }
 
 /// The title's frame reset is hooked ([`resetting`] is called from it) and

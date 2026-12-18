@@ -2340,7 +2340,7 @@ mod device_startup_tests {
 }
 
 // Reject WARP even when a driver reports it without the software flag.
-fn hardware_adapter(desc: &DXGI_ADAPTER_DESC1) -> bool {
+pub(crate) fn hardware_adapter(desc: &DXGI_ADAPTER_DESC1) -> bool {
     desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
         && (desc.VendorId, desc.DeviceId) != (0x1414, 0x8c)
 }
@@ -19480,6 +19480,42 @@ pub fn window_input(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lp
     WINDOW_INPUT.get().and_then(|f| f(hwnd, message, wparam, lparam))
 }
 
+/// What the runtime (`larp-hle`) does with a message of the layer's own window, the one it
+/// presents in when the title made none: true when it took the message, which then goes no
+/// further. (The title's own window is `larp-hle`'s to pass on: its procedure there calls the
+/// same handler itself.)
+pub type WindowMessageHandler = fn(*mut std::ffi::c_void, u32, usize, isize) -> bool;
+
+static ON_PRESENTER_MESSAGE: std::sync::atomic::AtomicPtr<()> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+#[inline]
+fn decode_presenter_message_handler(raw: *mut ()) -> Option<WindowMessageHandler> {
+    if raw.is_null() {
+        None
+    } else {
+        // SAFETY: `ON_PRESENTER_MESSAGE` only stores null or a valid
+        // `WindowMessageHandler` function pointer cast to `*mut ()`.
+        Some(unsafe { std::mem::transmute::<*mut (), WindowMessageHandler>(raw) })
+    }
+}
+
+/// Atomically installs (or clears) the handler of the layer's own window's messages, returning
+/// any previously installed handler. Until one is installed the window's procedure is as it
+/// was ([`window_input`] and the default handling).
+pub fn on_presenter_message(handler: Option<WindowMessageHandler>) -> Option<WindowMessageHandler> {
+    let next = handler.map_or(std::ptr::null_mut(), |f| f as *mut ());
+    decode_presenter_message_handler(ON_PRESENTER_MESSAGE.swap(next, Ordering::AcqRel))
+}
+
+/// Gives a message of the layer's own window to the handler installed with
+/// [`on_presenter_message`]: true when it took the message, false when it did not or none is
+/// installed.
+pub fn dispatch_presenter_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> bool {
+    decode_presenter_message_handler(ON_PRESENTER_MESSAGE.load(Ordering::Acquire))
+        .is_some_and(|handler| handler(hwnd, message, wparam, lparam))
+}
+
 /// A window of the given client size, owned by its own message thread.
 fn window(width: u32, height: u32) -> windows::core::Result<HWND> {
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -19518,6 +19554,10 @@ extern "system" fn window_proc(
     if let Some(handled) = window_input(hwnd.0, message, wparam.0, lparam.0) {
         return LRESULT(handled);
     }
+    if dispatch_presenter_message(hwnd.0, message, wparam.0, lparam.0) {
+        // A handled WM_SETCURSOR must return TRUE to stop child-window fallback.
+        return LRESULT(isize::from(message == WM_SETCURSOR));
+    }
     // SAFETY: the default handling for our window.
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
@@ -19551,19 +19591,49 @@ fn startup_borderless(asked: u8, env_mode: Option<&str>) -> bool {
 /// exists it is remembered for startup; after, it switches live on the
 /// window's own thread.
 pub fn ask_display_mode(borderless: bool) {
-    let asked = if borderless { ASKED_BORDERLESS } else { ASKED_WINDOWED };
+    let _ = set_borderless(borderless);
+}
+
+/// [`ask_display_mode`], saying whether the switch is made at once: true when the window the
+/// picture is shown in was told (it switches on its own thread, as Alt+Enter does), false when
+/// there is none yet and the mode is only remembered for when it is made.
+pub fn set_borderless(on: bool) -> bool {
+    let asked = if on { ASKED_BORDERLESS } else { ASKED_WINDOWED };
     DISPLAY_ASKED.store(asked, Ordering::Release);
     let hwnd = SHOWN_IN.load(Ordering::Acquire);
-    if hwnd != 0 {
-        // SAFETY: posts to our presentation window; handled on its own thread (`alt_enter`).
-        let _ = unsafe {
-            PostMessageW(
-                Some(HWND(hwnd as *mut std::ffi::c_void)),
-                WM_APP_BORDERLESS,
-                WPARAM(usize::from(asked)),
-                LPARAM(0),
-            )
-        };
+    if hwnd == 0 {
+        return false;
+    }
+    // SAFETY: posts to our presentation window; handled on its own thread (`alt_enter`).
+    unsafe {
+        PostMessageW(
+            Some(HWND(hwnd as *mut std::ffi::c_void)),
+            WM_APP_BORDERLESS,
+            WPARAM(usize::from(asked)),
+            LPARAM(0),
+        )
+    }
+    .is_ok()
+}
+
+/// What follows a switch of the shown window by Alt+Enter, given whether it is now borderless
+/// (`larp-hle`'s settings keep the mode, so the menu's row shows it and the next start opens in
+/// it). Only the key calls it: the settings' own switch ([`set_borderless`],
+/// [`ask_display_mode`]) and the start's do not.
+static ON_ALT_ENTER: OnceLock<fn(bool)> = OnceLock::new();
+
+/// Sets what Alt+Enter's switch is followed by (once; later calls change nothing).
+pub fn on_alt_enter(switched: fn(bool)) {
+    let _ = ON_ALT_ENTER.set(switched);
+}
+
+/// Gives `switched` what the window is after the key's switch: borderless while [`WINDOWED`]
+/// keeps how it was before. A switch that could not be made leaves `WINDOWED` as it was, so the
+/// mode reported is the unchanged one.
+fn report_key_switch(switched: Option<&fn(bool)>) {
+    if let Some(switched) = switched {
+        let borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        switched(borderless);
     }
 }
 
@@ -19720,7 +19790,10 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         return false;
     }
     if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
+        // On the window's own thread and synchronous: `WINDOWED` is as the
+        // switch left it before this returns.
         switch_borderless(HWND(hwnd));
+        report_key_switch(ON_ALT_ENTER.get());
     }
     true
 }
@@ -21856,5 +21929,107 @@ mod removal_report_tests {
         assert_eq!(plane_range(partial, shape), Some(partial));
         assert_eq!(plane_range(crate::barriers::WHOLE, shape), Some([0, 4, 0, 3, 0, 2]));
         assert_eq!(plane_range([3, 2, 0, 1, 0, 1], shape), None);
+    }
+}
+
+#[cfg(test)]
+mod presenter_message_tests {
+    use std::ffi::c_void;
+    use std::sync::Mutex;
+
+    use super::{WM_LBUTTONDOWN, WM_MOUSEMOVE, WindowMessageHandler, dispatch_presenter_message, on_presenter_message};
+
+    static RECORDED: Mutex<Vec<(usize, u32, usize, isize)>> = Mutex::new(Vec::new());
+
+    /// Takes every message but `WM_MOUSEMOVE`, recording each.
+    fn test_handler(hwnd: *mut c_void, message: u32, wparam: usize, lparam: isize) -> bool {
+        RECORDED.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd as usize, message, wparam, lparam));
+        message != WM_MOUSEMOVE
+    }
+
+    /// The only test that installs a handler: no handler takes nothing; an installed one gets
+    /// each message and says whether it took it; installing returns the one before.
+    #[test]
+    fn messages_go_to_the_installed_handler_and_to_none_without_one() {
+        let before = on_presenter_message(None);
+        RECORDED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let window = 0x5050usize as *mut c_void;
+        assert!(!dispatch_presenter_message(window, WM_LBUTTONDOWN, 1, 2));
+        assert!(RECORDED.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+
+        assert!(on_presenter_message(Some(test_handler)).is_none());
+        assert!(dispatch_presenter_message(window, WM_LBUTTONDOWN, 0x11, 0x22));
+        assert!(!dispatch_presenter_message(window, WM_MOUSEMOVE, 0x55, 0x66));
+        assert_eq!(
+            *RECORDED.lock().unwrap_or_else(|e| e.into_inner()),
+            vec![(0x5050, WM_LBUTTONDOWN, 0x11, 0x22), (0x5050, WM_MOUSEMOVE, 0x55, 0x66)]
+        );
+
+        let removed = on_presenter_message(before);
+        assert!(removed.is_some_and(|f| std::ptr::fn_addr_eq(f, test_handler as WindowMessageHandler)));
+        RECORDED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        if before.is_none() {
+            assert!(!dispatch_presenter_message(window, WM_LBUTTONDOWN, 1, 2));
+            assert!(RECORDED.lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod alt_enter_report_tests {
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    use super::{WINDOWED, WINDOWPLACEMENT, Windowed, report_key_switch};
+
+    /// What the callback was last given: 0 nothing, 1 windowed, 2 borderless.
+    static GIVEN: AtomicU8 = AtomicU8::new(0);
+
+    fn record(borderless: bool) {
+        GIVEN.store(if borderless { 2 } else { 1 }, Ordering::SeqCst);
+    }
+
+    fn set_windowed(was: Option<Windowed>) {
+        *WINDOWED.lock().unwrap_or_else(|e| e.into_inner()) = was;
+    }
+
+    fn a_window_before() -> Windowed {
+        Windowed {
+            hwnd: 1,
+            style: 0,
+            ex_style: 0,
+            placement: WINDOWPLACEMENT::default(),
+            topmost: false,
+            letterboxed: false,
+            monitor: 0,
+        }
+    }
+
+    /// The only test that writes `WINDOWED`. The callback gets the mode the window ended in:
+    /// borderless after a switch to it, windowed after the way back, the unchanged mode after
+    /// a switch that could not be made, and nothing is called without one.
+    #[test]
+    fn the_key_switch_reports_the_resulting_mode() {
+        let switched: fn(bool) = record;
+        // Windowed -> borderless succeeded: `WINDOWED` keeps how it was.
+        set_windowed(Some(a_window_before()));
+        report_key_switch(Some(&switched));
+        let to_borderless = GIVEN.load(Ordering::SeqCst);
+        // Borderless -> windowed succeeded: `WINDOWED` is empty again.
+        set_windowed(None);
+        report_key_switch(Some(&switched));
+        let to_windowed = GIVEN.load(Ordering::SeqCst);
+        // Windowed -> borderless failed (place or monitor unknown): still empty.
+        GIVEN.store(0, Ordering::SeqCst);
+        report_key_switch(Some(&switched));
+        let after_failure = GIVEN.load(Ordering::SeqCst);
+        // No callback registered: nothing to call.
+        GIVEN.store(0, Ordering::SeqCst);
+        report_key_switch(None);
+        let unregistered = GIVEN.load(Ordering::SeqCst);
+        set_windowed(None);
+        assert_eq!(to_borderless, 2);
+        assert_eq!(to_windowed, 1);
+        assert_eq!(after_failure, 1, "a failed switch reports the unchanged (windowed) mode");
+        assert_eq!(unregistered, 0);
     }
 }

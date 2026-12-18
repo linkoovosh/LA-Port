@@ -24,6 +24,11 @@ pub mod wine;
 pub use config::Config;
 pub use policy::{PolicyError, ensure_outside_repo};
 
+/// The native output size (other than the title's 16:9 sizes) the runner chose and verified
+/// before GPU startup; unset while the title presents at one of its own sizes. Set once, by the
+/// runner only: nothing in the libraries sets it.
+pub static NATIVE_OUTPUT: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+
 /// Temporary test directory. Never remove a pre-existing folder.
 #[cfg(test)]
 struct Scratch(std::path::PathBuf);

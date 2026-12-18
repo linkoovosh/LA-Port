@@ -1829,7 +1829,7 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
             && (!prior_draws().is_empty() || !prior_quads().is_empty());
         let predict_list = plan.cuts || (plan.siblings && !prior_draws().is_empty());
         if lazy && !replay_drawn && !predict_list {
-            set_worker_phase(&HOLD, true);
+            begin_startup();
             tracing::info!(drawn = prior_draws().len(), "pipelines: selective startup for lazy compilation");
             progress(baseline);
         } else {
@@ -1922,7 +1922,7 @@ fn select_lazy(
 /// add only bounded base keys before loading any shader containers.
 fn listed(lazy: bool, replay_drawn: bool, plan: Predictions, baseline: ProgressCounts) {
     let listing = Listing::begin(&LISTING);
-    set_worker_phase(&HOLD, true);
+    begin_startup();
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(move || {
         let _listing = listing;
         let began = Instant::now();
@@ -2091,8 +2091,33 @@ pub(super) fn startup_active() -> bool {
     HOLD.load(Ordering::Relaxed)
 }
 
+/// When the startup hold began and when it ended, each set once a process (the hold is held
+/// once) and read only by [`input_given_at`].
+static HOLD_BEGAN: OnceLock<Instant> = OnceLock::new();
+static HOLD_ENDED: OnceLock<Instant> = OnceLock::new();
+
+/// Begins the startup hold, noting the moment.
+fn begin_startup() {
+    set_worker_phase(&HOLD, true);
+    let _ = HOLD_BEGAN.set(Instant::now());
+}
+
+/// `super::input_given_at`, given whether the render-phase wait is installed.
+pub(super) fn input_given_at(phase_wait_installed: bool) -> Option<Instant> {
+    input_given(phase_wait_installed, HOLD_BEGAN.get().copied(), HOLD_ENDED.get().copied())
+}
+
+/// The title's input is held by the startup hold unless the render-phase wait is installed
+/// (`super::gate_menu_input`): with it the title has its input from the hold's begin, without
+/// it from the hold's end.
+fn input_given(phase_wait_installed: bool, began: Option<Instant>, ended: Option<Instant>) -> Option<Instant> {
+    if phase_wait_installed { began } else { began.and(ended) }
+}
+
 fn end_startup() {
     set_worker_phase(&HOLD, false);
+    // After the hold is over, so whoever sees the moment also sees input given.
+    let _ = HOLD_ENDED.set(Instant::now());
     if let Some(observer) = super::PSO_OBSERVER.get() {
         (observer.drained)();
     }
@@ -3788,6 +3813,21 @@ fn say_drained() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The title has its input from the hold's end where the hold keeps it back, from the
+    /// hold's begin where the render-phase wait is installed and it does not; never before a
+    /// hold began.
+    #[test]
+    fn input_is_given_at_the_holds_end_or_its_begin_with_the_phase_wait() {
+        let began = Instant::now();
+        let ended = began + Duration::from_secs(40);
+        assert_eq!(input_given(false, None, None), None);
+        assert_eq!(input_given(true, None, None), None);
+        assert_eq!(input_given(false, Some(began), None), None);
+        assert_eq!(input_given(false, Some(began), Some(ended)), Some(ended));
+        assert_eq!(input_given(true, Some(began), None), Some(began));
+        assert_eq!(input_given(true, Some(began), Some(ended)), Some(began));
+    }
 
     #[test]
     fn world_wait_is_bounded_and_marks_slow() {

@@ -414,6 +414,14 @@ pub(crate) fn policy() -> &'static HostPolicy {
     HOST.get().unwrap_or_else(|| &UNSELECTED)
 }
 
+/// The host card's driver version as DXGI gives it, when the card is a native Blackwell one
+/// (the only card it is queried for); `None` for any other, under Wine, and before a host is
+/// selected. For `crate::lastrun`'s question about an old driver.
+pub(crate) fn blackwell_driver() -> Option<u64> {
+    let policy = policy();
+    (policy.family == GpuFamily::NvidiaBlackwell).then_some(policy.driver_version).flatten()
+}
+
 /// Before any worker, heap probe or cache key (vodka-rdna 830c64b, 48f5910).
 pub(crate) fn init(
     vendor_id: u32,
@@ -1166,6 +1174,16 @@ mod tests {
             ),
             ("host.rs", "let wine = on_wine();"),
             ("host.rs", "let wine = on_wine();"),
+            // The settings' description of the hardware (`larp_hle`'s recommendation reads it):
+            // its own names for the card's maker and the system, selecting nothing here.
+            ("hwinfo.rs", "Nvidia,"),
+            ("hwinfo.rs", "Amd,"),
+            ("hwinfo.rs", "Intel,"),
+            ("hwinfo.rs", "0x10DE => Self::Nvidia,"),
+            ("hwinfo.rs", "0x1002 | 0x1022 => Self::Amd,"),
+            ("hwinfo.rs", "0x8086 => Self::Intel,"),
+            ("hwinfo.rs", "pub const fn on_wine(self) -> bool {"),
+            ("hwinfo.rs", "if crate::host::on_wine() {"),
             ("nvprofile.rs", "if crate::host::on_wine() {"),
             ("pipeline/blobs.rs", "if !crate::host::on_wine() {"),
             (

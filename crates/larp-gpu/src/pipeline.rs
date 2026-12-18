@@ -1359,6 +1359,12 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
     blobs::use_pipeline_cache(dir);
 }
 
+/// The folder the compiled pipelines are kept in ([`use_pipeline_cache`]), if one was given
+/// (`crate::lastrun` keeps its file beside it).
+pub(crate) fn kept_dir() -> Option<&'static std::path::PathBuf> {
+    blobs::dir()
+}
+
 /// The title's watchdog heartbeat is at `at` (`larp_loader::watchdog_heartbeat`):
 /// while the title's threads wait for pipelines it is fed ([`make`]).
 pub fn feed_watchdog_at(at: usize) {
@@ -1381,6 +1387,16 @@ fn gate_menu_input(startup: bool, phase_wait_installed: bool) -> bool {
 /// compilation still uses its full startup worker pool until the queue drains.
 pub fn holding_input() -> bool {
     gate_menu_input(make::startup_active(), PHASE_WAIT_INSTALLED.load(Ordering::Acquire))
+}
+
+/// When the title got its input, for whoever counts from that moment (`larp_hle`'s input
+/// script): `None` until the title's first creation of a pipeline begins the startup hold. Then,
+/// where the hold keeps input from the title ([`holding_input`]: no render-phase wait is
+/// installed), `None` while it does and the moment it ended after; where it does not (the
+/// render-phase wait is installed, and [`holding_input`] is false throughout), the moment the
+/// hold began. Once `Some`, [`holding_input`] reads false.
+pub fn input_given_at() -> Option<std::time::Instant> {
+    make::input_given_at(PHASE_WAIT_INSTALLED.load(Ordering::Acquire))
 }
 
 pub(crate) fn startup_active() -> bool {

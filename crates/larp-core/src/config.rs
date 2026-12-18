@@ -1,7 +1,7 @@
 //! Where the user's files live: each from its environment variable, else
 //! the default.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -46,6 +46,24 @@ fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
     ensure_outside_repo(&dir)?;
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     Ok(dir)
+}
+
+/// The path variable `name`, read as [`env_path_value`] reads a value: `None` when unset, or
+/// empty once its spaces and quotes are gone.
+pub fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).and_then(|v| env_path_value(&v))
+}
+
+/// An environment value as a path: surrounding spaces and quotes go, as cmd
+/// keeps them (`set LARP_CONTROLS_INI="D:\my folder\controls.ini"`); a value
+/// that is no Unicode is taken as it is. Empty after that, as unset.
+pub fn env_path_value(v: &OsStr) -> Option<PathBuf> {
+    let v = v.to_str().map_or(v, |s| OsStr::new(unquoted(s)));
+    if v.is_empty() { None } else { Some(PathBuf::from(v)) }
+}
+
+fn unquoted(value: &str) -> &str {
+    value.trim().trim_matches('"').trim()
 }
 
 /// `<name>` beside the running executable when that folder already exists
@@ -139,6 +157,32 @@ mod tests {
         );
         assert_eq!(dir(&[("XDG_CACHE_HOME", "")]), None);
         assert_eq!(dir(&[("HOME", "")]), None);
+    }
+
+    /// A plain, unquoted value passes through byte-identical.
+    #[test]
+    fn a_plain_environment_value_is_taken_as_it_is() {
+        assert_eq!(env_path_value(OsStr::new(r"D:\pso")), Some(PathBuf::from(r"D:\pso")));
+    }
+
+    /// cmd keeps the quotes of `set LARP_CAPTURE="D:\my pso"`; quotes or
+    /// spaces alone are as unset.
+    #[test]
+    fn an_environment_path_value_is_trimmed_and_unquoted() {
+        assert_eq!(
+            env_path_value(OsStr::new("\"D:\\my pso\"")),
+            Some(PathBuf::from(r"D:\my pso"))
+        );
+        assert_eq!(env_path_value(OsStr::new(" D:\\my pso ")), Some(PathBuf::from(r"D:\my pso")));
+        assert_eq!(env_path_value(OsStr::new("\"\"")), None);
+        assert_eq!(env_path_value(OsStr::new("  ")), None);
+        assert_eq!(env_path_value(OsStr::new("")), None);
+    }
+
+    /// An unset variable is none.
+    #[test]
+    fn an_unset_path_variable_is_none() {
+        assert_eq!(env_path("LARP_TEST_NO_SUCH_PATH_VARIABLE"), None);
     }
 
     #[test]

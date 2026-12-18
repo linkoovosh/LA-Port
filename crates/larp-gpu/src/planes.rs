@@ -299,3 +299,84 @@ pub(crate) fn record(
     }
     true
 }
+
+/// Where a picture of size `buf` shows in the client area of the window it is presented in
+/// (`client`, its size), as `[left, top, width, height]` shares of that area, for whoever maps
+/// the mouse to the picture (`larp_hle`'s map mouse): always all of it.
+///
+/// The layer draws no bars into its back buffers. The swap chain has the first plane's size
+/// (`Host::present`), its buffers stretch to the window's client area whatever its size (the
+/// swap chain is made with DXGI's default scaling and never resized for the window:
+/// `crate::host`'s `alt_enter`), and a picture of another shape than the monitor gets its bars
+/// from the window: a borderless window is sized to the swap chain's shape, a black window of
+/// its own behind it (`fit_borderless`). So neither size changes the answer; a window dragged to
+/// another shape shows the picture stretched over all of it, as this says.
+pub fn picture_area(_client: [u32; 2], _buf: (u32, u32)) -> [f32; 4] {
+    WHOLE
+}
+
+/// Where the title's interface shows in that client area with a native `output`, the title
+/// laying it out on a `stage`: all of it, as the picture ([`picture_area`]).
+///
+/// The interface is the title's own plane, and [`record`] draws every plane over the whole back
+/// buffer, whatever the plane's size and shape; there is no stage of the layer's own
+/// (`crate::hud_layout`) that could sit in a part of the picture. For an output size the title
+/// does not list, `larp-ultrawide`'s patches have the title lay its interface out for that size
+/// (`larp_game::settings::ui_plane` is the plane's size then: the output's shape).
+pub fn interface_area(client: [u32; 2], output: (u32, u32), _stage: (u32, u32)) -> [f32; 4] {
+    picture_area(client, output)
+}
+
+/// The whole client area, as [`picture_area`] gives areas.
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// The exposure offset the settings ask for, EV as an `f32`'s bits; 0.0 until they ask.
+static EXPOSURE_ASKED: AtomicU32 = AtomicU32::new(0);
+
+/// Notes the exposure offset the settings ask for, in EV (0.0: none). LinkoArts 0.48.35 scaled
+/// the picture by it as it drew the first plane; this runtime's pass has no such step (the first
+/// plane is copied as it is), so nothing takes the value: see [`exposure_status`].
+pub fn ask_exposure(ev: f64) {
+    let ev = if ev.is_finite() { ev as f32 } else { 0.0 };
+    EXPOSURE_ASKED.store(ev.to_bits(), Ordering::Relaxed);
+}
+
+/// For the settings menu: how the exposure offset stands. Empty while none is asked for; asked
+/// for, that it is not there.
+pub fn exposure_status() -> String {
+    exposure_said(f32::from_bits(EXPOSURE_ASKED.load(Ordering::Relaxed)))
+}
+
+fn exposure_said(ev: f32) -> String {
+    if ev.abs() > 1e-4 { "Not there: this runtime has no exposure offset.".to_owned() } else { String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The picture and the interface fill the window's client area, whatever the window's
+    /// shape, the picture's size and the interface's stage: bars are the window's, not the
+    /// buffer's.
+    #[test]
+    fn the_picture_and_the_interface_fill_the_client_area() {
+        let whole = [0.0, 0.0, 1.0, 1.0];
+        for client in [[1920, 1080], [3440, 1440], [1920, 1200], [5120, 1440], [800, 600], [0, 0]] {
+            for output in [(3840, 2160), (3440, 1440), (2560, 1600), (1280, 720)] {
+                assert_eq!(picture_area(client, output), whole, "{client:?} {output:?}");
+                for stage in [(3840, 2160), (5160, 2160), (3840, 2400), output] {
+                    assert_eq!(interface_area(client, output, stage), whole, "{client:?} {output:?} {stage:?}");
+                }
+            }
+        }
+    }
+
+    /// An exposure offset asked for is answered with its absence; none says nothing.
+    #[test]
+    fn an_exposure_ask_is_answered_with_its_absence() {
+        assert_eq!(exposure_said(0.0), "");
+        assert_eq!(exposure_said(-0.0), "");
+        assert!(exposure_said(0.5).starts_with("Not there: "));
+        assert!(exposure_said(-2.0).starts_with("Not there: "));
+    }
+}

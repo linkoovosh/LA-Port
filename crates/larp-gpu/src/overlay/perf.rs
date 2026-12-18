@@ -64,6 +64,22 @@ pub(super) fn panel_open() -> bool {
     Size::of(toggles()) != Size::Off
 }
 
+/// The panel's size now.
+pub fn size() -> Size {
+    Size::of(toggles())
+}
+
+/// Whether F9 is held, as [`key`] last saw it.
+static KEY_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// F9 seen held or not, for input that reports the key's state and not its presses: a press
+/// (not held, then held) shows the next size, as [`toggle`].
+pub fn key(held: bool) {
+    if KEY_HELD.swap(held, Ordering::AcqRel) != held && held {
+        toggle();
+    }
+}
+
 /// Cycles the performance overlay: Off -> Simple -> Full -> Off.
 pub fn toggle() {
     toggles();
@@ -71,6 +87,33 @@ pub fn toggle() {
     // is not shown after.
     let mut held = sampler::lock();
     let next = TOGGLES.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    sized(next, &mut held);
+}
+
+/// Shows the panel at `size` from now on (the settings menu): as F9 would after enough
+/// presses, and nothing where it has that size already.
+pub fn set_size(size: Size) {
+    toggles();
+    // As `toggle`: the count changes under the sampler's lock only.
+    let mut held = sampler::lock();
+    let t = TOGGLES.load(Ordering::Acquire);
+    let ahead = presses_to(t, size);
+    if ahead == 0 {
+        return;
+    }
+    let next = t.wrapping_add(ahead);
+    TOGGLES.store(next, Ordering::Release);
+    sized(next, &mut held);
+}
+
+/// The presses of F9 that take the panel from where `toggles` presses left it to `size`.
+fn presses_to(toggles: u32, size: Size) -> u32 {
+    (size as u32 + 3 - toggles % 3) % 3
+}
+
+/// The count of presses is now `next`, under the sampler's lock (`held`): the panel goes, or
+/// goes on at its new size.
+fn sized(next: u32, held: &mut Option<sampler::Sampler>) {
     match Size::of(next) {
         Size::Off => {
             *held = None;
@@ -83,6 +126,20 @@ pub fn toggle() {
             if let Some(s) = held.as_mut() {
                 s.switch_session(next);
             }
+        }
+    }
+}
+
+/// The settings' size is reached by the presses F9 would take, none where the panel has it.
+#[cfg(test)]
+#[test]
+fn a_size_is_reached_by_the_presses_the_key_would_take() {
+    for toggles in 0..7u32 {
+        for size in [Size::Off, Size::Simple, Size::Full] {
+            let ahead = presses_to(toggles, size);
+            assert!(ahead < 3);
+            assert_eq!(Size::of(toggles + ahead), size, "{toggles} {size:?}");
+            assert_eq!(ahead == 0, Size::of(toggles) == size);
         }
     }
 }

@@ -22,9 +22,42 @@ static HDR_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Setting override from `settings.ini` (`0` = unset, `1` = off, `2` = on).
 static HDR_ASKED: AtomicU8 = AtomicU8::new(0);
 
-/// Sets the HDR10 preference from `settings.ini` (before the first HDR query).
-pub fn ask_hdr(on: bool) {
-    HDR_ASKED.store(if on { 2 } else { 1 }, Ordering::Release);
+/// Sets the HDR10 preference from `settings.ini` (before the first HDR query): on, off, or
+/// `None` for no preference (the variable, else off). Takes a `bool` as well as an
+/// `Option<bool>`.
+pub fn ask_hdr(on: impl Into<Option<bool>>) {
+    HDR_ASKED.store(hdr_asked(on.into()), Ordering::Release);
+}
+
+/// [`HDR_ASKED`]'s value for a preference.
+fn hdr_asked(on: Option<bool>) -> u8 {
+    match on {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    }
+}
+
+/// The peak luminance asked for by `settings.ini`, as `f32` bits (`0`: none).
+static MAX_NITS_ASKED: AtomicU32 = AtomicU32::new(0);
+
+/// Sets the peak luminance the title is told the display has, which its own tone mapping aims
+/// at, in nits and held to 200..=10000 (`None`: the display's own, as DXGI reports it).
+/// `LARP_HDR_MAX_NITS` wins over it. Read once, at the first HDR query ([`display_info`]), so
+/// it is for the next start once that is past.
+pub fn ask_max_nits(nits: Option<f32>) {
+    let bits = nits.and_then(held_max_nits).map_or(0, f32::to_bits);
+    MAX_NITS_ASKED.store(bits, Ordering::Relaxed);
+}
+
+fn held_max_nits(nits: f32) -> Option<f32> {
+    nits.is_finite().then(|| nits.clamp(200.0, 10_000.0))
+}
+
+/// The peak that stands in for the display's own: `LARP_HDR_MAX_NITS`, else what was asked
+/// ([`ask_max_nits`]), else `DARNER_HDR_MAX_NITS`, as [`paper_white`] orders its three.
+fn max_nits_wanted(larp: Option<f32>, asked: Option<f32>, darner: Option<f32>) -> Option<f32> {
+    larp.or(asked).or(darner)
 }
 
 /// Whether HDR10 output was opted in via `LARP_HDR=1` or `settings.ini` (`hdr = on`).
@@ -205,11 +238,15 @@ pub fn display_info() -> Option<[f32; 3]> {
             );
             return None;
         }
-        let override_max = std::env::var("LARP_HDR_MAX_NITS")
-            .or_else(|_| std::env::var("DARNER_HDR_MAX_NITS"))
-            .ok()
-            .and_then(|v| v.trim().parse::<f32>().ok())
-            .map(|n| n.clamp(200.0, 10_000.0));
+        let var = |name: &str| std::env::var(name).ok().map(|v| v.trim().parse::<f32>().ok().map(|n| n.clamp(200.0, 10_000.0)));
+        let larp = var("LARP_HDR_MAX_NITS");
+        // The old name is read only where the new one is not set at all, as before.
+        let darner = if larp.is_some() { None } else { var("DARNER_HDR_MAX_NITS").flatten() };
+        let asked = match MAX_NITS_ASKED.load(Ordering::Relaxed) {
+            0 => None,
+            bits => Some(f32::from_bits(bits)),
+        };
+        let override_max = max_nits_wanted(larp.flatten(), asked, darner);
         let min = if d.MinLuminance > 0.0 && d.MinLuminance.is_finite() {
             d.MinLuminance
         } else {
@@ -273,6 +310,34 @@ pub(crate) fn apply_swap_chain(swap_chain: &IDXGISwapChain3, format: DXGI_FORMAT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A preference is kept as off, on or none, from a `bool` as from an `Option`.
+    #[test]
+    fn an_hdr_preference_is_off_on_or_none() {
+        fn kept(on: impl Into<Option<bool>>) -> u8 {
+            hdr_asked(on.into())
+        }
+        assert_eq!(kept(None), 0);
+        assert_eq!(kept(false), 1);
+        assert_eq!(kept(true), 2);
+        assert_eq!(kept(Some(false)), 1);
+        assert_eq!(kept(Some(true)), 2);
+    }
+
+    /// The peak asked for is held to 200..=10000, the variable wins over it and it over the
+    /// old variable; with nothing asked the variables stand as they did.
+    #[test]
+    fn the_peak_asked_for_is_held_and_ordered_with_the_variables() {
+        assert_eq!(held_max_nits(1500.0), Some(1500.0));
+        assert_eq!(held_max_nits(50.0), Some(200.0));
+        assert_eq!(held_max_nits(1e9), Some(10_000.0));
+        assert_eq!(held_max_nits(f32::NAN), None);
+        assert_eq!(max_nits_wanted(Some(1000.0), Some(1500.0), None), Some(1000.0));
+        assert_eq!(max_nits_wanted(None, Some(1500.0), Some(800.0)), Some(1500.0));
+        assert_eq!(max_nits_wanted(Some(1000.0), None, None), Some(1000.0));
+        assert_eq!(max_nits_wanted(None, None, Some(800.0)), Some(800.0));
+        assert_eq!(max_nits_wanted(None, None, None), None);
+    }
 
     #[test]
     fn pq_ends_and_order() {

@@ -66,6 +66,7 @@ pub mod xefg;
 mod fsrfg;
 pub mod capture;
 pub mod console;
+pub mod antilag;
 pub mod copyback;
 #[cfg(feature = "diagnostics")]
 mod constcheck;
@@ -85,12 +86,15 @@ pub mod dxgi;
 pub mod fence;
 pub mod frame;
 pub mod hdr;
+pub mod hwinfo;
+pub mod hud_layout;
 mod finals;
 pub mod cardzones;
 mod fillclose;
 mod formatviews;
 mod halves;
 mod host;
+pub mod nvapi;
 mod indirect;
 pub mod list;
 #[cfg(feature = "diagnostics")]
@@ -130,9 +134,11 @@ pub mod texevents;
 mod pickwatch;
 #[cfg(feature = "diagnostics")]
 mod texlevels;
+pub mod tdr;
+pub mod lastrun;
 mod texture;
 mod titleviews;
-mod planes;
+pub mod planes;
 mod stall;
 #[cfg(feature = "diagnostics")]
 pub use stall::ticks;
@@ -153,6 +159,8 @@ pub use host::{
     on_every_report, on_failure, on_frame_thread, on_report, on_window_gone, on_window_input,
     require_gameplay_device, set_frame_threads, window_input,
 };
+// The names LinkoArts' player layer (`larp-hle`'s settings menu and input) knows these by.
+pub use host::{WindowMessageHandler, dispatch_presenter_message, on_alt_enter, on_presenter_message, set_borderless};
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call
