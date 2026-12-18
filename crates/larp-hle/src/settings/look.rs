@@ -2283,6 +2283,7 @@ pub(super) fn key_label(key: &str) -> &'static str {
         "horn" => ("Гудок (в машине)", "Horn (in vehicle)"),
         "radio_wheel" => ("Смена персонажа (за рулём)", "Character swap (at the wheel)"),
         "headlights" => ("Фары (в машине)", "Headlights (in vehicle)"),
+        "vehicle_melee" => ("Ближний бой в авто", "Vehicle melee (in vehicle)"),
         "nitrous" => ("Нитро (в машине, с газом)", "Nitrous (in vehicle, with the throttle)"),
         "left_stick_drag" => ("Головоломки: левый стик (держать)", "Puzzle drag: left stick (hold)"),
         "right_stick_drag" => ("Головоломки: правый стик", "Puzzle drag: right stick (R icon)"),
