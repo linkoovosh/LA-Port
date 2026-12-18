@@ -48,6 +48,7 @@ mod system;
 mod tools;
 mod update_notes;
 mod updater;
+mod webview_guard;
 
 pub(crate) use launcher::{default_workspace, hide_window};
 use launcher::{Action, App};
@@ -70,6 +71,7 @@ impl Shared {
 fn snapshot(state: tauri::State<'_, Shared>) -> launcher::Snapshot {
     // The page asks for this first: from here on the window runs.
     start_error::window_up();
+    webview_guard::ready();
     let mut app = state.app.lock().unwrap();
     let snapshot = app.snapshot();
     state.persist(&app);
@@ -251,6 +253,8 @@ fn main() {
     }
     // A window that cannot start says why, instead of ending without a word.
     start_error::guard();
+    // WebView2's runtime: the one that served the window, when the newest failed before.
+    webview_guard::choose_at_start();
     launcher::migrate_old_folders();
     updater::remove_previous();
     tauri::Builder::default()
@@ -286,6 +290,9 @@ fn main() {
             });
             if let Some(window) = tauri_app.get_webview_window("main") {
                 glass(&window);
+                // A failed process of WebView2: the page loaded again, the window made again,
+                // another runtime tried (webview_guard.rs).
+                webview_guard::watch(&window);
             }
             // The launcher looks for updates of installed projects on its own, every few minutes.
             let handle = tauri_app.handle().clone();
@@ -304,8 +311,20 @@ fn main() {
             log,
             project_update_notes
         ])
-        .run(context())
-        .expect("LinkoArts Launcher could not start");
+        .build(context())
+        .expect("LinkoArts Launcher could not start")
+        .run(|_app, event| {
+            // The window made again after WebView2's browser ended: the app is not ended for
+            // having no window for that moment.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+            {
+                if webview_guard::remaking() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
 
 /// The app's context. A test launcher (`testbuild`) has an identifier of its own, so its WebView2

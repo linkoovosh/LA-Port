@@ -95,7 +95,8 @@ fn report(detail: &str) {
 }
 
 /// The argument that makes the launcher show a failed start's message and nothing else:
-/// `--start-error <1: no WebView2, 0: another error> <log file or empty> <the error>`.
+/// `--start-error <1: no WebView2, 2: WebView2 fails on every runtime, 0: another error>
+/// <log file or empty> <the error>`.
 pub const START_ERROR_ARG: &str = "--start-error";
 
 /// The launcher started with [`START_ERROR_ARG`]: shows the message for the arguments after it.
@@ -103,7 +104,75 @@ pub fn show_from_args(args: &[String]) {
     let missing = args.first().is_some_and(|flag| flag == "1");
     let log = args.get(1).map(String::as_str).unwrap_or_default();
     let detail = args.get(2).map(String::as_str).unwrap_or_default();
+    if args.first().is_some_and(|flag| flag == "2") {
+        let log = (!log.is_empty()).then_some(log);
+        if show(&broken_message(russian(), detail, log), true) {
+            open_page(WEBVIEW2_PAGE);
+        }
+        return;
+    }
     tell(missing, log, detail);
+}
+
+/// WebView2's processes failed on every runtime installed (`webview_guard`): the player is told,
+/// in a process of its own (a message box in the failing one closed at once), and waited for.
+pub fn tell_webview_broken(detail: &str) {
+    let log = crate::brand::local_base()
+        .join(crate::brand::FOLDER)
+        .join("logs")
+        .join("webview.log");
+    let log_text = log.display().to_string();
+    let shown = std::env::current_exe().ok().and_then(|exe| {
+        std::process::Command::new(exe)
+            .args([START_ERROR_ARG, "2", &log_text, detail])
+            .status()
+            .ok()
+    });
+    if shown.is_none() && show(&broken_message(russian(), detail, Some(&log_text)), true) {
+        open_page(WEBVIEW2_PAGE);
+    }
+}
+
+/// The message when WebView2 is there but fails on every runtime: what was seen on the owner's PC
+/// on 16 Dec 2026 (its code in memory unlike the file on disk) is cleared by a restart; else the
+/// runtime is installed again; and memory that changes code is worth a check.
+fn broken_message(russian: bool, detail: &str, log: Option<&str>) -> String {
+    let mut text = if russian {
+        format!(
+            "Окно LinkoArts Launcher не открывается: компонент Microsoft WebView2, на котором оно работает, \
+             повреждён или падает при каждом запуске (пробовали все установленные версии).\n\n\
+             Что сделать:\n\
+             1. Перезагрузите компьютер: Windows заново прочтёт файлы WebView2 с диска.\n\
+             2. Если не помогло — переустановите Microsoft Edge WebView2 Runtime: {WEBVIEW2_PAGE}\n\
+             3. Если окно и после этого серое, а игры тоже вылетают — проверьте оперативную память \
+             («Средство проверки памяти Windows») и выключите её разгон (EXPO/XMP) в BIOS.\n\n\
+             Ошибка: {detail}"
+        )
+    } else {
+        format!(
+            "LinkoArts Launcher's window does not open: Microsoft WebView2, which it runs on, is damaged \
+             or fails at every start (every runtime installed was tried).\n\n\
+             What to do:\n\
+             1. Restart the PC: Windows reads WebView2's files from the disk again.\n\
+             2. If that does not help, install the Microsoft Edge WebView2 Runtime again: {WEBVIEW2_PAGE}\n\
+             3. If the window is still grey and games crash too, check the memory (Windows Memory \
+             Diagnostic) and turn its overclock (EXPO/XMP) off in the BIOS.\n\n\
+             Error: {detail}"
+        )
+    };
+    if let Some(log) = log {
+        text.push_str(&if russian {
+            format!("\n\nПодробности записаны в файл:\n{log}")
+        } else {
+            format!("\n\nThe details are in:\n{log}")
+        });
+    }
+    text.push_str(if russian {
+        "\n\nОткрыть страницу загрузки WebView2?"
+    } else {
+        "\n\nOpen the WebView2 download page?"
+    });
+    text
 }
 
 /// Shows the message in the player's language; with no WebView2, opens its page on Yes.

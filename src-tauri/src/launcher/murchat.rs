@@ -1808,6 +1808,34 @@ pub(crate) fn crash(
     });
 }
 
+/// A problem of the launcher's own (its window's WebView2 failing on every runtime,
+/// `webview_guard`): a report of kind `problem`, as the player's report choice allows (sent
+/// straight away with "always"; else asked for when the window runs again).
+pub(crate) fn launcher_problem(summary: &str, lines: &[String]) {
+    if with(|l| l.reports == "never") {
+        return;
+    }
+    let info = crate::system::known_or_detect();
+    let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
+    let log = crate::report::scrub(&lines.join("\n"), &private);
+    let summary: String = summary.chars().take(200).collect();
+    let report = report_json("problem", &summary, &info, log);
+    with(|l| {
+        let seq = l.report_ask.as_ref().map_or(1, |(n, _)| n + 1);
+        l.report = Some(report);
+        l.report_state.clear();
+        if l.reports == "always" {
+            l.report_ok = true;
+            l.report_ask = None;
+        } else {
+            l.report_ok = false;
+            l.report_ask = Some((seq, summary));
+        }
+        keep_pending(l);
+    });
+    flush_direct();
+}
+
 /// A crash report's log: the start's settings, card and mod lines first (at most
 /// [`CRASH_HEAD_MAX`], their beginning kept), then the last lines in the room left (their end
 /// kept). A report of 11 Dec (a GPU loss a minute in) held only the loss's own 200 lines, and
