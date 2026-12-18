@@ -57,6 +57,8 @@
   "Tools not installed (see the log)": "Инструменты не установлены (см. журнал)",
   "Moving installed projects": "Перемещение установленных проектов",
   "Moved: projects are in the new folder": "Перемещено: проекты теперь в новой папке",
+  "Moving the shader cache": "Перенос кэша шейдеров",
+  "Moved: the shader cache is in the new folder": "Перенесено: кэш шейдеров теперь в новой папке",
   "That is not a branch name.": "Это не похоже на имя ветки.",
   "Wait for the current job to finish.": "Дождитесь завершения текущей задачи.",
   "Wait for the current job to finish first.": "Сначала дождитесь завершения текущей задачи.",

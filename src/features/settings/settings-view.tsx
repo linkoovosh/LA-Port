@@ -369,6 +369,13 @@ function DiskSpace() {
     await scan()
   }
 
+  const clearStale = async () => {
+    const freed = await run<number>({ type: "clear_stale_caches" })
+    if (freed != null) toast.success(t("settings.disk.driverCacheCleared", { size: formatBytes(freed) }))
+    await scan()
+  }
+  const stale = (view?.stale_driver_bytes ?? 0) + (view?.stale_builds_bytes ?? 0)
+
   const clear = async (kind: "cache" | "previous", repo: string, key: string) => {
     if (armed !== key) {
       setArmed(key)
@@ -447,6 +454,20 @@ function DiskSpace() {
         <Row label={t("settings.disk.driverCache", { size: formatBytes(view.driver_cache_bytes) })} hint={t("settings.disk.driverCacheHint")}>
           <Button size="sm" variant="ghost" disabled={busy || scanning || view.driver_cache_bytes === 0} onClick={() => void clearDriver()}>
             {armed === "driver" ? t("common.confirm") : t("settings.disk.clearDriverCache")}
+          </Button>
+        </Row>
+      )}
+      {view?.stale_driver_bytes != null && (
+        <Row
+          label={t("settings.disk.stale", { size: formatBytes(stale) })}
+          hint={t("settings.disk.staleHint", { driver: formatBytes(view.stale_driver_bytes ?? 0), builds: formatBytes(view.stale_builds_bytes ?? 0), freed: formatBytes(view.auto_freed_bytes ?? 0) })}
+        >
+          <label className="flex items-center gap-2 text-secondary text-fg-2">
+            <input type="checkbox" checked={view.autoclean ?? true} onChange={(e) => void run({ type: "set_cache_autoclean", on: e.target.checked }).then(scan)} />
+            {t("settings.disk.staleAuto")}
+          </label>
+          <Button size="sm" variant="ghost" disabled={busy || scanning || stale === 0} onClick={() => void clearStale()}>
+            {t("settings.disk.staleClear")}
           </Button>
         </Row>
       )}

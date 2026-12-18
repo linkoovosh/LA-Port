@@ -462,6 +462,13 @@ pub(crate) enum Action {
     RestoreKeys {
         name: String,
     },
+    /// Clears the old shader caches (`storage::clear_stale`): the drivers' files and the caches of
+    /// builds no longer played, not written for two weeks. Returns the bytes freed.
+    ClearStaleCaches,
+    /// Whether the launcher clears them by itself, once a day.
+    SetCacheAutoclean {
+        on: bool,
+    },
     /// F10's settings from a file the player picked (`linko_share`): what it would change, and
     /// with `apply` that written into `settings.ini`.
     /// A ZIP is a whole profile (`linko_profile`): `settings`, `keys` and `saves` say which of its
@@ -879,6 +886,15 @@ impl App {
                     .iter()
                     .map(|dir| crate::storage::dir_size(dir))
                     .sum();
+                let (driver, builds) = App::stale_caches();
+                view.stale_driver_bytes = driver.iter().map(|(_, size)| size).sum();
+                view.stale_builds_bytes = builds.iter().map(|(_, size)| size).sum();
+                view.stale_builds = builds
+                    .iter()
+                    .filter_map(|(dir, _)| Some(dir.file_name()?.to_string_lossy().into_owned()))
+                    .collect();
+                view.autoclean = !self.saved.keep_old_caches;
+                view.auto_freed_bytes = AUTO_FREED.load(std::sync::atomic::Ordering::Relaxed);
                 view.page_file_bytes = crate::storage::page_file_bytes();
                 serde_json::to_value(view).map_err(|error| error.to_string())?
             }
@@ -1325,14 +1341,30 @@ impl App {
             }
             Action::ChooseCacheDir { path } => {
                 refuse_while_job(self.job_running().0)?;
+                // The shaders built so far go to the new place with it.
+                let old = project_cache(linko::REPO);
                 self.saved.cache_dir = path.trim().to_string();
                 set_cache_dir(&self.saved.cache_dir);
+                self.start_cache_move(&ctx, old, project_cache(linko::REPO));
                 Value::Null
             }
             Action::UseDefaultCacheDir => {
                 refuse_while_job(self.job_running().0)?;
+                let old = project_cache(linko::REPO);
                 self.saved.cache_dir.clear();
                 set_cache_dir("");
+                self.start_cache_move(&ctx, old, project_cache(linko::REPO));
+                Value::Null
+            }
+            Action::ClearStaleCaches => {
+                // The game holds its own caches' files while it runs; the old ones are not its,
+                // but nothing is deleted under a job.
+                refuse_while_job(self.job_running().0)?;
+                let (driver, builds) = App::stale_caches();
+                json!(crate::storage::clear_stale(&driver, &builds))
+            }
+            Action::SetCacheAutoclean { on } => {
+                self.saved.keep_old_caches = !on;
                 Value::Null
             }
             Action::ChooseSavesDir { path } => {

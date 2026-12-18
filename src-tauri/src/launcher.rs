@@ -168,6 +168,10 @@ pub(crate) struct Saved {
     install_dir: String,
     /// Where the shader and pipeline caches go, one folder per build (empty: `<install folder>\cache`).
     cache_dir: String,
+    /// The launcher leaves old shader caches alone (false, the default: it clears them by itself
+    /// once a day, `storage::clear_stale`).
+    #[serde(default)]
+    keep_old_caches: bool,
     /// One saves folder every build plays from (empty: each build its own, `<install folder>\data\<build>`).
     saves_dir: String,
     /// Updates put off with "Later": (repo, the new version's commit).
@@ -1048,6 +1052,8 @@ pub(crate) struct App {
     repos: Arc<Mutex<std::collections::HashMap<String, RepoState>>>,
     /// When every installed project was last checked for updates.
     last_auto_check: Option<Instant>,
+    /// When the old shader caches were last cleared by the launcher itself.
+    last_cache_clean: Option<Instant>,
     started: Instant,
     /// Why the last drive search found no game.
     pub(crate) find_error: Option<String>,
@@ -1570,6 +1576,9 @@ fn set_install_dir(dir: &str) {
     *INSTALL_DIR.lock().unwrap() = (!d.is_empty()).then(|| PathBuf::from(d));
 }
 
+/// What the launcher freed of old shader caches by itself in this run.
+pub(crate) static AUTO_FREED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The shader cache folder the player chose, if any (Settings: Shader cache folder).
 static CACHE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// The shared saves folder the player chose, if any (Settings: Saves folder).
@@ -1952,6 +1961,7 @@ impl App {
             finding: Arc::new(Mutex::new(None)),
             repos: Arc::new(Mutex::new(std::collections::HashMap::new())),
             last_auto_check: None,
+            last_cache_clean: None,
             started: Instant::now(),
             find_error: None,
             ctx: ctx.clone(),
@@ -5696,9 +5706,93 @@ impl App {
         });
     }
 
+    /// Moves LinkoArts build's shader cache from `old` to `new` (the player chose another folder
+    /// or drive for it): the shaders built so far go along, so the game does not build them again
+    /// (25 minutes to more than an hour). A cache already at the new place is left as it is.
+    pub(crate) fn start_cache_move(&mut self, ctx: &Ctx, old: PathBuf, new: PathBuf) {
+        if old == new || !old.is_dir() || new.exists() || self.builds.running() > 0 {
+            return;
+        }
+        let job = self.job.clone();
+        {
+            let mut j = job.lock().unwrap();
+            if j.running {
+                return;
+            }
+            *j = Job {
+                running: true,
+                stage: msg_str!("Moving the shader cache").into(),
+                ..Default::default()
+            };
+        }
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let log = |line: String| {
+                job.lock().unwrap().log.push(line);
+                ctx.request_repaint();
+            };
+            log(format!("moving {} to {}", old.display(), new.display()));
+            let result = move_dir(&old, &new, &log);
+            let mut j = job.lock().unwrap();
+            j.running = false;
+            match result {
+                Ok(()) => j.stage = msg_str!("Moved: the shader cache is in the new folder").into(),
+                Err(e) => {
+                    j.failed = true;
+                    j.stage = msg_str!("Failed").into();
+                    j.log.push(format!(
+                        "ERROR: could not move the shader cache: {e}. What was copied stays in {}; the old cache is still in {}.",
+                        new.display(),
+                        old.display()
+                    ));
+                }
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// The old shader caches: the drivers' files and the caches of builds no longer played, not
+    /// written for [`crate::storage::STALE_DAYS`] days.
+    pub(crate) fn stale_caches() -> (crate::storage::Sized, crate::storage::Sized) {
+        let cutoff = std::time::SystemTime::now()
+            - std::time::Duration::from_secs(crate::storage::STALE_DAYS * 86_400);
+        let current = project_cache(linko::REPO);
+        let bases: Vec<PathBuf> = [current.parent(), linko::cache_dir(None).parent()]
+            .into_iter()
+            .flatten()
+            .map(Path::to_path_buf)
+            .collect();
+        (
+            crate::storage::stale_driver_files(&crate::storage::driver_cache_dirs(), cutoff),
+            crate::storage::stale_build_caches(&bases, &current, cutoff),
+        )
+    }
+
+    /// Once a day while the launcher runs (and a minute after its start), unless the player
+    /// turned it off or something runs: the old caches are cleared, on a thread of its own.
+    fn auto_clean_caches(&mut self) {
+        if self.saved.keep_old_caches || self.job.lock().unwrap().running {
+            return;
+        }
+        let due = match self.last_cache_clean {
+            None => self.started.elapsed().as_secs() > 60,
+            Some(at) => at.elapsed().as_secs() > 86_400,
+        };
+        if !due {
+            return;
+        }
+        self.last_cache_clean = Some(Instant::now());
+        std::thread::spawn(|| {
+            let (driver, builds) = Self::stale_caches();
+            let freed = crate::storage::clear_stale(&driver, &builds);
+            AUTO_FREED.fetch_add(freed, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+
     /// At start and every 15 minutes: every installed project is checked for
     /// a newer version online (no download; `git ls-remote`).
     pub(crate) fn auto_check(&mut self, ctx: &Ctx) {
+        self.auto_clean_caches();
         let listed = self.projects.lock().unwrap().is_some();
         let due = match self.last_auto_check {
             None => listed || self.started.elapsed().as_secs_f64() > 10.0,

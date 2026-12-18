@@ -762,6 +762,15 @@ export interface StorageView {
   }[]
   /** The graphics drivers' own shader caches (NVIDIA, AMD, Direct3D), outside the launcher. */
   driver_cache_bytes?: number
+  /** Of the drivers' caches, what was not written for two weeks: cleared without rebuilding the played build's shaders. */
+  stale_driver_bytes?: number
+  /** The shader caches of builds no longer played: their size and folder names. */
+  stale_builds_bytes?: number
+  stale_builds?: string[]
+  /** Whether the launcher clears the old caches by itself, once a day. */
+  autoclean?: boolean
+  /** What it freed by itself in this run. */
+  auto_freed_bytes?: number
   /** Windows' page file on the system drive, when it could be read. */
   page_file_bytes?: number | null
 }
@@ -915,6 +924,8 @@ export type Action =
   | { type: "linko_nv_status"; again: boolean }
   | { type: "linko_settings_import"; path: string; apply: boolean; settings?: boolean; keys?: boolean; saves?: boolean }
   | { type: "linko_settings_export"; path: string; profile?: boolean }
+  | { type: "clear_stale_caches" }
+  | { type: "set_cache_autoclean"; on: boolean }
   | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }
   | { type: "raise_linko_tdr" }
