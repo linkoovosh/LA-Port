@@ -171,13 +171,15 @@ function ReadyLine() {
   const job = useJob()
   // Shown once the build is in, or on a new player's profile, where the pass installs it.
   const installed = useStore((s) => (s.snap ? s.snap.linko.first_run || allProjects(s.snap).some((p) => p.kind === "release" && p.installed) : false))
+  // The single-player launcher prepares the build, the mods and the card's files, no online.
+  const sp = useStore((s) => s.snap?.brand.edition) === "sp"
   if (!r || !installed) return null
   const what = (status: ReadyStatus) => (status.what ? t(`linko.ready.what.${status.what}`, { name: status.name }).trim() : "")
   const progress = r.total > 0 ? t("linko.ready.progress", { got: formatBytes(r.got), total: formatBytes(r.total) }) : ""
   const failed = r.state === "failed"
   const label =
     r.state === "ready"
-      ? t("linko.ready.ready")
+      ? t(sp ? "linko.ready.readySp" : "linko.ready.ready")
       : r.state === "working"
         ? r.what
           ? t("linko.ready.working", { what: what(r) })

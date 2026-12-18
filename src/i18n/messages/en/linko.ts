@@ -379,6 +379,7 @@ export default {
   /** Links in the sidebar and the tutorial (src/lib/links.ts). */
   ready: {
     ready: "Ready for online and RP",
+    readySp: "Ready for single player",
     readySub: "Build, mods, RP pack and files are up to date",
     checking: "Getting ready for online…",
     working: "Updating: {what}",

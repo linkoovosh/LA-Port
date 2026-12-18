@@ -379,6 +379,7 @@ export default {
   /** Links in the sidebar and the tutorial (src/lib/links.ts). */
   ready: {
     ready: "Готово к онлайну и РП",
+    readySp: "Готово к одиночной игре",
     readySub: "Сборка, моды, РП-пак и файлы — свежие",
     checking: "Готовим всё для онлайна…",
     working: "Обновляем: {what}",
