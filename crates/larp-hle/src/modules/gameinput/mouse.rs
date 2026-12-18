@@ -530,8 +530,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta {
         key: "radio_wheel",
         aliases: &[],
-        label: "Character swap (at the wheel)",
-        about: "At the wheel (keyboard_driving): D-pad Left, which swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
+        label: "Left indicator / character swap (at the wheel)",
+        about: "At the wheel (keyboard_driving): D-pad Left. The game's own control scheme names it the left indicator of a ground or water vehicle; it is also what swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
         default_text: "none",
     },
     ControlMeta {

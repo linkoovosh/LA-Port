@@ -8,6 +8,8 @@
 >   door, a kick from a bike). H now presses B, the game's own headlights button: each short press steps the lights
 >   (on, high beam, off). The hit has a row of its own, «Vehicle melee (in vehicle)», B by default. A layout of your
 >   own keeps H on the headlights; bind the hit's row in F10 → Controls.
+> - The row for D-pad Left at the wheel (Q in Classic PC) is named «Left indicator / character swap (at the wheel)»:
+>   the game's own control scheme calls that button the left indicator.
 
 > **0.48.35: a refused purchase says why.** Buying a car or an aircraft for tokens without a licence (or with unpaid fines) said
 > «something went wrong (code no_license)»; it now says to buy the licence (Home → City documents) or pay the fines.
@@ -585,6 +587,8 @@
 >   Теперь H жмёт B — настоящую кнопку фар: каждое короткое нажатие переключает свет (ближний, дальний, выключено).
 >   Удар получил свою строку «Ближний бой в авто» (B по умолчанию). Своя раскладка: H остаётся на фарах, строку удара
 >   можно назначить в F10 → «Управление».
+> - Строка крестовины влево за рулём (Q в Classic PC) называется «Левый поворотник / смена персонажа (за рулём)»:
+>   в схеме управления самой игры эта кнопка — левый поворотник.
 
 > **0.48.35: отказ в покупке говорит почему.** Покупка машины или авиа за токены без прав (или с неоплаченными штрафами) писала
 > «Что-то пошло не так (код no_license)»; теперь — купить лицензию (Home → Документы мэрии) или оплатить штрафы.
