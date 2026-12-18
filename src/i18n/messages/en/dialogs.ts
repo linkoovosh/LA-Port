@@ -63,6 +63,7 @@ export default {
     },
     mods: {
       title: "Mods for the online",
+      titleSp: "Base mods and the trainer",
       done: "Kerosene, Kerosene Multi, Modmee, VISE",
     },
     online: {

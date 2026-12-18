@@ -405,7 +405,9 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   const upscalerOff = snap.linko.mode.dlss === "off"
   const filesReady = upscalerOff || (nvidia ? snap.linko.nvidia_ready : snap.linko.amd_ready)
   const passDone = r.state === "ready"
-  const steps: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode }[] = [
+  // The single-player launcher has no online and no RP pack: those steps and the MurCHAT hint are the RP/MP launcher's.
+  const sp = snap.brand.edition === "sp"
+  const every: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode; online?: boolean }[] = [
     {
       done: snap.files.ok,
       busy: snap.files.searching,
@@ -443,7 +445,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
     {
       done: snap.linko.defaults_ready,
       busy: working("mod"),
-      title: t("dialogs.firstRun.mods.title"),
+      title: t(sp ? "dialogs.firstRun.mods.titleSp" : "dialogs.firstRun.mods.title"),
       detail: snap.linko.defaults_ready
         ? t("dialogs.firstRun.mods.done")
         : failedAt("mod")
@@ -453,12 +455,14 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
             : t("dialogs.firstRun.waiting"),
     },
     {
+      online: true,
       done: snap.linko.online,
       busy: false,
       title: t("dialogs.firstRun.online.title"),
       detail: snap.linko.online ? t("dialogs.firstRun.online.done") : t("dialogs.firstRun.online.after"),
     },
     {
+      online: true,
       done: snap.linko.online && passDone,
       busy: working("pack"),
       title: t("dialogs.firstRun.pack.title"),
@@ -477,6 +481,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
             : t("dialogs.firstRun.waiting"),
     },
   ]
+  const steps = every.filter((s) => !(sp && s.online))
   const done = steps.filter((s) => s.done).length
   const all = done === steps.length
   const failed = r.state === "failed"
@@ -529,7 +534,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
           </Button>
         </div>
       )}
-      {snap.files.ok && (
+      {snap.files.ok && !sp && (
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2">
           <p className="min-w-0 flex-1 text-secondary text-fg-2">{t("dialogs.firstRun.murchat")}</p>
           <Button size="sm" variant="ghost" onClick={() => void openUrl(MURCHAT_URL)}>

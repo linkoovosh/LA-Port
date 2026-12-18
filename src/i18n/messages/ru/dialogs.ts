@@ -63,6 +63,7 @@ export default {
     },
     mods: {
       title: "Моды для онлайна",
+      titleSp: "Базовые моды и трейнер",
       done: "Kerosene, Kerosene Multi, Modmee, VISE",
     },
     online: {
