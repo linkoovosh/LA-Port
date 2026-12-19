@@ -6028,8 +6028,10 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
 /// lobby about once a second.
 pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>) {
     let m = &mut s.menu.look.player;
-    // Not over the game's map either (the F10 session's run, 19.12).
-    let want = if !available(lobby) || crate::settings::menu_open() || crate::mapmouse::is_map_active() {
+    // Not over the game's map either, nor on the loading screen before the world (the F10
+    // session's runs, 19.12).
+    let loading = lobby.and_then(|l| l.in_world) == Some(false);
+    let want = if !available(lobby) || loading || crate::settings::menu_open() || crate::mapmouse::is_map_active() {
         String::new()
     } else {
         let a = lobby.and_then(|l| l.account.as_ref());

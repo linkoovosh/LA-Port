@@ -2164,9 +2164,15 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             for (j, line) in c.wrap(t("rp.created.text"), lead, right - left).into_iter().take(2).enumerate() {
                 c.text(left, y0 + geo.s(164.0) + geo.s(30.0) * j as f32, &line, lead, (0xC3, 0xC2, 0xC6));
             }
-            paint_passport(&mut c, geo, left, y0 + geo.s(226.0), right, &v.name, &v.passport, &v.born_iso, v.female);
+            let card_end = paint_passport(&mut c, geo, left, y0 + geo.s(226.0), right, &v.name, &v.passport, &v.born_iso, v.female);
+            // Why the editor did not open can be long («Редактор … выключен. Лаунчер …»): the whole
+            // width between the card and the button, two lines, not one cut beside the button (the
+            // F10 session's run, 19.12).
             if let Some(note) = &v.note {
-                note_at(&mut c, note, BAD);
+                let font = (BODY_FACE, geo.px(18.0), 400);
+                for (j, line) in c.wrap(note, font, right - left).into_iter().take(2).enumerate() {
+                    c.text(left, card_end + geo.s(20.0) + geo.s(23.0) * j as f32, &line, font, BAD);
+                }
             }
         }
         Face::Downed => {
@@ -3233,6 +3239,8 @@ mod tests {
         let mut v = view(&s, Some(&rp), now);
         v.text = 1.0;
         save("rp-created", paint(&v, 1920, 1080).unwrap());
+        v.note = Some("Редактор Modmee выключен. Лаунчер включает его на странице «Моды» — включите и перезапустите игру.".into());
+        save("rp-created-note", paint(&v, 1920, 1080).unwrap());
         s.menu.look.rp = Win { open: true, face: Face::Downed, left: Some((134, now)), prices: (300, 600), medic_called: true, note: Some(t("rp.downed.medic_sent").into()), ..Win::default() };
         let mut v = view(&s, Some(&rp), now);
         v.text = 1.0;

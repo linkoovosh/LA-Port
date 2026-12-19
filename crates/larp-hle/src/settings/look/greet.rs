@@ -496,7 +496,9 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 let room = leftmost - left - geo.s(90.0);
                 let who = c.fitted(&v.name, (HEAD_FACE, geo.px(19.0), 600), room);
                 c.text(left + geo.s(62.0), mid - geo.s(11.0), &who, (HEAD_FACE, geo.px(19.0), 600), pal().fg);
-                let signed = format!("{} · ", t("greet.signed_short"));
+                // The separator only before a balance: signed in with the server's own token there is
+                // no MurCHAT profile and no balance (the F10 session's run, 19.12).
+                let signed = if v.tokens.is_some() { format!("{} · ", t("greet.signed_short")) } else { t("greet.signed_short").to_owned() };
                 let sf = (BODY_FACE, geo.px(16.0), 400);
                 c.text(left + geo.s(62.0), mid + geo.s(13.0), &signed, sf, pal().dim);
                 if let Some(n) = v.tokens {
