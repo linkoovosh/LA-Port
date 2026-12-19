@@ -328,6 +328,80 @@ fn write(api: &Api) -> Result<Done, Refused> {
     Ok(Done { added, before, now })
 }
 
+/// The setting's value in this program's profile, read and nothing written: none where the
+/// program is in no profile or its profile has no such setting (the driver's default).
+fn read(api: &Api) -> Result<Option<u32>, Refused> {
+    let path = std::env::current_exe().map_err(|e| format!("the program's path: {e}"))?;
+    let mut full = path.to_str().and_then(text).ok_or("the program's path does not fit an NVAPI string")?;
+
+    let mut handle: Handle = std::ptr::null_mut();
+    // SAFETY: an out pointer for the session's handle.
+    ok(unsafe { (api.create_session)(&mut handle) }, "NvAPI_DRS_CreateSession")?;
+    let session = Session { api, handle };
+    // SAFETY: the session.
+    ok(unsafe { (api.load_settings)(session.handle) }, "NvAPI_DRS_LoadSettings")?;
+
+    let mut profile: Handle = std::ptr::null_mut();
+    let mut application = zeroed::<Application>();
+    application.version = crate::reflex::version::<Application>();
+    // SAFETY: the session, a terminated string of NVAPI's length, and out
+    // pointers for the profile and the application's record.
+    let found =
+        unsafe { (api.find_application_by_name)(session.handle, full.as_mut_ptr(), &mut profile, &mut *application) };
+    if found == EXECUTABLE_NOT_FOUND {
+        return Ok(None);
+    }
+    ok(found, "NvAPI_DRS_FindApplicationByName")?;
+
+    let mut setting = zeroed::<Setting>();
+    setting.version = crate::reflex::version::<Setting>();
+    // SAFETY: the session, the profile and an out structure.
+    let status = unsafe { (api.get_setting)(session.handle, profile, SETTING, &mut *setting) };
+    match status {
+        0 if setting.kind == 0 => Ok(Some(setting.current.dword)),
+        0 => Err(format!("the setting is of type {}, not a DWORD", setting.kind).into()),
+        SETTING_NOT_FOUND => Ok(None),
+        _ => Err(Refused { why: format!("NvAPI_DRS_GetSetting: status {status}"), status }),
+    }
+}
+
+/// The setting's value as the heap's size in MiB, to the nearest: the value is the size in
+/// bytes ([`BIT`] is 1024 MiB).
+const fn heap_mib(bytes: u32) -> u32 {
+    ((bytes as u64 + (1 << 19)) >> 20) as u32
+}
+
+/// NVIDIA's shader heap for this program as its driver profile has it, in MiB, for
+/// `larp recommend`: nothing is written, and no profile is made. `None`: not read (no NVAPI
+/// driver settings here, or a call refused). `Some(None)`: the program is in no profile, or its
+/// profile does not set the heap (the driver's default, 512 MiB).
+pub fn shader_heap() -> Option<Option<u32>> {
+    if cfg!(test) || crate::host::on_wine() {
+        return None;
+    }
+    let api = load().ok()?;
+    match read(&api) {
+        Ok(value) => Some(value.map(heap_mib)),
+        Err(Refused { why, .. }) => {
+            tracing::debug!(why, "NVIDIA driver profile: the shader heap setting could not be read");
+            None
+        }
+    }
+}
+
+#[test]
+fn the_setting_is_the_heaps_size_in_bytes() {
+    assert_eq!(heap_mib(BIT), 1024);
+    assert_eq!(heap_mib(0x8000_0000), 2048);
+    assert_eq!(heap_mib(BIT | 0x8000_0000), 3072);
+    // Not a whole MiB: the nearest.
+    assert_eq!(heap_mib(1_835_009), 2);
+    assert_eq!(heap_mib(0), 0);
+    assert_eq!(heap_mib(u32::MAX), 4096);
+    // Tests read no driver profile, as they write none.
+    assert_eq!(shader_heap(), None);
+}
+
 /// What [`ensure`] found or did.
 pub enum Outcome {
     /// No NVAPI driver settings here (Wine, another card's driver): why.
