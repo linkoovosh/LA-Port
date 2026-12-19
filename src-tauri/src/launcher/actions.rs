@@ -897,7 +897,6 @@ impl App {
                     .filter_map(|(dir, _)| Some(dir.file_name()?.to_string_lossy().into_owned()))
                     .collect();
                 view.autoclean = !self.saved.keep_old_caches;
-                view.auto_freed_bytes = AUTO_FREED.load(std::sync::atomic::Ordering::Relaxed);
                 view.page_file_bytes = crate::storage::page_file_bytes();
                 serde_json::to_value(view).map_err(|error| error.to_string())?
             }
@@ -1380,6 +1379,7 @@ impl App {
                 // but nothing is deleted under a job.
                 refuse_while_job(self.job_running().0)?;
                 let (driver, builds) = App::stale_caches();
+                *STALE_OFFER.lock().unwrap() = None;
                 json!(crate::storage::clear_stale(&driver, &builds))
             }
             Action::SetCacheAutoclean { on } => {

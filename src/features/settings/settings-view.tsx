@@ -460,7 +460,7 @@ function DiskSpace() {
       {view?.stale_driver_bytes != null && (
         <Row
           label={t("settings.disk.stale", { size: formatBytes(stale) })}
-          hint={t("settings.disk.staleHint", { driver: formatBytes(view.stale_driver_bytes ?? 0), builds: formatBytes(view.stale_builds_bytes ?? 0), freed: formatBytes(view.auto_freed_bytes ?? 0) })}
+          hint={t("settings.disk.staleHint", { driver: formatBytes(view.stale_driver_bytes ?? 0), builds: formatBytes(view.stale_builds_bytes ?? 0) })}
         >
           <label className="flex items-center gap-2 text-secondary text-fg-2">
             <input type="checkbox" checked={view.autoclean ?? true} onChange={(e) => void run({ type: "set_cache_autoclean", on: e.target.checked }).then(scan)} />

@@ -35,6 +35,16 @@ pub(crate) struct Snapshot {
     murchat: serde_json::Value,
     /// F10's files kept in step with the game (`f10_sync::view`): the last change, by whom.
     f10_sync: super::f10_sync::View,
+    /// Old shader caches the launcher found (once a day): the window offers to clear them and
+    /// waits for the player. None: not looked yet, turned off, or cleared.
+    stale_caches: Option<StaleCaches>,
+}
+
+#[derive(Serialize)]
+struct StaleCaches {
+    driver_bytes: u64,
+    builds_bytes: u64,
+    builds: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -556,6 +566,13 @@ impl App {
             system: self.system.lock().unwrap().clone(),
             murchat: super::murchat::view(),
             f10_sync: super::f10_sync::view(),
+            stale_caches: STALE_OFFER.lock().unwrap().clone().map(
+                |(driver_bytes, builds_bytes, builds)| StaleCaches {
+                    driver_bytes,
+                    builds_bytes,
+                    builds,
+                },
+            ),
             linko: LinkoView {
                 mode: self.saved.linko_mode.checked(),
                 nvidia_ready: linko::nvidia_ready(),

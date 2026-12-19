@@ -44,10 +44,8 @@ pub(crate) struct StorageView {
     /// The shader caches of builds no longer played: their size and names.
     pub(crate) stale_builds_bytes: u64,
     pub(crate) stale_builds: Vec<String>,
-    /// Whether the launcher clears the old caches by itself (once a day).
+    /// Whether the launcher offers to clear the old caches by itself (it never clears unasked).
     pub(crate) autoclean: bool,
-    /// What it freed by itself in this run of the launcher.
-    pub(crate) auto_freed_bytes: u64,
     /// Windows' page file on the system drive, when it could be read: one Windows sizes itself
     /// grows by tens of GB while the game builds its shaders (players' reports of 12 Dec 2026).
     pub(crate) page_file_bytes: Option<u64>,
@@ -106,6 +104,42 @@ pub(crate) type Sized = Vec<(std::path::PathBuf, u64)>;
 /// How old a cache is before it is "old": not written for two weeks. A build's own caches are
 /// written at every start of the game, so nothing of the build that is played is that old.
 pub(crate) const STALE_DAYS: u64 = 14;
+
+/// When a cache folder was last written: the newest time of the folder and two levels of folders
+/// below it (a file added to a folder moves the folder's own time). None when it is not there.
+pub(crate) fn last_written(dir: &Path) -> Option<std::time::SystemTime> {
+    let mut newest = None;
+    let mut look = vec![(dir.to_path_buf(), 0u8)];
+    while let Some((dir, depth)) = look.pop() {
+        if let Ok(t) = std::fs::metadata(&dir).and_then(|m| m.modified()) {
+            newest = newest.max(Some(t));
+        }
+        if depth < 2 {
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if e.file_type().is_ok_and(|k| k.is_dir()) {
+                    look.push((e.path(), depth + 1));
+                }
+            }
+        }
+    }
+    newest
+}
+
+/// What counts as old at `now`: not written for [`STALE_DAYS`] days, and, so that nothing of the
+/// build that is played is ever taken, written more than a day before that build's own cache was
+/// last written (`played`: the last time the game ran). A player back after a month keeps the
+/// driver's files of that last day of play, and no shader is built again.
+pub(crate) fn stale_cutoff(
+    now: std::time::SystemTime,
+    played: Option<std::time::SystemTime>,
+) -> std::time::SystemTime {
+    let day = std::time::Duration::from_secs(86_400);
+    let by_age = now - day * STALE_DAYS as u32;
+    match played {
+        Some(played) => by_age.min(played - day),
+        None => by_age,
+    }
+}
 
 /// Old files of the drivers' shader caches in `roots`: a file right in a cache's folder not
 /// written since `cutoff` (NVIDIA's `DXCache` keeps one heap file of 256 MB to 8 GB for every
@@ -178,23 +212,7 @@ pub(crate) fn stale_build_caches(
             if !ours || !path.is_dir() || path == current || out.iter().any(|(p, _)| *p == path) {
                 continue;
             }
-            // A file added to a folder moves the folder's own time: the folder and two levels
-            // below it tell when the cache was last written.
-            let mut newest = std::time::UNIX_EPOCH;
-            let mut look = vec![(path.clone(), 0u8)];
-            while let Some((dir, depth)) = look.pop() {
-                if let Ok(t) = std::fs::metadata(&dir).and_then(|m| m.modified()) {
-                    newest = newest.max(t);
-                }
-                if depth < 2 {
-                    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                        if e.file_type().is_ok_and(|k| k.is_dir()) {
-                            look.push((e.path(), depth + 1));
-                        }
-                    }
-                }
-            }
-            if newest < cutoff {
+            if last_written(&path).is_some_and(|newest| newest < cutoff) {
                 let size = dir_size(&path);
                 out.push((path, size));
             }
@@ -305,7 +323,6 @@ pub(crate) fn scan(workspace: &Path, cache_root: &Path, slugs: &[String]) -> Sto
         stale_builds_bytes: 0,
         stale_builds: Vec::new(),
         autoclean: false,
-        auto_freed_bytes: 0,
         page_file_bytes: None,
     }
 }
@@ -426,6 +443,28 @@ mod stale_tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, vec![0u8; 10]).unwrap();
         old(path, days);
+    }
+
+    /// A player back after a month: the drivers' files of the last day of play are not old, so
+    /// the shaders of the build that is played are never built again; what is older still is.
+    #[test]
+    fn the_last_day_of_play_is_never_old_however_long_ago() {
+        let now = SystemTime::now();
+        let day = Duration::from_secs(86_400);
+        // Played yesterday: two weeks by age.
+        assert_eq!(
+            stale_cutoff(now, Some(now - day)),
+            now - day * STALE_DAYS as u32
+        );
+        assert_eq!(stale_cutoff(now, None), now - day * STALE_DAYS as u32);
+        // Played 30 days ago: files of that day (and the day before) stay.
+        let cutoff = stale_cutoff(now, Some(now - day * 30));
+        assert!(now - day * 30 >= cutoff, "written on the last day of play");
+        assert!(
+            now - day * 30 - Duration::from_secs(3600 * 20) >= cutoff,
+            "written earlier that day"
+        );
+        assert!(now - day * 40 < cutoff, "of a build replaced long before");
     }
 
     #[test]

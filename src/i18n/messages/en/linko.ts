@@ -31,6 +31,14 @@ export default {
   sync: {
     done: "Synced with the game ✓",
   },
+  /** Old shader caches found by the launcher (src/App.tsx, storage.rs): offered, never cleared unasked. */
+  stale: {
+    found: "Old shader caches take {size}",
+    what: {"one":"The graphics driver's files of builds and games long replaced: {driver}. The shader cache of {count} build you no longer play: {builds}. The cache of the build you play is not touched, and no shader is built again.","other":"The graphics driver's files of builds and games long replaced: {driver}. The shader caches of {count} builds you no longer play: {builds}. The cache of the build you play is not touched, and no shader is built again."},
+    clear: "Clear {size}",
+    later: "Not now",
+    cleared: "Freed {size}",
+  },
   /** The two launchers: the single-player one and the RP/MP one (src-tauri/src/brand.rs). */
   edition: {
     toMp: "Play with others: RP/MP launcher",

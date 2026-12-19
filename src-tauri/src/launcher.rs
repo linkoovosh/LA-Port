@@ -1576,8 +1576,11 @@ fn set_install_dir(dir: &str) {
     *INSTALL_DIR.lock().unwrap() = (!d.is_empty()).then(|| PathBuf::from(d));
 }
 
-/// What the launcher freed of old shader caches by itself in this run.
-pub(crate) static AUTO_FREED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The old shader caches the launcher found by itself, for the window to offer their clearing:
+/// the drivers' bytes, the old builds' bytes and their folders' names. Nothing is deleted until
+/// the player says so (the owner, 19 Dec 2026: "it must not silently delete 53 GB at the first
+/// start: it shows what and how much, and waits for the player").
+pub(crate) static STALE_OFFER: Mutex<Option<(u64, u64, Vec<String>)>> = Mutex::new(None);
 
 /// The shader cache folder the player chose, if any (Settings: Shader cache folder).
 static CACHE_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -5754,9 +5757,13 @@ impl App {
     /// The old shader caches: the drivers' files and the caches of builds no longer played, not
     /// written for [`crate::storage::STALE_DAYS`] days.
     pub(crate) fn stale_caches() -> (crate::storage::Sized, crate::storage::Sized) {
-        let cutoff = std::time::SystemTime::now()
-            - std::time::Duration::from_secs(crate::storage::STALE_DAYS * 86_400);
         let current = project_cache(linko::REPO);
+        // Nothing of the build that is played, however long ago: its own cache folder is never
+        // listed, and the drivers' files of its last day of play are kept (`stale_cutoff`).
+        let cutoff = crate::storage::stale_cutoff(
+            std::time::SystemTime::now(),
+            crate::storage::last_written(&current),
+        );
         let bases: Vec<PathBuf> = [current.parent(), linko::cache_dir(None).parent()]
             .into_iter()
             .flatten()
@@ -5769,7 +5776,8 @@ impl App {
     }
 
     /// Once a day while the launcher runs (and a minute after its start), unless the player
-    /// turned it off or something runs: the old caches are cleared, on a thread of its own.
+    /// turned it off or something runs: the old caches are looked for, on a thread of its own, and
+    /// the window offers to clear them. The launcher deletes none by itself.
     fn auto_clean_caches(&mut self) {
         if self.saved.keep_old_caches || self.job.lock().unwrap().running {
             return;
@@ -5782,10 +5790,19 @@ impl App {
             return;
         }
         self.last_cache_clean = Some(Instant::now());
-        std::thread::spawn(|| {
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
             let (driver, builds) = Self::stale_caches();
-            let freed = crate::storage::clear_stale(&driver, &builds);
-            AUTO_FREED.fetch_add(freed, std::sync::atomic::Ordering::Relaxed);
+            let names = builds
+                .iter()
+                .filter_map(|(dir, _)| Some(dir.file_name()?.to_string_lossy().into_owned()))
+                .collect();
+            *STALE_OFFER.lock().unwrap() = Some((
+                driver.iter().map(|(_, size)| size).sum(),
+                builds.iter().map(|(_, size)| size).sum(),
+                names,
+            ));
+            ctx.request_repaint();
         });
     }
 

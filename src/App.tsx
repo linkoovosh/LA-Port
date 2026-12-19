@@ -5,7 +5,7 @@ import { WindowControls } from "@/components/shell/window-controls"
 import { WinterGarland, WinterHost } from "@/components/shell/winter"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Dialogs, FIRST_RUN_DONE } from "@/features/dialogs/dialogs"
-import { useT } from "@/i18n"
+import { formatBytes, useT } from "@/i18n"
 import { LibrarySkeleton, LibraryView } from "@/features/library/library-view"
 import { SettingsView } from "@/features/settings/settings-view"
 import { ModsView } from "@/features/mods/mods-view"
@@ -20,6 +20,10 @@ import { scheduleRefresh, useStore } from "@/lib/store"
 let heapOffered = false
 /** Whether this run showed the first-run screen already. */
 let firstRunShown = false
+/** When the offer to clear old shader caches was last shown: not again for a week. */
+const STALE_ASKED = "linko.staleCaches.asked"
+/** Old caches worth a word: a gigabyte or more. */
+const STALE_WORTH = 1024 ** 3
 /** The last change of F10's files the window has read (launcher/f10_sync.rs). */
 let f10Seen: number | null = null
 
@@ -51,6 +55,29 @@ export function App() {
     }
     f10Seen = sync.generation
   }, [sync, t])
+  // Old shader caches the launcher found: said once a week with what and how much, cleared only on the player's word.
+  const stale = useStore((s) => s.snap?.stale_caches)
+  const staleBytes = stale ? stale.driver_bytes + stale.builds_bytes : 0
+  useEffect(() => {
+    if (!stale || staleBytes < STALE_WORTH) return
+    const asked = Number(localStorage.getItem(STALE_ASKED) ?? 0)
+    if (Date.now() - asked < 7 * 86_400_000) return
+    localStorage.setItem(STALE_ASKED, String(Date.now()))
+    toast.message(t("linko.stale.found", { size: formatBytes(staleBytes) }), {
+      id: "stale-caches",
+      duration: Infinity,
+      description: t("linko.stale.what", { driver: formatBytes(stale.driver_bytes), builds: formatBytes(stale.builds_bytes), count: stale.builds.length }),
+      action: {
+        label: t("linko.stale.clear", { size: formatBytes(staleBytes) }),
+        onClick: () =>
+          void act<number>({ type: "clear_stale_caches" }).then(
+            (freed) => toast.success(t("linko.stale.cleared", { size: formatBytes(freed) })),
+            (e) => toast.error(String(e)),
+          ),
+      },
+      cancel: { label: t("linko.stale.later"), onClick: () => undefined },
+    })
+  }, [stale, staleBytes, t])
   useEffect(() => {
     if (gpuKnown && !heapOffered) {
       heapOffered = true

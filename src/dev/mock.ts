@@ -533,6 +533,8 @@ function snapshot(): Snapshot {
     backgrounds: [],
     system,
     murchat: { ...state.murchat },
+    // ?stale: the launcher found old shader caches and offers to clear them.
+    stale_caches: params.has("stale") ? { driver_bytes: 37 * 1024 ** 3, builds_bytes: 16 * 1024 ** 3, builds: ["cache-victory-nvidia-b2", "cache-victory-nvidia-b3"] } : null,
     // ?synced: a change made in the game came in.
     f10_sync: { generation: params.has("synced") ? 1 : 0, from: params.has("synced") ? "game" : "", file: "settings.ini", live: params.has("synced") },
     linko: { mode: state.linko, nvidia_ready: state.nvidia, amd_ready: state.amd, installed: state.installed ? state.built : null, versions: mockVersions, wanted: state.wanted, mods: state.mods.filter((m) => m.installed && m.enabled).map((m) => m.name), cache_drive: "C:", cache_free: mode === "lowdisk" ? 2_370_000_000 : 182_000_000_000, low_free: 10 * 1024 ** 3, ready: mockReady(), first_run: mode === "fresh", online: mode !== "fresh" || params.has("online"), defaults_ready: mode !== "fresh" || params.has("online") },

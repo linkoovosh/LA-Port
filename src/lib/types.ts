@@ -410,6 +410,8 @@ export interface Snapshot {
   murchat?: MurchatView
   /** F10's files kept in step with the game (launcher/f10_sync.rs): the last change and by whom. */
   f10_sync?: F10Sync
+  /** Old shader caches the launcher found (once a day): the window offers to clear them and waits for the player. */
+  stale_caches?: { driver_bytes: number; builds_bytes: number; builds: string[] } | null
   linko: {
     mode: LinkoMode
     /** NVIDIA's files are there: without them DLSS and frame generation stay off. */
@@ -767,10 +769,8 @@ export interface StorageView {
   /** The shader caches of builds no longer played: their size and folder names. */
   stale_builds_bytes?: number
   stale_builds?: string[]
-  /** Whether the launcher clears the old caches by itself, once a day. */
+  /** Whether the launcher offers to clear the old caches by itself (it never clears unasked). */
   autoclean?: boolean
-  /** What it freed by itself in this run. */
-  auto_freed_bytes?: number
   /** Windows' page file on the system drive, when it could be read. */
   page_file_bytes?: number | null
 }
