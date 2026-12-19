@@ -469,8 +469,8 @@ const TRANSFER_LEAST: i64 = 1;
 /// The one handed cash must stand this near, in metres (the server's rule; the mod lists players
 /// up to 10 m away).
 const GIVE_NEAR: f32 = 3.0;
-/// How long the one handed cash is given to answer, and a transfer waited for.
-const GIVE_WAIT: Duration = Duration::from_secs(30);
+/// How long cash handed to a player is waited for: as «Взаимодействие» waits.
+const GIVE_WAIT: Duration = super::rp::OFFER_WAIT;
 
 /// An admin's order of the panel: `admin_do cmd= uid= arg= text=`.
 #[derive(Debug, Clone, PartialEq)]

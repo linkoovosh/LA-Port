@@ -368,6 +368,8 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) here: [String; 4],
     /// The player's start (RP start's `rpstart.rs`): the slots, the editor's steps, the arrival.
     pub(in crate::settings) start: RpStart,
+    /// The guide, the hotels and the shacks (RP start's `rpstart.rs`).
+    pub(in crate::settings) stay: RpStay,
     pub(in crate::settings) medic_called: bool,
     pub(in crate::settings) medic_price: Option<i64>,
     pub(in crate::settings) hospital_price: Option<i64>,
@@ -1611,6 +1613,70 @@ pub(in crate::settings) struct RpStart {
     pub(in crate::settings) tattoos: Vec<[String; 3]>,
 }
 
+/// Where a newcomer sleeps (RP start's `rpstart.rs`): the guide's word and its hotels, the shack at
+/// hand, one's own shack, and the alarm while another breaks its lock.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpStay {
+    pub(in crate::settings) guide: Option<RpGuide>,
+    pub(in crate::settings) shack: Option<RpShack>,
+    /// The things of one put out of a shack (`[rp_frozen]`): the shack, the item, its name, how many.
+    pub(in crate::settings) frozen: Vec<(String, String, String, i64)>,
+    /// One's own shack (`[rp] shack`) and the locks one has (`locks`).
+    pub(in crate::settings) own: String,
+    pub(in crate::settings) locks: String,
+    /// The shack whose lock is being broken (`shack_alarm`) and the seconds left of it.
+    pub(in crate::settings) alarm: String,
+    pub(in crate::settings) alarm_left_s: Option<u64>,
+    /// How many times the server sent the guide and a shack's page (`guide_seq`, `shack_seq`), from
+    /// a mod that counts them.
+    pub(in crate::settings) guide_seq: Option<u64>,
+    pub(in crate::settings) shack_seq: Option<u64>,
+}
+
+/// `[rp_guide]` (title, hello, the hotel marked), `[rp_guide_step]` (id, title, text) and the
+/// hotels near with rooms free (`[rp_hotel]`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpGuide {
+    pub(in crate::settings) title: String,
+    pub(in crate::settings) hello: String,
+    pub(in crate::settings) mark: String,
+    pub(in crate::settings) steps: Vec<[String; 3]>,
+    pub(in crate::settings) hotels: Vec<RpHotel>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpHotel {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) stars: u8,
+    pub(in crate::settings) day: Option<i64>,
+    pub(in crate::settings) week: Option<i64>,
+    pub(in crate::settings) free: Option<i64>,
+    /// Metres from the player when the guide spoke.
+    pub(in crate::settings) dist: Option<f32>,
+}
+
+/// `[rp_shack]`: the trailer or the abandoned house at hand.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpShack {
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    /// `trailer` or `house`.
+    pub(in crate::settings) kind: String,
+    /// `free`, `taken`.
+    pub(in crate::settings) state: String,
+    pub(in crate::settings) owner: String,
+    /// Its owner is away: «спит» on the bed.
+    pub(in crate::settings) asleep: bool,
+    /// A break-in under way: the seconds left of it.
+    pub(in crate::settings) break_left_s: Option<u64>,
+    /// The owner called the police: it cannot be claimed now.
+    pub(in crate::settings) blocked: bool,
+    pub(in crate::settings) locks: String,
+    /// What the server lets this player do there (`take`, `break`, `claim`, `leave`, …).
+    pub(in crate::settings) can: Vec<String>,
+}
+
 /// `a|b|c|key=value`: the parts in order, and a part `key=` by its key.
 fn parts(v: &str) -> (Vec<&str>, impl Fn(&str) -> String + '_) {
     let list: Vec<&str> = v.split('|').collect();
@@ -2044,6 +2110,25 @@ fn parse_lobby(text: &str) -> Lobby {
                     "[rp_wardrobe]" => "rp_wardrobe",
                     _ => "rp_tattoo",
                 };
+                continue;
+            }
+            "[rp_guide]" | "[rp_guide_step]" | "[rp_hotel]" => {
+                lobby.rp.get_or_insert_with(Rp::default).stay.guide.get_or_insert_with(RpGuide::default);
+                section = match line {
+                    "[rp_guide]" => "rp_guide",
+                    "[rp_guide_step]" => "rp_guide_step",
+                    _ => "rp_hotel",
+                };
+                continue;
+            }
+            "[rp_shack]" => {
+                lobby.rp.get_or_insert_with(Rp::default).stay.shack = Some(RpShack::default());
+                section = "rp_shack";
+                continue;
+            }
+            "[rp_frozen]" => {
+                lobby.rp.get_or_insert_with(Rp::default);
+                section = "rp_frozen";
                 continue;
             }
             "[rp_near]" => {
@@ -2516,6 +2601,12 @@ fn parse_lobby(text: &str) -> Lobby {
                     "char_model" => r.start.model = v,
                     "spawn_need" => r.start.spawn_need = v == "1",
                     "backstory" => r.start.backstory = v,
+                    "shack" => r.stay.own = v,
+                    "locks" => r.stay.locks = v,
+                    "shack_alarm" => r.stay.alarm = v,
+                    "shack_alarm_left_s" => r.stay.alarm_left_s = v.parse().ok(),
+                    "guide_seq" => r.stay.guide_seq = v.parse().ok(),
+                    "shack_seq" => r.stay.shack_seq = v.parse().ok(),
                     "first_name" => r.first_name = v,
                     "last_name" => r.last_name = v,
                     "born" => r.born = v,
@@ -3380,6 +3471,50 @@ fn parse_lobby(text: &str) -> Lobby {
                     "rp_wardrobe" => st.wardrobe.push([k.to_owned(), at(0), by("slot")]),
                     _ => st.tattoos.push([k.to_owned(), at(0), at(1)]),
                 }
+            }
+            ("rp_guide" | "rp_guide_step" | "rp_hotel", _) => {
+                let Some(g) = lobby.rp.as_mut().and_then(|r| r.stay.guide.as_mut()) else { continue };
+                let (list, by) = parts(&v);
+                let at = |i: usize| list.get(i).copied().unwrap_or_default().to_owned();
+                match (section, k) {
+                    ("rp_guide", "title") => g.title = v.clone(),
+                    ("rp_guide", "hello") => g.hello = v.clone(),
+                    ("rp_guide", "mark") => g.mark = v.clone(),
+                    ("rp_guide", _) => {}
+                    ("rp_guide_step", _) => g.steps.push([k.to_owned(), at(0), at(1)]),
+                    _ => g.hotels.push(RpHotel {
+                        id: k.to_owned(),
+                        name: at(0),
+                        stars: by("stars").parse().unwrap_or(0),
+                        day: number(&by("day")),
+                        week: number(&by("week")),
+                        free: number(&by("free")),
+                        dist: by("dist").parse().ok(),
+                    }),
+                }
+            }
+            ("rp_shack", _) => {
+                let Some(h) = lobby.rp.as_mut().and_then(|r| r.stay.shack.as_mut()) else { continue };
+                match k {
+                    "id" => h.id = v,
+                    "name" => h.name = v,
+                    "kind" => h.kind = v,
+                    "state" => h.state = v,
+                    "owner" => h.owner = v,
+                    "asleep" => h.asleep = v == "1" || v == "true",
+                    "break_left_s" => h.break_left_s = v.parse().ok(),
+                    "blocked" => h.blocked = v == "1" || v == "true",
+                    "locks" => h.locks = v,
+                    "can" => h.can = v.split(',').map(str::trim).filter(|c| !c.is_empty()).map(str::to_owned).collect(),
+                    _ => {}
+                }
+            }
+            ("rp_frozen", _) => {
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                let (list, _) = parts(&v);
+                let Some((shack, item)) = k.split_once(':') else { continue };
+                let n = list.get(1).and_then(|n| n.trim().parse().ok()).unwrap_or(1);
+                r.stay.frozen.push((shack.to_owned(), item.to_owned(), list.first().copied().unwrap_or_default().to_owned(), n));
             }
             ("rp_near", _) => {
                 let Some(n) = lobby.rp.as_mut().and_then(|r| r.near.last_mut()) else { continue };
@@ -4352,6 +4487,32 @@ mod tests {
         assert_eq!(st.bases, vec![("mandy".into(), "Мэнди".into(), "f".into(), true), ("kate".into(), "Кейт".into(), "f".into(), false)]);
         assert_eq!(st.wardrobe, vec![["top_tee", "Футболка", "top"].map(str::to_owned)]);
         assert_eq!(st.tattoos, vec![["arm_anchor", "Якорь", "arm"].map(str::to_owned)]);
+    }
+
+    #[test]
+    fn the_guide_its_hotels_a_shack_and_the_alarm_of_rp_start_are_read() {
+        let text = "[rp]\nshack=pg_trailer_2\nlocks=1\nshack_alarm=pg_trailer_2\nshack_alarm_left_s=64\n\
+            [rp_guide]\ntitle=Гид штата Леонида\nhello=Добро пожаловать = рады\nmark=marbelle\n\
+            [rp_guide_step]\nsleep=Где переночевать|Ближайшие отели — ниже.\n\
+            [rp_hotel]\nmarbelle=Отель «Марбелл»|stars=3|day=179|week=1253|free=24|dist=850\nnone=Без цен|stars=|day=|week=|free=|dist=\n\
+            [rp_shack]\nid=pg_trailer_1\nname=Трейлер №1\nkind=trailer\nstate=taken\nowner=Анна Ли\nasleep=1\nbreak_left_s=\nblocked=0\nlocks=1\ncan=break, claim\n\
+            [rp_shacks]\npg_trailer_1=Трейлер №1|trailer|taken|Анна Ли|asleep=1\n\
+            [rp_frozen]\npg_trailer_3:lockpick=Отмычка|2\n";
+        let st = parse_lobby(text).rp.expect("an RP server").stay;
+        assert_eq!((st.own.as_str(), st.locks.as_str(), st.alarm.as_str(), st.alarm_left_s), ("pg_trailer_2", "1", "pg_trailer_2", Some(64)));
+        let g = st.guide.expect("the guide");
+        assert_eq!((g.title.as_str(), g.hello.as_str(), g.mark.as_str()), ("Гид штата Леонида", "Добро пожаловать = рады", "marbelle"));
+        assert_eq!(g.steps, vec![["sleep", "Где переночевать", "Ближайшие отели — ниже."].map(str::to_owned)]);
+        assert_eq!(
+            g.hotels[0],
+            RpHotel { id: "marbelle".into(), name: "Отель «Марбелл»".into(), stars: 3, day: Some(179), week: Some(1253), free: Some(24), dist: Some(850.0) }
+        );
+        assert_eq!(g.hotels[1], RpHotel { id: "none".into(), name: "Без цен".into(), ..RpHotel::default() });
+        let h = st.shack.expect("the shack");
+        assert_eq!((h.id.as_str(), h.kind.as_str(), h.state.as_str(), h.owner.as_str(), h.asleep, h.blocked), ("pg_trailer_1", "trailer", "taken", "Анна Ли", true, false));
+        assert_eq!((h.break_left_s, h.can.clone()), (None, vec!["break".to_owned(), "claim".to_owned()]));
+        assert_eq!(st.frozen, vec![("pg_trailer_3".into(), "lockpick".into(), "Отмычка".into(), 2)]);
+        assert_eq!((st.guide_seq, st.shack_seq), (None, None));
     }
 
     #[test]

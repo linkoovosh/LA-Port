@@ -22,7 +22,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::menu::linkomods::{self, Lobby, Rp, RpNear, RpOffer, RpStart};
+use super::super::menu::linkomods::{self, Lobby, Rp, RpNear, RpOffer, RpStart, RpStay};
 use super::super::welcome;
 use super::*;
 
@@ -42,6 +42,34 @@ pub(in crate::settings) enum Face {
     Slots,
     Editor,
     Story,
+    /// The guide's word and the hotels near with rooms free (`[rp_guide]`), a trailer's or an
+    /// abandoned house's page (`[rp_shack]`), one's own shack being broken into (`shack_alarm`).
+    Guide,
+    Shack,
+    Alarm,
+}
+
+/// The faces drawn on the start's plate (`paint_start`).
+fn plated(f: Face) -> bool {
+    starting(f) || matches!(f, Face::Guide | Face::Shack)
+}
+
+/// What a shack's page offers, in its order: the server's `can` the mod takes an order for.
+const SHACK_DOS: [&str; 6] = ["enter", "take", "claim", "break", "alarm_call", "leave"];
+
+/// An act on a shack's page: an op of `SHACK_DOS`, or taking back a thing kept from one's old shack
+/// (its place in `[rp_frozen]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ShackAct {
+    Do(&'static str),
+    Frozen(usize),
+}
+
+fn shack_acts(w: &Win) -> Vec<ShackAct> {
+    let Some(h) = &w.stay.shack else { return Vec::new() };
+    let mut out: Vec<ShackAct> = SHACK_DOS.iter().filter(|d| h.can.iter().any(|c| c == *d)).map(|d| ShackAct::Do(d)).collect();
+    out.extend((0..w.stay.frozen.len()).map(ShackAct::Frozen));
+    out
 }
 
 /// The editor's steps in order (`char_step`).
@@ -198,6 +226,13 @@ fn name_sign(c: char) -> bool {
 }
 /// How long the server's answer is waited for.
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
+/// How long cash offered to a player is waited for: the player has 30 s to take it, and the mod
+/// waits 40 s for the server to say what came of it.
+pub(in crate::settings) const OFFER_WAIT: Duration = Duration::from_secs(45);
+/// How long `cmd`'s answer is waited for.
+fn answer_wait(cmd: &str) -> Duration {
+    if cmd == "rp_give_cash" { OFFER_WAIT } else { ANSWER_WAIT }
+}
 /// «Новый персонаж» shut with Esc opens again after this.
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
 /// What came of a knock-out stays this long.
@@ -267,6 +302,15 @@ pub(in crate::settings) struct Win {
     /// The place stood in when Y was pressed (`[rp] here_*`: id, kind, name, what is done there):
     /// its acts come first; `None` once «Игроки рядом» is picked, or with none.
     place: Option<[String; 4]>,
+    /// The guide, the hotels and the shacks as the mod last said them; what of the guide and of a
+    /// shack's page was last seen (a window opens when the server sends one again); a face waiting
+    /// to be opened; the alarm answered (its shack) and its seconds as shown.
+    stay: RpStay,
+    guide_seen: Option<String>,
+    shack_seen: Option<String>,
+    stay_due: Option<Face>,
+    alarm_done: String,
+    alarm_left: Option<u64>,
 }
 
 /// What can be done with a player near (`Face::Near`): the mod's orders, each to the player's uid.
@@ -345,6 +389,105 @@ struct StartView {
     fields: bool,
     /// The base's model being put on, or why it could not be (`char_model`).
     model: Option<String>,
+    /// Lines under the head (the guide's hello; what the shack is and who holds it), and the
+    /// guide's advice (title, text) in a column at the left, the cards then stacked at the right.
+    lead: Vec<String>,
+    notes: Vec<(String, String)>,
+    /// The line at the foot while nothing was answered.
+    hint: Option<String>,
+}
+
+/// `850 м`, `3,2 км`.
+fn dist_words(m: f32) -> String {
+    if m < 1000.0 { tf("rp.guide.dist_m", &[&format!("{m:.0}")]) } else { tf("rp.guide.dist_km", &[&format!("{:.1}", m / 1000.0).replace('.', ",")]) }
+}
+
+/// The guide's face: its hello, its advice, the hotels near as cards (Enter rents a room for a
+/// week).
+fn guide_view(w: &Win) -> StartView {
+    let Some(g) = &w.stay.guide else { return StartView::default() };
+    let money = |n: Option<i64>| n.map_or_else(|| "—".to_owned(), super::player::grouped);
+    let cards = g
+        .hotels
+        .iter()
+        .map(|h| {
+            let mut sub = tf("rp.guide.hotel.stars", &[&h.stars]);
+            if let Some(d) = h.dist {
+                sub = format!("{sub} · {}", dist_words(d));
+            }
+            if !g.mark.is_empty() && g.mark == h.id {
+                sub = format!("{sub} · {}", t("rp.guide.hotel.marked"));
+            }
+            let text = tf("rp.guide.hotel.text", &[&money(h.day), &money(h.week), &h.free.unwrap_or(0)]);
+            let tag = if h.free.unwrap_or(1) > 0 { t("rp.guide.hotel.rent") } else { t("rp.guide.hotel.full") };
+            ("house", h.name.clone(), sub, text, tag.to_owned())
+        })
+        .collect();
+    let mut lead = Vec::new();
+    if !g.hello.is_empty() {
+        lead.push(g.hello.clone());
+    }
+    if g.hotels.is_empty() {
+        lead.push(t("rp.guide.none").to_owned());
+    }
+    StartView {
+        title: if g.title.is_empty() { t("rp.guide.title").to_owned() } else { g.title.clone() },
+        cards,
+        lead,
+        notes: g.steps.iter().map(|s| (s[1].clone(), s[2].clone())).collect(),
+        hint: Some(t("rp.guide.hint").to_owned()),
+        ..StartView::default()
+    }
+}
+
+/// A shack's face: what it is and who holds it, then what can be done there (rows).
+fn shack_view(w: &Win) -> StartView {
+    let Some(h) = &w.stay.shack else { return StartView::default() };
+    let kind = t(if h.kind == "house" { "rp.shack.kind.house" } else { "rp.shack.kind.trailer" }).to_owned();
+    let held = if !w.stay.own.is_empty() && w.stay.own == h.id {
+        t("rp.shack.own").to_owned()
+    } else if h.state == "taken" && !h.owner.is_empty() {
+        let mut s = tf("rp.shack.taken", &[&h.owner]);
+        if h.asleep {
+            s = format!("{s} · {}", t("rp.shack.asleep"));
+        }
+        s
+    } else if h.state == "taken" {
+        t("rp.shack.taken_some").to_owned()
+    } else {
+        t("rp.shack.free").to_owned()
+    };
+    let mut lead = vec![format!("{kind} · {held}")];
+    if let Some(n) = h.break_left_s.filter(|n| *n > 0) {
+        lead.push(tf("rp.shack.breaking", &[&n]));
+    }
+    if h.blocked {
+        lead.push(t("rp.shack.blocked").to_owned());
+    }
+    let locks = if h.locks.is_empty() { &w.stay.locks } else { &h.locks };
+    if !locks.is_empty() && locks != "0" {
+        lead.push(tf("rp.shack.locks", &[locks]));
+    }
+    let rows: Vec<(String, String, Option<bool>)> = shack_acts(w)
+        .into_iter()
+        .map(|a| match a {
+            ShackAct::Do(d) => (t(&format!("rp.shack.do.{d}")).to_owned(), t(&format!("rp.shack.do.{d}.hint")).to_owned(), None),
+            ShackAct::Frozen(i) => {
+                let (_, _, name, n) = &w.stay.frozen[i];
+                (tf("rp.shack.frozen", &[name, n]), t("rp.shack.frozen.hint").to_owned(), None)
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        lead.push(t("rp.shack.nothing").to_owned());
+    }
+    StartView {
+        title: if h.name.is_empty() { kind } else { h.name.clone() },
+        rows,
+        lead,
+        hint: Some(t("rp.shack.hint").to_owned()),
+        ..StartView::default()
+    }
 }
 
 /// A slot's role in words (`crime`, `state`, none).
@@ -447,7 +590,44 @@ fn start_view(w: &Win) -> StartView {
             }
             v
         }
+        Face::Guide => guide_view(w),
+        Face::Shack => shack_view(w),
         _ => StartView::default(),
+    }
+}
+
+/// Enter on the guide's hotel or a shack's act.
+fn press_stay(s: &mut State, now: Instant) {
+    let w = &mut s.menu.look.rp;
+    if w.asked.is_some() {
+        return;
+    }
+    let i = w.focus;
+    match w.face {
+        Face::Guide => {
+            let Some(h) = w.stay.guide.as_ref().and_then(|g| g.hotels.get(i)).cloned() else { return };
+            if h.free == Some(0) {
+                w.note = Some(t("rp.guide.hotel.full").to_owned());
+                return;
+            }
+            send(s, "rp_rent_week", &[("id", &h.id)], now);
+        }
+        Face::Shack => {
+            let Some(id) = w.stay.shack.as_ref().map(|h| h.id.clone()) else { return };
+            match shack_acts(w).get(i).cloned() {
+                Some(ShackAct::Do(d)) => send(s, "rp_shack", &[("do", d), ("id", &id)], now),
+                Some(ShackAct::Frozen(at)) => {
+                    let Some((from, item, _, n)) = w.stay.frozen.get(at).cloned() else { return };
+                    send(s, "rp_shack", &[("do", "frozen_take"), ("id", &from), ("item", &item), ("n", &n.to_string())], now);
+                }
+                None => return,
+            }
+        }
+        _ => return,
+    }
+    let w = &mut s.menu.look.rp;
+    if w.asked.is_some() {
+        w.note = Some(t("rp.near.sending").to_owned());
     }
 }
 
@@ -472,10 +652,10 @@ fn kind_icon(kind: &str) -> &'static str {
     match kind {
         "bank" => "cash",
         "job" => "wrench",
-        "rent" | "property" | "home" => "house",
+        "rent" | "property" | "home" | "shack" | "hotel" => "house",
         "ems" => "hosp",
         "police" | "jail" => "crest",
-        "shop" => "bag",
+        "shop" | "pawn" => "bag",
         "garage" | "taxi" | "taxi_call" => "car",
         "fire" | "call" => "medic",
         "ranger" => "bear",
@@ -908,6 +1088,14 @@ pub(in crate::settings) fn refusal(code: &str) -> String {
         "doc_wait",
         "doc_limit",
         "bad_request",
+        // LinkoArts: the hotels and the shacks (RP start, 19 Dec 2026).
+        "no_rooms",
+        "no_lock",
+        "fresh_lock",
+        "cameras",
+        "not_yet",
+        "police_called",
+        "frozen",
     ];
     if known.contains(&code) {
         t(&format!("rp.refused.{code}")).to_owned()
@@ -1021,7 +1209,11 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         match got {
             Some(Ok(())) => {
                 w.asked = None;
-                w.note = (w.face == Face::Near).then(|| t("rp.near.done").to_owned());
+                w.note = match w.face {
+                    Face::Near | Face::Shack => Some(t("rp.near.done").to_owned()),
+                    Face::Guide => Some(t("rp.guide.rented").to_owned()),
+                    _ => None,
+                };
                 // Raised: up at once, before the status file says so.
                 if cmd == "rp_revive"
                     && let Some(p) = w.near.get_mut(w.near_at)
@@ -1046,7 +1238,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
                 w.note = Some(why);
                 w.dirty = true;
             }
-            None if now.saturating_duration_since(since) >= ANSWER_WAIT => {
+            None if now.saturating_duration_since(since) >= answer_wait(cmd) => {
                 w.asked = None;
                 w.note = Some(refusal("timeout"));
                 w.dirty = true;
@@ -1178,6 +1370,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         }
         w.due = true;
     }
+    stay(w, &rp, start_face.is_none() && !rp.need_char && !rp.downed && in_world && !menu_open && !chat_open);
     // The jail, and a raising.
     w.jail = (rp.jail_left_s > 0).then(|| (rp.jail_left_s, now, rp.jail_kind.clone(), rp.jail_reason.clone()));
     w.reviving = rp.reviving.as_ref().map(|r| {
@@ -1193,6 +1386,76 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         w.dirty = true;
     }
     band(s, now);
+}
+
+/// What of the guide or a shack's page tells one sending from the next: the mod's count where it
+/// keeps one, else all it says (the guide's distances change from one asking to the next).
+fn seen_key<T: std::fmt::Debug>(seq: Option<u64>, what: Option<&T>) -> Option<String> {
+    what.map(|x| seq.map_or_else(|| format!("{x:?}"), |n| format!("#{n}")))
+}
+
+/// The guide and the shacks: a page the server sent again opens (`free`: nothing else is in the
+/// way), the one shown follows the status file, and the alarm asks for the police while one's own
+/// shack is being broken into.
+fn stay(w: &mut Win, rp: &Rp, free: bool) {
+    let st = &rp.stay;
+    if w.stay != *st {
+        w.stay = st.clone();
+        if w.open && matches!(w.face, Face::Guide | Face::Shack) {
+            w.dirty = true;
+        }
+    }
+    let guide = seen_key(st.guide_seq, st.guide.as_ref());
+    if guide.is_some() && guide != w.guide_seen {
+        w.stay_due = Some(Face::Guide);
+    }
+    w.guide_seen = guide;
+    let shack = seen_key(st.shack_seq, st.shack.as_ref());
+    if shack.is_some() && shack != w.shack_seen {
+        w.stay_due = Some(Face::Shack);
+    }
+    w.shack_seen = shack;
+    // A page gone from the status file: its window goes too.
+    let gone = (w.face == Face::Guide && st.guide.is_none()) || (w.face == Face::Shack && st.shack.is_none());
+    if gone && w.open {
+        w.open = false;
+        w.shut_self = true;
+    }
+    if let Some(f) = w.stay_due
+        && free
+        && (!w.open || matches!(w.face, Face::Guide | Face::Shack))
+    {
+        w.stay_due = None;
+        w.face = f;
+        w.focus = 0;
+        w.note = None;
+        w.dirty = true;
+        if !w.open {
+            w.due = true;
+        }
+    }
+    // The alarm: once a break-in, while it lasts.
+    if st.alarm.is_empty() {
+        w.alarm_done.clear();
+        w.alarm_left = None;
+        if w.open && w.face == Face::Alarm {
+            w.open = false;
+            w.shut_self = true;
+        }
+        return;
+    }
+    if w.alarm_left != st.alarm_left_s {
+        w.alarm_left = st.alarm_left_s;
+        if w.open && w.face == Face::Alarm {
+            w.dirty = true;
+        }
+    }
+    if w.alarm_done != st.alarm && !w.open && free && w.face != Face::Result {
+        w.face = Face::Alarm;
+        w.focus = 1;
+        w.note = None;
+        w.due = true;
+    }
 }
 
 /// What came of a knock-out, by `life_end` (`<n>:<how>:<paid>`) if it changed since it began.
@@ -1315,6 +1578,9 @@ fn shut(s: &mut State, now: Instant) {
             w.place = None;
             w.asked = None;
         }
+        Face::Guide | Face::Shack => w.asked = None,
+        // Not now: the alarm is not asked again for this break-in.
+        Face::Alarm => w.alarm_done = w.stay.alarm.clone(),
         // The start is picked, not shut; Esc in the editor goes a step back.
         Face::Slots | Face::Story => return,
         Face::Editor => {
@@ -1335,6 +1601,9 @@ fn places(w: &Win) -> usize {
         Face::Slots => w.start.slots.len().max(1),
         Face::Story => w.start.spawns.len().max(1),
         Face::Editor => editor_places(w),
+        Face::Guide => w.stay.guide.as_ref().map_or(0, |g| g.hotels.len()).max(1),
+        Face::Shack => shack_acts(w).len().max(1),
+        Face::Alarm => 2,
     }
 }
 
@@ -1471,6 +1740,20 @@ fn press(s: &mut State, now: Instant) {
         }
         Face::Near => press_near(s, now),
         Face::Slots | Face::Story | Face::Editor => press_start(s, now),
+        Face::Guide | Face::Shack => press_stay(s, now),
+        Face::Alarm => {
+            w.alarm_done = w.stay.alarm.clone();
+            if w.focus == 0 {
+                w.open = false;
+                return;
+            }
+            let id = w.stay.alarm.clone();
+            send(s, "rp_shack", &[("do", "alarm_call"), ("id", &id)], now);
+            let w = &mut s.menu.look.rp;
+            if w.asked.is_some() {
+                w.note = Some(t("rp.alarm.calling").to_owned());
+            }
+        }
         Face::Offer => {
             let Some(o) = w.offer.take() else {
                 w.open = false;
@@ -1607,6 +1890,8 @@ struct RView {
     start: StartView,
     near_sub: String,
     acts: Vec<(&'static str, String)>,
+    /// The alarm: the shack broken into, the seconds left of it.
+    alarm: (String, Option<u64>),
 }
 
 fn view(s: &State, rp: Option<&Rp>, now: Instant) -> RView {
@@ -1650,6 +1935,14 @@ fn view(s: &State, rp: Option<&Rp>, now: Instant) -> RView {
         }) },
         acts: acts(w).into_iter().map(|a| act_face(w, a)).collect(),
         start: start_view(w),
+        alarm: (
+            w.stay
+                .shack
+                .as_ref()
+                .filter(|h| h.id == w.stay.alarm && !h.name.is_empty())
+                .map_or_else(|| t("rp.alarm.yours").to_owned(), |h| h.name.clone()),
+            w.alarm_left,
+        ),
     }
 }
 
@@ -1689,7 +1982,8 @@ fn buttons(v: &RView) -> Vec<(usize, String, bool, bool)> {
             vec![(0, medic, false, !v.medic_called), (1, hospital, ready, ready)]
         }
         Face::Offer => vec![(0, t("rp.offer.no").to_owned(), false, true), (1, t("rp.offer.yes").to_owned(), true, true)],
-        Face::Near | Face::Slots | Face::Editor | Face::Story => Vec::new(),
+        Face::Alarm => vec![(0, t("rp.alarm.later").to_owned(), false, true), (1, t("rp.alarm.call").to_owned(), true, !v.waiting)],
+        Face::Near | Face::Slots | Face::Editor | Face::Story | Face::Guide | Face::Shack => Vec::new(),
     }
 }
 
@@ -1705,7 +1999,7 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     if v.face == Face::Near {
         return paint_near(v, w, h);
     }
-    if starting(v.face) {
+    if plated(v.face) {
         return paint_start(v, w, h);
     }
     // The server's look (`brand`): orange and black, as the RP's other windows.
@@ -1734,7 +2028,7 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         Face::Create => (960.0, 700.0),
         Face::Created => (760.0, 580.0),
         Face::Downed => (820.0, 520.0),
-        Face::Result | Face::Offer | Face::Near | Face::Slots | Face::Editor | Face::Story => (720.0, 400.0),
+        Face::Result | Face::Offer | Face::Alarm | Face::Near | Face::Slots | Face::Editor | Face::Story | Face::Guide | Face::Shack => (720.0, 400.0),
     };
     let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
     let (x1, y1) = (x0 + geo.s(ww), y0 + geo.s(wh));
@@ -1931,8 +2225,22 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 }
             }
         }
+        Face::Alarm => {
+            c.text(left, y0 + geo.s(80.0), t("rp.alarm.title"), (pal.title_face, geo.px(36.0), 600), (0xFF, 0x8A, 0x8F));
+            let text = tf("rp.alarm.text", &[&v.alarm.0]);
+            let body = (BODY_FACE, geo.px(24.0), 400);
+            for (j, line) in c.wrap(&text, body, right - left).into_iter().take(3).enumerate() {
+                c.text(left, y0 + geo.s(140.0) + geo.s(34.0) * j as f32, &line, body, (0xC3, 0xC2, 0xC6));
+            }
+            if let Some(left_s) = v.alarm.1 {
+                c.text(left, y0 + geo.s(260.0), &tf("rp.alarm.left", &[&left_s]), (pal.title_face, geo.px(30.0), 600), pal.accent_fg);
+            }
+            if let Some(note) = &v.note {
+                note_at(&mut c, note, if v.waiting { pal.accent_fg } else { BAD });
+            }
+        }
         // Painted by `paint_near` and `paint_start`.
-        Face::Near | Face::Slots | Face::Editor | Face::Story => {}
+        Face::Near | Face::Slots | Face::Editor | Face::Story | Face::Guide | Face::Shack => {}
     }
     let pixels: Vec<[u8; 4]> = c.px().chunks_exact(4).map(|p| [p[2], p[1], p[0], if p[3] == 0 { 255 } else { p[3] }]).collect();
     let (fw, fh) = (w as f32, h as f32);
@@ -2055,7 +2363,8 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
     let sv = &v.start;
     let state = v.style == Style::State;
     let mut hits: Hits = Vec::new();
-    let (ww, wh) = (1240.0, 760.0);
+    // A shack's page has a few rows: a lower plate.
+    let (ww, wh) = if v.face == Face::Shack { (1040.0, 600.0) } else { (1240.0, 760.0) };
     let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
     let (x1, y1) = (x0 + geo.s(ww), y0 + geo.s(wh));
     let r = if state { geo.s(18.0) } else { 0.0 };
@@ -2091,8 +2400,94 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
     }
     let foot = y1 - geo.s(96.0);
     let body = (BODY_FACE, geo.px(19.0), 400);
+    // The lines under the head: the first one larger.
+    for (j, line) in sv.lead.iter().enumerate() {
+        let font = if j == 0 { (BODY_FACE, geo.px(22.0), 600) } else { body };
+        for l in c.wrap(line, font, right - left).into_iter().take(2) {
+            c.text(left, y + geo.s(14.0), &l, font, if j == 0 { PAPER } else { (0xC9, 0xC4, 0xBA) });
+            y += geo.s(if j == 0 { 32.0 } else { 28.0 });
+        }
+        y += geo.s(6.0);
+    }
+    if !sv.lead.is_empty() {
+        y += geo.s(10.0);
+    }
+    // The guide's advice in a column at the left, the cards stacked at its right.
+    if !sv.notes.is_empty() {
+        let split = left + (right - left) * 0.5;
+        let col = split - left - geo.s(28.0);
+        let mut ny = y + geo.s(10.0);
+        let head = (HEAD_FACE, geo.px(17.0), 700);
+        let note_font = (BODY_FACE, geo.px(18.0), 400);
+        for (title, text) in &sv.notes {
+            if ny > foot - geo.s(60.0) {
+                break;
+            }
+            c.rect(left, ny - geo.s(9.0), left + geo.s(4.0), ny + geo.s(9.0), ORANGE, 1.0, true);
+            let tt = if state { title.clone() } else { title.to_uppercase() };
+            let tt = c.fitted(&tt, head, col - geo.s(16.0));
+            c.text(left + geo.s(16.0), ny, &tt, head, ORANGE);
+            ny += geo.s(28.0);
+            for line in c.wrap(text, note_font, col - geo.s(16.0)).into_iter().take(3) {
+                c.text(left + geo.s(16.0), ny, &line, note_font, (0xC9, 0xC4, 0xBA));
+                ny += geo.s(25.0);
+            }
+            ny += geo.s(14.0);
+        }
+        let n = sv.cards.len().max(1) as f32;
+        let gap = geo.s(14.0);
+        let (top, bottom) = (y, foot - geo.s(10.0));
+        let ch = ((bottom - top - gap * (n - 1.0)) / n).min(geo.s(170.0));
+        for (i, (icon, ctitle, sub, text, tag)) in sv.cards.iter().enumerate() {
+            let (cx0, cx1) = (split, right);
+            let cy0 = top + (ch + gap) * i as f32;
+            let cy1 = cy0 + ch;
+            let on = v.focus == i;
+            let ground = if on { PICKED } else { PLATE };
+            if state {
+                c.round_rect(cx0, cy0, cx1, cy1, geo.s(14.0), ground, 1.0);
+                if on {
+                    c.round_outline(cx0, cy0, cx1, cy1, geo.s(14.0), geo.s(2.5), ORANGE, 1.0);
+                }
+            } else {
+                brand::cut_plate(&mut c, cx0, cy0, cx1, cy1, geo.s(18.0), if on { ORANGE } else { RULE });
+                brand::cut_plate(&mut c, cx0 + geo.s(3.0), cy0 + geo.s(3.0), cx1 - geo.s(3.0), cy1 - geo.s(3.0), geo.s(16.0), ground);
+            }
+            let ip = geo.s(20.0);
+            brand::icon(&mut c, icon, cx0 + ip + geo.s(22.0), cy0 + ip + geo.s(22.0), geo.s(44.0), ORANGE, ground);
+            let tx = cx0 + ip + geo.s(62.0);
+            let room = cx1 - ip - tx;
+            let tfont = if state { (TITLE_FACE, geo.px(24.0), 800) } else { (STENCIL_FACE, geo.px(27.0), 400) };
+            let tt = if state { ctitle.clone() } else { ctitle.to_uppercase() };
+            let tt = c.fitted(&tt, tfont, room - geo.s(30.0));
+            c.text(tx, cy0 + ip + geo.s(12.0), &tt, tfont, if on { ORANGE_HI } else { PAPER });
+            let sf = (HEAD_FACE, geo.px(16.0), 700);
+            let sub = c.fitted(sub, sf, room);
+            c.text(tx, cy0 + ip + geo.s(44.0), &sub, sf, ORANGE);
+            let mut ty = cy0 + ip + geo.s(74.0);
+            for line in c.wrap(text, (BODY_FACE, geo.px(18.0), 400), room).into_iter().take(2) {
+                c.text(tx, ty, &line, (BODY_FACE, geo.px(18.0), 400), (0xC9, 0xC4, 0xBA));
+                ty += geo.s(24.0);
+            }
+            if !tag.is_empty() {
+                let tf_ = (HEAD_FACE, geo.px(15.0), 700);
+                let tag = if state { tag.clone() } else { tag.to_uppercase() };
+                let tw = c.width(&tag, tf_) + geo.s(20.0);
+                let (gx1, gy1) = (cx1 - ip, cy1 - geo.s(14.0));
+                // A hotel with no room: the tag grey.
+                let full = tag.to_lowercase() == t("rp.guide.hotel.full").to_lowercase();
+                let fill = if full { RULE } else if on { ORANGE_HI } else { ORANGE };
+                c.rect(gx1 - tw, gy1 - geo.s(26.0), gx1, gy1, fill, 1.0, true);
+                c.text(gx1 - tw + geo.s(10.0), gy1 - geo.s(13.0), &tag, tf_, if full { ASH } else { BLACK });
+            }
+            if i < 9 {
+                c.text_right(cx1 - ip, cy0 + ip + geo.s(12.0), &(i + 1).to_string(), (HEAD_FACE, geo.px(18.0), 700), ASH);
+            }
+            hits.push(([cx0, cy0, cx1, cy1], Spot::Place(i)));
+        }
+    }
     // Cards side by side.
-    if !sv.cards.is_empty() {
+    if !sv.cards.is_empty() && sv.notes.is_empty() {
         let n = sv.cards.len() as f32;
         let gap = geo.s(20.0);
         let cw = (right - left - gap * (n - 1.0)) / n;
@@ -2218,7 +2613,10 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
     let (line, tone) = match (&v.note, &sv.model) {
         (Some(note), _) => (note.clone(), ORANGE_HI),
         (None, Some(model)) => (model.clone(), ORANGE_HI),
-        (None, None) => (t(if sv.step.is_some() { "rp.start.hint.editor" } else { "rp.start.hint" }).to_owned(), ASH),
+        (None, None) => match &sv.hint {
+            Some(hint) => (hint.clone(), ASH),
+            None => (t(if sv.step.is_some() { "rp.start.hint.editor" } else { "rp.start.hint" }).to_owned(), ASH),
+        },
     };
     let small = (BODY_FACE, geo.px(18.0), 400);
     let line = c.fitted(&line, small, room_right - left);
@@ -2675,6 +3073,26 @@ mod tests {
     }
 
     #[test]
+    fn cash_offered_is_waited_for_as_long_as_the_player_has_to_take_it() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        let here = lobby(Rp { passport: "123456".into(), near: vec![near("u2", "Анна", 2.0, false)], ..Rp::default() });
+        let asked = |cmd| Win { open: true, face: Face::Near, near: vec![near("u2", "Анна", 2.0, false)], asked: Some((7, cmd, now)), ..Win::default() };
+        // The server takes the offer back after 30 s and the mod says so within 40 s: no «Сервер не
+        // ответил» before that.
+        s.menu.look.rp = asked("rp_give_cash");
+        poll(&mut s, Some(&here), now + Duration::from_secs(40));
+        assert!(s.menu.look.rp.asked.is_some() && s.menu.look.rp.note.is_none());
+        poll(&mut s, Some(&here), now + OFFER_WAIT);
+        assert_eq!((s.menu.look.rp.asked, s.menu.look.rp.note.as_deref()), (None, Some(t("rp.refused.timeout"))));
+        // Another order of the window's is given up on sooner.
+        s.menu.look.rp = asked("rp_show_passport");
+        poll(&mut s, Some(&here), now + ANSWER_WAIT);
+        assert_eq!((s.menu.look.rp.asked, s.menu.look.rp.note.as_deref()), (None, Some(t("rp.refused.timeout"))));
+    }
+
+    #[test]
     fn a_places_act_makes_way_for_the_page_it_opens() {
         let _g = crate::settings::test_globals();
         let mut s = state();
@@ -2865,7 +3283,127 @@ mod tests {
         save("rp-offer", paint(&v, 1920, 1080).unwrap());
         save("rp-jail", paint_band(&tf("rp.jail.admin", &[&"12:30"]), "DM в зелёной зоне", false, 1.0, 1080).unwrap());
         save("rp-reviving", paint_band(&tf("rp.reviving.other", &[&"Анна Смирнова", &7]), "", true, 1.0, 1080).unwrap());
+        // The guide, a trailer's page, the alarm: A and C.
+        for (name, face, focus) in [("rp-guide", Face::Guide, 0), ("rp-shack", Face::Shack, 1), ("rp-alarm", Face::Alarm, 1)] {
+            s.menu.look.rp = Win { open: true, face, focus, stay: stay_sample(), alarm_left: Some(64), ..Win::default() };
+            let mut v = view(&s, Some(&rp), now);
+            v.text = 1.0;
+            save(name, paint(&v, 1920, 1080).unwrap());
+            v.style = super::super::brand::Style::State;
+            save(&format!("{name}-state"), paint(&v, 1920, 1080).unwrap());
+        }
         larp_core::i18n::set_language(None);
+    }
+
+    /// The guide as the RP start's server sends it, a taken trailer with its owner asleep, a thing
+    /// kept from one's old trailer, and one's own trailer broken into.
+    fn stay_sample() -> RpStay {
+        use linkomods::{RpGuide, RpHotel, RpShack};
+        let hotel = |id: &str, name: &str, stars: u8, day: i64, free: i64, dist: f32| RpHotel { id: id.into(), name: name.into(), stars, day: Some(day), week: Some(day * 7), free: Some(free), dist: Some(dist) };
+        RpStay {
+            guide: Some(RpGuide {
+                title: "Гид штата Леонида".into(),
+                hello: "Добро пожаловать в Вайс-Сити. Я покажу, где переночевать и с чего начать.".into(),
+                mark: "marbelle".into(),
+                steps: vec![
+                    ["sleep".into(), "Где переночевать".into(), "Ближайшие отели со свободными номерами — справа. Номер берут на неделю, платят сразу.".into()],
+                    ["money".into(), "Деньги и связь".into(), "Наличные при себе, остальное в банке: банкоматы и отделения отмечены на карте.".into()],
+                    ["city".into(), "Чем живёт город".into(), "Службы, бизнесы, суд и мэрия здесь держатся на людях. Посмотрите «Кем быть» в меню.".into()],
+                    ["story".into(), "Ваша история".into(), "Никто не скажет, кем вам стать. Знакомьтесь, договаривайтесь, ищите своё место.".into()],
+                ],
+                hotels: vec![
+                    hotel("marbelle", "Отель «Марбелл»", 3, 179, 24, 850.0),
+                    hotel("ocean_view", "Оушен Вью", 4, 262, 6, 1700.0),
+                    hotel("pink_motel", "Мотель «Пинк»", 2, 150, 0, 3200.0),
+                ],
+            }),
+            shack: Some(RpShack {
+                id: "pg_trailer_1".into(),
+                name: "Трейлер №1 · Порт-Геллхорн".into(),
+                kind: "trailer".into(),
+                state: "taken".into(),
+                owner: "Анна Ли".into(),
+                asleep: true,
+                break_left_s: Some(42),
+                can: vec!["break".into(), "claim".into(), "enter".into()],
+                ..RpShack::default()
+            }),
+            frozen: vec![("pg_trailer_3".into(), "lockpick".into(), "Отмычка".into(), 2)],
+            locks: "1".into(),
+            alarm: "pg_trailer_1".into(),
+            alarm_left_s: Some(64),
+            ..RpStay::default()
+        }
+    }
+
+    #[test]
+    fn the_guide_and_a_shacks_page_open_when_sent_again_and_send_their_orders() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        let mut stay = stay_sample();
+        stay.alarm.clear();
+        stay.shack = None;
+        let rp = Rp { passport: "123456".into(), stay: stay.clone(), ..Rp::default() };
+        poll(&mut s, Some(&lobby(rp.clone())), now);
+        assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Guide);
+        open(&mut s);
+        assert_eq!(places(&s.menu.look.rp), 3, "a card a hotel");
+        assert_eq!(start_view(&s.menu.look.rp).cards[0].2, format!("{} · {} · {}", tf("rp.guide.hotel.stars", &[&3]), tf("rp.guide.dist_m", &[&"850"]), t("rp.guide.hotel.marked")));
+        assert_eq!(start_view(&s.menu.look.rp).cards[1].2, format!("{} · {}", tf("rp.guide.hotel.stars", &[&4]), tf("rp.guide.dist_km", &[&"1,7"])));
+        // A full hotel is not rented; Enter on another orders a week (no mod here: said at the foot).
+        s.menu.look.rp.focus = 2;
+        keys_with(&mut s, &[0x0D], false, ascii, now);
+        assert_eq!(s.menu.look.rp.note.as_deref(), Some(t("rp.guide.hotel.full")));
+        // Shut; the same guide again does not open it, the guide sent again does.
+        keys_with(&mut s, &[0x1B], false, ascii, now);
+        assert!(!s.menu.look.rp.open);
+        s.menu.look.rp.due = false;
+        poll(&mut s, Some(&lobby(rp.clone())), now);
+        assert!(!s.menu.look.rp.due);
+        let again = Rp { stay: RpStay { guide_seq: Some(2), ..stay.clone() }, ..rp.clone() };
+        poll(&mut s, Some(&lobby(again)), now);
+        assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Guide);
+        // A trailer's page: what the server allows that the mod takes, then the thing kept.
+        let shack = Rp { stay: RpStay { shack: stay_sample().shack, guide_seq: Some(2), ..stay.clone() }, ..rp.clone() };
+        s.menu.look.rp.due = false;
+        poll(&mut s, Some(&lobby(shack)), now);
+        assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Shack);
+        assert_eq!(shack_acts(&s.menu.look.rp), vec![ShackAct::Do("enter"), ShackAct::Do("claim"), ShackAct::Do("break"), ShackAct::Frozen(0)]);
+        let v = start_view(&s.menu.look.rp);
+        assert_eq!(v.lead[0], format!("{} · {} · {}", t("rp.shack.kind.trailer"), tf("rp.shack.taken", &[&"Анна Ли"]), t("rp.shack.asleep")));
+        assert_eq!(v.lead[1], tf("rp.shack.breaking", &[&42]));
+        assert_eq!(v.rows[3].0, tf("rp.shack.frozen", &[&"Отмычка", &2]));
+        // The page gone from the status file: its window goes.
+        open(&mut s);
+        poll(&mut s, Some(&lobby(Rp { stay: RpStay { shack: None, guide_seq: Some(2), ..stay.clone() }, ..rp.clone() })), now);
+        assert!(!s.menu.look.rp.open && s.menu.look.rp.shut_self);
+    }
+
+    #[test]
+    fn ones_own_shack_broken_into_asks_for_the_police_once() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        let stay = RpStay { guide: None, shack: None, ..stay_sample() };
+        let rp = Rp { passport: "123456".into(), stay, ..Rp::default() };
+        poll(&mut s, Some(&lobby(rp.clone())), now);
+        assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Alarm && s.menu.look.rp.focus == 1);
+        open(&mut s);
+        let v = view(&s, Some(&rp), now);
+        assert_eq!(v.alarm, (t("rp.alarm.yours").to_owned(), Some(64)));
+        assert_eq!(buttons(&v).iter().map(|b| b.1.clone()).collect::<Vec<_>>(), [t("rp.alarm.later"), t("rp.alarm.call")]);
+        // «Не звонить»: not asked again for this break-in.
+        s.menu.look.rp.focus = 0;
+        keys_with(&mut s, &[0x0D], false, ascii, now);
+        assert!(!s.menu.look.rp.open);
+        s.menu.look.rp.due = false;
+        poll(&mut s, Some(&lobby(rp.clone())), now);
+        assert!(!s.menu.look.rp.due);
+        // Over: the next one is asked.
+        poll(&mut s, Some(&lobby(Rp { stay: RpStay::default(), ..rp.clone() })), now);
+        poll(&mut s, Some(&lobby(rp)), now);
+        assert!(s.menu.look.rp.due && s.menu.look.rp.face == Face::Alarm);
     }
 
     #[test]
