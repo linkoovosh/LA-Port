@@ -1508,6 +1508,7 @@ fn unlike(dst: This, src: This) -> bool {
 
 extern "system" fn copy_resource(this: This, dst: This, src: This) {
     let _zone = larp_tracy::zone_fine!("list: copy resource");
+    use windows::core::Interface;
     let Some(list) = recording_host(this) else {
         return;
     };
@@ -1515,6 +1516,11 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
         crate::resource::host_resource(dst),
         crate::resource::host_resource(src),
     ) {
+        // LinkoArts (larp #6533): a texture copied whole into itself is invalid on the host.
+        if list_guards() && to.as_raw() == from.as_raw() {
+            guard_acted!("copies: a CopyResource of a texture into itself skipped (invalid on the host; said once; LARP_LIST_GUARDS=0 records it)");
+            return;
+        }
         if unlike(dst, src) {
             return;
         }
@@ -1554,6 +1560,41 @@ pub(crate) struct CopyLocation {
     resource: This,
     kind: u32,
     footprint: crate::resource::PlacedFootprint,
+}
+
+/// Subresource index encoded in `CopyLocation` when `kind == 0`
+/// (`D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX`).
+fn copy_location_subresource(location: &CopyLocation) -> Option<u32> {
+    (location.kind == 0).then_some(location.footprint.offset as u32)
+}
+
+/// Whether copying from `src_subresource` (`source_box`) to `dst_subresource`
+/// at `(x, y, z)` on the same texture must be skipped: full-subresource copies
+/// (`None`), degenerate/empty boxes (`min >= max`), or overlapping regions on
+/// the same subresource. (LinkoArts, larp #6533.)
+fn same_subresource_copy_conflicts(
+    dst_subresource: u32,
+    src_subresource: u32,
+    x: u32,
+    y: u32,
+    z: u32,
+    source_box: Option<[u32; 6]>,
+) -> bool {
+    if dst_subresource != src_subresource {
+        return false;
+    }
+    let Some([left, top, front, right, bottom, back]) = source_box else {
+        return true;
+    };
+    if left >= right || top >= bottom || front >= back {
+        return true;
+    }
+    let overlaps_1d = |src_min: u32, src_max: u32, dst_min: u32| -> bool {
+        let extent = u64::from(src_max - src_min);
+        let dst_max = u64::from(dst_min) + extent;
+        u64::from(src_min) < dst_max && u64::from(dst_min) < u64::from(src_max)
+    };
+    overlaps_1d(left, right, x) && overlaps_1d(top, bottom, y) && overlaps_1d(front, back, z)
 }
 
 /// Texture to texture on the GPU; buffer to texture through an upload
@@ -1652,6 +1693,20 @@ extern "system" fn copy_texture_region(
         let Some(texture) = crate::resource::host_resource(src.resource) else {
             return;
         };
+        // LinkoArts (larp #6533): a subresource copied into itself whole, or onto the
+        // region it is read from, is invalid on the host.
+        if list_guards()
+            && to.as_raw() == texture.as_raw()
+            && let (Some(dst_sub), Some(src_sub)) = (copy_location_subresource(&dst), copy_location_subresource(&src))
+        {
+            // SAFETY: `source_box`, when non-null, points to a readable title
+            // `D3D12_BOX` (`[u32; 6]`), as required by `CopyTextureRegion`.
+            let src_box = unsafe { source_box.as_ref() }.copied();
+            if same_subresource_copy_conflicts(dst_sub, src_sub, x, y, z, src_box) {
+                guard_acted!("copies: a CopyTextureRegion of a subresource onto itself skipped (invalid on the host; said once; LARP_LIST_GUARDS=0 records it)");
+                return;
+            }
+        }
         #[cfg(feature = "diagnostics")]
         if crate::texture::title_written(texture) {
             crate::texture::used(src.resource);
@@ -1686,7 +1741,14 @@ extern "system" fn copy_texture_region(
             None => list.note_op(text),
         }
     }
-    const _: () = assert!(size_of::<CopyLocation>() == size_of::<D3D12_TEXTURE_COPY_LOCATION>());
+    const _: () = {
+        assert!(size_of::<CopyLocation>() == size_of::<D3D12_TEXTURE_COPY_LOCATION>());
+        // (What `copy_location_subresource` and the guard's box rest on.)
+        assert!(std::mem::offset_of!(CopyLocation, footprint) == std::mem::offset_of!(D3D12_TEXTURE_COPY_LOCATION, Anonymous));
+        assert!(std::mem::offset_of!(crate::resource::PlacedFootprint, offset) == 0);
+        assert!(size_of::<[u32; 6]>() == size_of::<D3D12_BOX>());
+        assert!(align_of::<[u32; 6]>() == align_of::<D3D12_BOX>());
+    };
     list.note_gpu_work();
     list.bump_indirect_epoch();
     // SAFETY: an open list; both locations in the host's layout, naming
@@ -2061,6 +2123,14 @@ extern "system" fn clear_rtv(
     }
 }
 
+/// Depth (1) and stencil (2) bits accepted by `ClearDepthStencilView`.
+/// Zero means neither plane is cleared and the call is a D3D12-invalid no-op.
+/// (LinkoArts, larp #6533.)
+fn dsv_clear_flags(flags: u32) -> Option<i32> {
+    let clear = (flags & 3) as i32;
+    (clear != 0).then_some(clear)
+}
+
 /// `ClearDepthStencilView(handle, flags, depth, stencil, count, rects)`;
 /// flags: 1 depth, 2 stencil.
 extern "system" fn clear_dsv(
@@ -2074,6 +2144,17 @@ extern "system" fn clear_dsv(
 ) {
     let _zone = larp_tracy::zone_fine!("list: clear");
     use windows::Win32::Graphics::Direct3D12::D3D12_CLEAR_FLAGS;
+    // LinkoArts (larp #6533): with neither plane named the host call is invalid; nothing
+    // of it is recorded. With the guards off, the flags as before (`flags & 3`, 0 included).
+    let clear_flags = if list_guards() {
+        let Some(clear) = dsv_clear_flags(flags) else {
+            guard_acted!(flags, "clears: a ClearDepthStencilView with neither depth nor stencil named skipped (invalid on the host; said once; LARP_LIST_GUARDS=0 records it)");
+            return;
+        };
+        clear
+    } else {
+        flags as i32 & 3
+    };
     let (Some(list), Some(record)) = (recording_host(this), crate::descriptor::dsv_record(handle))
     else {
         return;
@@ -2112,7 +2193,7 @@ extern "system" fn clear_dsv(
     // SAFETY: an open list, a fresh view of a live texture.
     unsafe {
         list.list
-            .ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS(flags as i32 & 3), depth, stencil, rects)
+            .ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS(clear_flags), depth, stencil, rects)
     };
 }
 
@@ -2264,6 +2345,64 @@ extern "system" fn end_query(this: This, heap: This, kind: u32, index: u32) {
     }
 }
 
+/// LinkoArts: larp #6533's guards (a texture copied into itself, a depth
+/// clear with no flags, `ResolveQueryData` out of its buffer or off its
+/// alignment): calls the host rejects, some with the device removed. On
+/// unless `LARP_LIST_GUARDS` says off, which records them as before the
+/// port. They sit in the calls a list records with, so a list whose calls
+/// are written down ([`thin`]) passes them when it is translated. (The
+/// `ExecuteIndirect` checks of #6533 are `crate::indirect`'s here.)
+fn list_guards() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::guards::on_unless_off("LARP_LIST_GUARDS");
+        if !on {
+            tracing::info!(
+                "lists: self-copies, empty depth clears and query resolves recorded unchecked (LARP_LIST_GUARDS=0, as before larp #6533)"
+            );
+        }
+        on
+    })
+}
+
+/// Says, the first time each guard of [`list_guards`] acts, that it did:
+/// what a play test looks for in the log.
+macro_rules! guard_acted {
+    ($($arg:tt)*) => {{
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| tracing::warn!($($arg)*));
+    }};
+}
+use guard_acted;
+
+/// [`resolve_range_fits`], said once when it refuses.
+fn resolve_guarded(offset: u64, count: u64, elem_bytes: u64, size: u64) -> bool {
+    let fits = resolve_range_fits(offset, count, elem_bytes, size);
+    if !fits {
+        guard_acted!(
+            offset,
+            count,
+            elem_bytes,
+            size,
+            "queries: a ResolveQueryData out of its buffer or off 8 bytes skipped (invalid on the host; said once; LARP_LIST_GUARDS=0 checks as before)"
+        );
+    }
+    fits
+}
+
+/// Checked alignment and bounds test for `ResolveQueryData`:
+/// `AlignedDestinationBufferOffset` must be 8-byte aligned and
+/// `offset + count * elem_bytes <= size`.
+fn resolve_range_fits(offset: u64, count: u64, elem_bytes: u64, size: u64) -> bool {
+    if !offset.is_multiple_of(8) {
+        return false;
+    }
+    count
+        .checked_mul(elem_bytes)
+        .and_then(|total| offset.checked_add(total))
+        .is_some_and(|end| end <= size)
+}
+
 /// `ResolveQueryData(heap, type, first, count, buffer, offset)`: writes
 /// each query's result into the buffer once the list has run. Occlusion
 /// counts (0) of an occlusion heap are the answers the host counted
@@ -2276,6 +2415,10 @@ extern "system" fn end_query(this: This, heap: This, kind: u32, index: u32) {
 /// run on the host GPU; their results are plausible values, not measured
 /// ones (time spans come out as the submission's length). The title
 /// resolves none of them.
+///
+/// LinkoArts (larp #6533): a destination offset not on 8 bytes, or a range
+/// that leaves the buffer (the sum checked, not wrapped), writes nothing
+/// ([`resolve_range_fits`]); `LARP_LIST_GUARDS=0` checks as before.
 extern "system" fn resolve_queries(
     this: This,
     heap: This,
@@ -2291,7 +2434,12 @@ extern "system" fn resolve_queries(
         return;
     };
     if let Some((answers, at)) = crate::query::resolved(heap, kind, first, count) {
-        if offset + at.len() as u64 * 8 > size {
+        let fits = if list_guards() {
+            resolve_guarded(offset, at.len() as u64, 8, size)
+        } else {
+            offset + at.len() as u64 * 8 <= size
+        };
+        if !fits {
             return;
         }
         if let Some(list) = recording_host(this) {
@@ -2311,7 +2459,12 @@ extern "system" fn resolve_queries(
         PIPELINE_STATISTICS => (Written::Value(0), 88),
         _ => (Written::Value(0), 16),
     };
-    if offset + u64::from(count) * bytes > size {
+    let fits = if list_guards() {
+        resolve_guarded(offset, u64::from(count), bytes, size)
+    } else {
+        offset + u64::from(count) * bytes <= size
+    };
+    if !fits {
         return;
     }
     for i in 0..u64::from(count) {
@@ -3710,5 +3863,90 @@ mod lease_tests {
         drop(borrowed);
         assert!(leases.iter().all(|lease| lease.upgrade().is_none()));
         assert!(back.recorded.get_mut().unwrap().taken, "no reset was needed");
+    }
+}
+
+/// LinkoArts: the guards of larp #6533 ([`list_guards`]).
+#[cfg(test)]
+mod spec_guard_tests {
+    use super::{dsv_clear_flags, resolve_range_fits, same_subresource_copy_conflicts};
+
+    #[test]
+    fn same_subresource_copy_conflicts_enforces_subresource_and_box_overlap() {
+        // Different subresources on the same resource never conflict.
+        assert!(!same_subresource_copy_conflicts(1, 0, 0, 0, 0, None));
+        assert!(!same_subresource_copy_conflicts(1, 0, 0, 0, 0, Some([0, 0, 0, 64, 64, 1])));
+
+        // Same subresource: full-subresource copy (None) or degenerate boxes must be skipped.
+        assert!(same_subresource_copy_conflicts(0, 0, 0, 0, 0, None));
+        assert!(same_subresource_copy_conflicts(0, 0, 64, 0, 0, None));
+        assert!(same_subresource_copy_conflicts(0, 0, 64, 0, 0, Some([0, 0, 0, 0, 16, 1])));
+        assert!(same_subresource_copy_conflicts(0, 0, 64, 0, 0, Some([8, 0, 0, 4, 16, 1])));
+        assert!(same_subresource_copy_conflicts(0, 0, 0, 64, 0, Some([0, 16, 0, 16, 16, 1])));
+        assert!(same_subresource_copy_conflicts(0, 0, 0, 0, 1, Some([0, 0, 2, 16, 16, 1])));
+
+        // Same subresource: non-overlapping atlas/tile blits along X, Y, Z, and reverse order.
+        assert!(!same_subresource_copy_conflicts(0, 0, 64, 0, 0, Some([0, 0, 0, 64, 64, 1])));
+        assert!(!same_subresource_copy_conflicts(0, 0, 0, 64, 0, Some([0, 0, 0, 64, 64, 1])));
+        assert!(!same_subresource_copy_conflicts(0, 0, 0, 0, 1, Some([0, 0, 0, 64, 64, 1])));
+        assert!(!same_subresource_copy_conflicts(0, 0, 0, 0, 0, Some([64, 0, 0, 128, 64, 1])));
+
+        // Same subresource: overlapping boxes on all three axes.
+        assert!(same_subresource_copy_conflicts(0, 0, 0, 0, 0, Some([0, 0, 0, 64, 64, 1])));
+        assert!(same_subresource_copy_conflicts(0, 0, 32, 32, 0, Some([0, 0, 0, 64, 64, 1])));
+        assert!(same_subresource_copy_conflicts(0, 0, 0, 0, 0, Some([32, 32, 0, 96, 96, 1])));
+
+        // High coordinates near u32::MAX must not wrap during dst_max computation.
+        assert!(!same_subresource_copy_conflicts(0, 0, u32::MAX - 2, 0, 0, Some([0, 0, 0, 8, 1, 1])));
+        assert!(same_subresource_copy_conflicts(
+            0,
+            0,
+            u32::MAX - 4,
+            0,
+            0,
+            Some([u32::MAX - 8, 0, 0, u32::MAX, 1, 1]),
+        ));
+    }
+
+    #[test]
+    fn dsv_clear_flags_rejects_zero_and_keeps_depth_stencil_bits() {
+        assert_eq!(dsv_clear_flags(0), None);
+        assert_eq!(dsv_clear_flags(0x8000_0000), None);
+        assert_eq!(dsv_clear_flags(0xFFFF_FFFC), None);
+        assert_eq!(dsv_clear_flags(1), Some(1));
+        assert_eq!(dsv_clear_flags(2), Some(2));
+        assert_eq!(dsv_clear_flags(3), Some(3));
+        assert_eq!(dsv_clear_flags(0xFFFF_FFFF), Some(3));
+    }
+
+    /// Where the guard lets a clear through, the flags it sends are the ones sent without it.
+    #[test]
+    fn a_clear_the_guard_lets_through_keeps_the_flags_sent_without_it() {
+        for flags in [1u32, 2, 3, 5, 0x11, 0xFFFF_FFFF] {
+            assert_eq!(dsv_clear_flags(flags), Some(flags as i32 & 3), "{flags:#x}");
+        }
+    }
+
+    #[test]
+    fn resolve_range_fits_rejects_unaligned_overflow_and_out_of_bounds() {
+        assert!(resolve_range_fits(0, 4, 8, 32));
+        assert!(resolve_range_fits(16, 2, 8, 32));
+        assert!(resolve_range_fits(0, 1, 88, 88));
+        assert!(resolve_range_fits(8, 0, 8, 8));
+        assert!(!resolve_range_fits(4, 1, 8, 32));
+        assert!(!resolve_range_fits(1, 1, 8, 32));
+        assert!(!resolve_range_fits(7, 1, 8, 32));
+        assert!(!resolve_range_fits(24, 2, 8, 32));
+        assert!(!resolve_range_fits(u64::MAX - 7, 1, 8, u64::MAX));
+        assert!(!resolve_range_fits(0, u64::MAX, 88, u64::MAX));
+    }
+
+    /// An aligned range inside its buffer passes with the guards as it does without them.
+    #[test]
+    fn a_resolve_the_guard_lets_through_is_one_the_old_bound_let_through() {
+        for (offset, count, bytes, size) in [(0u64, 4u64, 8u64, 32u64), (16, 2, 8, 32), (0, 1, 88, 88), (8, 3, 16, 56)] {
+            assert!(resolve_range_fits(offset, count, bytes, size));
+            assert!(offset + count * bytes <= size);
+        }
     }
 }
