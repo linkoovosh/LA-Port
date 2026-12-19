@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react"
 
 /**
- * The winter look (the owner's word of 14 Dec 2026, after MurCHAT's "New Year"): its colours are
- * `data-theme="winter"` in src/styles.css; snow, a garland and a tree are src/components/shell/winter.tsx.
+ * The winter look (the owner's word of 14 Dec 2026, after MurCHAT's "New Year"): snow, a garland and
+ * a tree (src/components/shell/winter.tsx) over the edition's own colours (`data-theme="winter"` in
+ * src/styles.css adds only a warm glow where the tree stands).
  * It turns itself on from 1 December to 14 January, once a season, with an offer to keep it or go
  * back; after 14 January the look chosen before comes back, unless the player chose another since.
  * Kept in this PC's local storage, as the look itself is.

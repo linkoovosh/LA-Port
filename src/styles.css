@@ -281,42 +281,16 @@
   --color-glass-thin: rgb(255 230 210 / 0.06);
 }
 
-:root[data-theme="winter"] {
-  --color-on-accent: #ffffff;
-  --color-ground: #0f1530;
-  --color-fg: #ffffff;
-  --color-fg-2: #c3cdee;
-  --color-fg-3: #8391c4;
-  --color-fg-4: rgb(131 145 196 / 0.7);
-  --color-fill-1: rgb(195 205 238 / 0.05);
-  --color-fill-2: rgb(195 205 238 / 0.08);
-  --color-fill-3: rgb(195 205 238 / 0.12);
-  --color-fill-4: rgb(195 205 238 / 0.17);
-  --color-line: rgb(195 205 238 / 0.1);
-  --color-line-2: rgb(195 205 238 / 0.16);
-  --color-accent: #ff4d5e;
-  --color-accent-hover: #ff6574;
-  --color-accent-soft: rgb(255 77 94 / 0.16);
-  --color-accent-fg: #ff9aa4;
-  --color-accent-selection: rgb(255 77 94 / 0.32);
-  --color-focus: rgb(255 154 164 / 0.75);
-  --color-raised: #1b2450;
-  --color-sidebar: rgb(19 26 58 / 0.82);
-  --color-glass: rgb(19 26 58 / 0.96);
-  --color-glass-solid: rgb(27 36 80 / 0.96);
-  --color-glass-thin: rgb(195 205 238 / 0.06);
-}
-
-/* Winter: MurCHAT's "New Year" sky in place of the system's glass, a warm glow where the tree stands. */
+/*
+ * Winter is decorations over the edition's own look: snow, a garland, a tree and snow on the
+ * panels (src/components/shell/winter.tsx), with a warm glow where the tree stands. It had colours
+ * of its own (MurCHAT's "New Year" sky, a red accent); the launcher turns winter on by itself for
+ * six weeks, and with them nobody saw the edition's look in that time.
+ */
 :root[data-theme="winter"] body {
   background:
-    radial-gradient(60% 55% at 85% 80%, rgb(255 170 70 / 0.22), transparent 70%),
-    radial-gradient(70% 60% at 20% -10%, rgb(90 120 235 / 0.42), transparent 70%),
-    linear-gradient(175deg, #080d26 0%, #0e1844 55%, #1a1d4c 100%);
-}
-:root[data-theme="winter"] input,
-:root[data-theme="winter"] textarea {
-  background-color: #0b112c;
+    radial-gradient(60% 55% at 85% 80%, rgb(255 170 70 / 0.16), transparent 70%),
+    var(--color-ground);
 }
 
 /* Snow over the window: under dialogs and menus, never in the way of a click. */
