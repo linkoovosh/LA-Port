@@ -18,6 +18,8 @@ mod run;
 mod shader;
 mod subrender;
 mod shader_manifest;
+#[cfg(windows)]
+mod tdr_cmd;
 mod translate;
 mod weather;
 
@@ -84,12 +86,18 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
     about = "VODKA — Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
+    /// Display language (e.g. en, de, fr, es, pl, pt-BR, ru, auto).
+    #[arg(long, global = true, value_name = "TAG")]
+    lang: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Print the settings menu's options as JSON (in the chosen display
+    /// language), for LinkoArts Launcher's Mode tab.
+    MenuItems,
     /// Replay a private descriptor table trace on the CPU with the title closed.
     #[cfg(feature = "replay")]
     ReplayTables {
@@ -230,9 +238,10 @@ enum Command {
         /// Actually start the title. Without it, stop after binding.
         #[arg(long)]
         execute: bool,
-        /// The console model the title sees (device type, memory).
-        #[arg(long, value_enum, default_value_t = Console::SeriesX)]
-        console: Console,
+        /// The console model the title sees (device type, memory). Not
+        /// given: the one chosen in the settings menu, else Series X.
+        #[arg(long, value_enum)]
+        console: Option<Console>,
         /// Target in MB for lowering texture and geometry category budgets,
         /// relative to the console's streaming pool. The native total pool
         /// stays available for required loads. The title drops levels to fit
@@ -258,6 +267,20 @@ enum Command {
     // VILauncher reports the hyphenated spelling (#668).
     #[command(visible_alias = "nv-profile")]
     Nvprofile,
+    /// Show or set Windows' GPU timeout (`TdrDelay`, `TdrDdiDelay`) so slow
+    /// frames are not reset as a hung GPU. Setting needs Administrator and a
+    /// restart of Windows. The settings menu runs it, asked, after a run that
+    /// lost the GPU with the timeout short.
+    #[cfg(windows)]
+    Tdr {
+        /// Seconds the GPU may take before Windows resets it (5 to 60). Only
+        /// raises: a value already at or above it is kept.
+        #[arg(long, value_name = "SECONDS")]
+        delay: Option<u32>,
+        /// Delete both values, back to Windows' defaults.
+        #[arg(long, conflicts_with = "delay")]
+        reset: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -273,6 +296,8 @@ enum Console {
 }
 
 fn main() -> Result<()> {
+    // LinkoArts: the launcher's and scripts' VICTORY_/DARNER_ names are larp's too.
+    larp_core::linko::our_names();
     #[cfg(windows)]
     tune_allocator();
     larp_core::logging::init();
@@ -311,7 +336,14 @@ fn main() -> Result<()> {
         larp_core::logging::flush();
         error.exit()
     });
+    larp_core::i18n::initialize(cli.lang.as_deref());
     match cli.command {
+        Command::MenuItems => {
+            println!("{}", larp_hle::settings::items_json());
+            Ok(())
+        }
+        #[cfg(windows)]
+        Command::Tdr { delay, reset } => tdr_cmd::command(delay, reset),
         #[cfg(feature = "replay")]
         Command::ReplayTables { capture, out, iterations, workers } => {
             larp_gpu::tablefill::replay::run(&capture, &out, iterations, workers)
@@ -390,6 +422,9 @@ fn main() -> Result<()> {
             card_budget,
             title_args,
         } => {
+            // The start options chosen in the settings menu, where the
+            // environment and the command line leave them.
+            let (stream_budget, card_budget) = run::menu_choices(&exe, stream_budget, card_budget);
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 mods::start_ultrawide(exe.parent());

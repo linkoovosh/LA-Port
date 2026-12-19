@@ -389,7 +389,6 @@ pub(super) fn trigger_intensity() -> super::ps5_trigger::Intensity {
 }
 
 /// Updates the DualSense trigger effect intensity live from the F10 menu.
-#[allow(dead_code)] // live F10 setting in LarpCity; VODKA sets it at start
 pub(super) fn set_live_trigger_intensity(spec: &str) {
     let intensity = super::ps5_trigger::Intensity::parse(Some(spec));
     LIVE_TRIGGER_INTENSITY.store(intensity as u8, std::sync::atomic::Ordering::Release);
@@ -535,7 +534,6 @@ static LIVE_LIGHTBAR: std::sync::Mutex<Option<Option<[u8; 3]>>> = std::sync::Mut
 
 /// Updates the DualSense light bar live from the F10 settings menu (`None` or
 /// `"dynamic"` returns control to the title's live PS5 light bar effects).
-#[allow(dead_code)] // live F10 setting in LarpCity; VODKA sets it at start
 pub(super) fn set_live_lightbar(spec: Option<&str>) {
     let parsed = spec.and_then(|s| {
         let s = s.trim();
@@ -1114,7 +1112,6 @@ pub(super) fn mode() -> Mode {
 
 /// Whether PlayStation capacitive touchpad world-map navigation should keep
 /// the `mapmouse` map camera hooks installed even under `LARP_CONTROLS=pad`.
-#[allow(dead_code)] // live F10 setting in LarpCity; VODKA sets it at start
 pub(crate) fn touchpad_map_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -1871,17 +1868,21 @@ mod host {
                             touchpad_mode,
                             &packets,
                             click_held,
-                            crate::mouselook::map_active(),
-                            false, // VODKA: no F10 settings overlay
+                            crate::mapmouse::is_map_active(),
+                            crate::settings::is_open(),
                             now,
                         );
                         if out.click_as_menu {
                             apply_split_click(&mut state, create_held);
                         }
-                        // VODKA: the map's touchpad pan and pinch zoom are not
-                        // ported (VODKA's map hooks differ from LarpCity's
-                        // `mapmouse`); on the map the touchpad does nothing.
-                        let _ = (out.map_pan, out.map_zoom);
+                        // The map's hooks are LarpCity's `mapmouse` again: a
+                        // drag pans the map and a pinch zooms it.
+                        if out.map_pan != [0.0, 0.0] {
+                            crate::mapmouse::on_touchpad_drag(out.map_pan[0], out.map_pan[1]);
+                        }
+                        if out.map_zoom != 0 {
+                            crate::mapmouse::on_touchpad_zoom(out.map_zoom);
+                        }
                         if out.clear_pulse {
                             pulse_update = Some(None);
                         }

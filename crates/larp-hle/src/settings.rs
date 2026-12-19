@@ -26,23 +26,40 @@
 //! at the launch by its environment variable and is in neither the file nor
 //! the menu (`larp_game::settings::Setting::at_launch`).
 
+mod extra;
+mod heap_ask;
+mod tdr_ask;
 mod file;
+mod look;
 mod menu;
+pub mod pause;
+pub mod recommend;
+mod share;
+mod welcome;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
-#[cfg(test)]
-pub(crate) use menu::first_binding_row;
+pub use look::{MouseEvent, push_mouse};
 pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
-    input_with_keys,
+    APPLY, BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP,
+    from_pad, input, input_with_state, is_open,
 };
+#[cfg(test)]
+pub(crate) use menu::{SWALLOW_MAX, Swallow};
+
+/// LinkoArts: what an option the player left unset holds in place of the title's own. The
+/// title's frame-rate cap is 30: players' logs on 0.48.x had 30 of 64 sessions with it unset
+/// (37 players) held at 30 frames a second, cards that make more among them (a 5070, a 4070 Ti
+/// SUPER, a 5060 Ti), and none of 107 with 60. A cap chosen in F10 or `LARP_FRAME_RATE` wins.
+fn linko_default(key: &str) -> Option<f64> {
+    (key == "frame_rate").then_some(60.0)
+}
 
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
@@ -74,18 +91,30 @@ impl Opt {
             .as_ref()
             .map(|e| e.1)
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
+            .or_else(|| linko_default(self.def.key))
     }
 
     /// When a change takes effect in this run. One of the layer's own
     /// options does not go through the title's settings manager.
     fn when(&self, live: bool) -> When {
         match self.def.when {
+            When::Reset if self.def.target.in_block() && !live_frame_reset() => When::Start(RESET_AT_START),
             When::Now | When::Reset if !live && self.def.target.in_block() => {
                 When::Start("no hook of the condition of the settings manager's update")
             }
             When::Reset if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale) && !larp_gpu::dlss::live() => {
                 When::Start("none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset")
             }
+            w => w,
+        }
+    }
+
+    /// When a change takes effect given with others at once (an import, the file another program
+    /// wrote, «Применить изменения» with more than one pick): an untested option, whose effect while
+    /// the game runs is not known, waits for the next start; alone it goes as [`Self::when`] says.
+    fn when_in_batch(&self, live: bool) -> When {
+        match self.when(live) {
+            When::Now if self.def.page == Page::Untested => When::Start(UNTESTED_IN_BATCH),
             w => w,
         }
     }
@@ -103,10 +132,45 @@ impl Opt {
                 format!("default ({})", self.number(f64::from(scale)))
             }
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
+            None if let Some(ours) = linko_default(self.def.key) => format!("default ({ours})"),
             None => match self.title {
                 Some(v) => format!("title ({})", self.number(v)),
                 None => "title".to_owned(),
             },
+        }
+    }
+
+    /// Display text for the F10 overlay menu: [`Self::text`] in the menu's language (a worded
+    /// choice or default through `larp_game::settings::choice_key`, a language by its own name).
+    fn display_text(&self, pick: Pick) -> String {
+        let default_word = || larp_core::i18n::text("menu.value.default");
+        match pick {
+            None if self.def.target == Target::FirstPersonFov => {
+                larp_core::i18n::text("look.default.title_name").to_owned()
+            }
+            Some(i) if self.def.target == Target::FirstPersonFov => format!("{} deg", self.def.choices[i].text),
+            Some(i) if matches!(self.def.target, Target::Upscaler) && self.def.choices[i].text == "off" => {
+                "Game Default (TAAU)".to_owned()
+            }
+            Some(i) => display_choice(self.def.target, self.def.choices[i].text),
+            None if self.def.target == Target::UpscalerScale => {
+                let scale = larp_gpu::dlss::default_scale(crate::console::current());
+                format!("{} ({})", default_word(), display_choice(self.def.target, &self.number(f64::from(scale))))
+            }
+            None if let Some(ours) = self.def.target.layer_default() => {
+                format!("{} ({})", default_word(), display_choice(self.def.target, ours))
+            }
+            None if let Some(ours) = linko_default(self.def.key) => format!("{} ({ours})", default_word()),
+            None => {
+                let title_word = larp_core::i18n::text("menu.value.title");
+                match self.title {
+                    Some(v) => {
+                        let shown = display_choice(self.def.target, &self.number(v));
+                        format!("{title_word} ({shown})")
+                    }
+                    None => title_word.to_owned(),
+                }
+            }
         }
     }
 
@@ -141,6 +205,45 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 /// A change waits for the manager's update: the one thing the update's
 /// hook reads while none does.
 static QUEUED: AtomicBool = AtomicBool::new(false);
+/// The title's settings manager update's condition was hooked: a change
+/// made while the title runs takes effect at once, and [`asking`] runs
+/// every frame.
+static LIVE: AtomicBool = AtomicBool::new(false);
+/// Whether the F10 settings menu overlay is currently open (lock-free read).
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+/// [`load`] found no settings file and wrote one: the first start of a new
+/// install ([`recommend::offer`] asks then).
+static FRESH: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn menu_open() -> bool {
+    MENU_OPEN.load(Ordering::Relaxed)
+}
+
+/// LinkoArts: why a title setting its manager applies by a frame reset waits for the next start.
+/// Changed in play that way, it ended the run twice in players' reports of 11 Dec 2026: sun
+/// shadows and texture quality changed in F10, then no frame for 20 s and the title's watchdog;
+/// `sync_interval` changed, then an access violation within a second (`+0x5387667`). larp itself
+/// moved ray-traced local shadows to the next start for the same kind of reason (#5260).
+/// Why an untested option given with others waits for the next start ([`Opt::when_in_batch`]): an
+/// import of about 70 options given at once crashed the game (`+0x7b5799`, 15 Dec 2026).
+const UNTESTED_IN_BATCH: &str = "untested, given with others";
+const RESET_AT_START: &str =
+    "changed in play by the title's frame reset it stopped the game (players' reports of 11 Dec 2026); LARP_LIVE_FRAME_RESET=1 applies it at once";
+
+/// `LARP_LIVE_FRAME_RESET=1`: title settings applied by a frame reset change in play again.
+fn live_frame_reset() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_LIVE_FRAME_RESET").is_ok_and(|v| v.trim() == "1"))
+}
+
+pub(super) fn set_menu_open(open: bool) {
+    MENU_OPEN.store(open, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+pub(crate) fn set_menu_open_for_test(open: bool) {
+    set_menu_open(open);
+}
 
 // Whole degrees, with zero reserved for the game's own camera. The camera
 // reads this on its hot path, including during an uncommitted F10 preview.
@@ -170,8 +273,23 @@ pub fn set_rain_hook_available() {
     RAIN_HOOK.store(true, Ordering::Relaxed);
 }
 
+/// The settings of this run, locked.
+///
+/// For test authors: a test that installs or changes [`STATE`] (through this,
+/// or through [`applying`], [`asking`] or the menu's input), or reads or writes
+/// [`QUEUED`], must hold `test_globals()` for its whole run. The harness runs
+/// tests on parallel threads, and this lock alone does not keep another test's
+/// state from replacing its own.
 fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Held by every test that installs [`STATE`] or reads or writes [`QUEUED`]:
+/// the test harness runs tests on parallel threads, and these are the process's.
+#[cfg(test)]
+pub(crate) fn test_globals() -> std::sync::MutexGuard<'static, ()> {
+    static HELD: Mutex<()> = Mutex::new(());
+    HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The choice of `s` whose text is `value` (any case) or whose number it
@@ -431,7 +549,7 @@ fn ours_status(def: &Setting) -> String {
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
         Target::StickSensitivity(_) | Target::StickCurve(_) => {
-            if crate::mouselook::pad_screens_supported() {
+            if crate::padscreens::supported() {
                 String::new()
             } else {
                 "Stick response inactive on this build. Your choices are saved.".into()
@@ -446,6 +564,245 @@ fn ours_status(def: &Setting) -> String {
         | Target::Field { .. }
         | Target::OutputSize { .. } => String::new(),
     }
+}
+
+/// A choice's word in the menu's language: a language by its own name, a worded choice through
+/// the table's `choice_key` (`menu.choice.*` of the catalog), anything else (a number, a size)
+/// as written.
+fn display_choice(target: Target, text: &str) -> String {
+    if target == Target::Language {
+        return larp_core::i18n::language_name(text).unwrap_or(text).to_owned();
+    }
+    larp_game::settings::choice_key(text)
+        .and_then(larp_core::i18n::lookup)
+        .map_or_else(|| text.to_owned(), str::to_owned)
+}
+
+/// LinkoArts: every option of the file and the menu as JSON, for LinkoArts Launcher's Mode tab
+/// (`LinkoArts-VI.exe menu-items`, in the language `larp_core::i18n` has chosen): each row's
+/// key in `settings.ini` and its section, the page, label, the values the file takes (the first,
+/// empty, leaves the default), what it does and when it takes effect. The launcher reads and
+/// writes the same `settings.ini` the F10 menu does. An option given at the launch (the output
+/// size) is not in the file and not listed.
+pub fn items_json() -> String {
+    fn text(s: &str) -> String {
+        let mut out = String::with_capacity(s.len() + 2);
+        out.push('"');
+        for c in s.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+        out
+    }
+    let tr = |key: &str| larp_core::i18n::text(key).to_owned();
+    let mut rows = Vec::new();
+    for s in SETTINGS.iter().filter(|s| !s.at_launch() && !s.ini_only()) {
+        let page = file::section(s.page);
+        let default = match s.target.layer_default() {
+            Some(ours) => format!("{} ({})", tr("menu.value.default"), display_choice(s.target, ours)),
+            None => match linko_default(s.key) {
+                Some(ours) => format!("{} ({ours})", tr("menu.value.default")),
+                None => tr("look.default.title_name"),
+            },
+        };
+        let mut values = vec![format!("{{\"value\":\"\",\"label\":{}}}", text(&default))];
+        for c in s.choices {
+            values.push(format!("{{\"value\":{},\"label\":{}}}", text(c.text), text(&display_choice(s.target, c.text))));
+        }
+        let when = match s.when {
+            When::Now => tr("menu.effect.now"),
+            When::Reset => tr("menu.effect.reset"),
+            When::Start(_) => tr("status.taken_next_start"),
+        };
+        let (label_key, about_key) = larp_game::settings::message_keys(s.key);
+        let about = larp_core::i18n::lookup(&about_key).map_or_else(|| s.about.to_owned(), str::to_owned);
+        let label = larp_core::i18n::lookup(&label_key).map_or_else(|| s.label.to_owned(), str::to_owned);
+        rows.push(format!(
+            "{{\"var\":{},\"section\":{},\"page\":{},\"page_label\":{},\"label\":{},\"live\":{},\"values\":[{}],\"help\":[{},{}],\"env\":{}}}",
+            text(s.key),
+            text(page),
+            text(page),
+            text(&tr(&format!("menu.page.{page}"))),
+            text(&label),
+            !matches!(s.when, When::Start(_)),
+            values.join(","),
+            text(&about),
+            text(&when),
+            s.env.map_or_else(|| "null".to_owned(), text),
+        ));
+    }
+    format!("{{\"format\":\"larp-ini\",\"items\":[{}]}}", rows.join(","))
+}
+
+pub use extra::{env_chooses, own_exe_is, set_by_menu, shader_heap_is};
+
+/// The menu's own file beside the settings file (`menu::menu_file`).
+fn menu_path(settings: &Path) -> PathBuf {
+    settings.with_file_name("menu_style.ini")
+}
+
+/// A file's text, decoded as `controls.ini` is (`mouse::decode_controls`): UTF-16 by its byte
+/// order mark, else UTF-8 with any byte that is not (a code page's accented letter in a comment)
+/// replaced, and without a leading byte order mark. For the menu's own file and the layer's own
+/// keys; the settings file itself is read strictly ([`read_settings`]).
+fn read_text(path: &Path) -> std::io::Result<String> {
+    let text = crate::modules::gameinput::mouse::decode_controls(&std::fs::read(path)?);
+    Ok(match text.strip_prefix('\u{FEFF}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
+}
+
+/// Writes a file's text, through a new file put in its place: the menu's own file and what the
+/// menu exports. The settings file goes through [`save`], which checks it did not change.
+fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    let new = path.with_extension("ini.new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(&new, path)
+}
+
+/// The menu's own file as key and value.
+fn menu_values(settings: &Path) -> std::collections::BTreeMap<String, String> {
+    let text = read_text(&menu_path(settings)).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            Some((k.trim().to_owned(), v.trim().to_owned()))
+        })
+        .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+        .collect()
+}
+
+/// A value of the menu's own file beside `settings`.
+pub fn menu_value(settings: &Path, key: &str) -> Option<String> {
+    menu_values(settings).remove(key)
+}
+
+/// The settings file's keys that are the layer's own and no option of the
+/// menu: `larp run` reads them before the title starts ([`layer_value`]).
+pub const LAYER_KEYS: &[&str] = &["keep_graphics_pipelines", "preload_threads"];
+
+/// The value of one of the layer's own keys ([`LAYER_KEYS`]) in the
+/// settings file at `settings`, as written (its last line); none without
+/// the file or the key.
+pub fn layer_value(settings: &Path, key: &str) -> Option<String> {
+    let text = read_text(settings).ok()?;
+    // A value with a replaced byte (a folder named in a code page) names
+    // no folder that is there: as if the key were not written.
+    let value = layer_value_in(&text, key)?;
+    if value.contains('\u{FFFD}') {
+        tracing::warn!(
+            "settings: {} `{key}` has a byte that is not text in UTF-8 or UTF-16, so it is not used",
+            settings.display()
+        );
+        return None;
+    }
+    Some(value)
+}
+
+fn layer_value_in(text: &str, key: &str) -> Option<String> {
+    let file = file::File::parse(text);
+    let mut value = None;
+    for e in file.entries() {
+        if e.key == key {
+            value = Some(e.value.to_owned());
+        }
+    }
+    value
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::{LAYER_KEYS, SETTINGS, file, layer_value, layer_value_in, menu_value};
+
+    // (The keys here are this base's: `pipeline_cache_dir`, which LinkoArts' tests used, is not
+    // one of them, as nothing of this base reads such a folder.)
+    #[test]
+    fn a_layer_key_is_read_as_written_whatever_its_section() {
+        let text = "[picture]\ngamma = default\n\n[layer]\npreload_threads = low ; mine\n";
+        assert_eq!(layer_value_in(text, "preload_threads").as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn the_last_line_of_a_layer_key_counts_and_a_missing_key_is_none() {
+        let text = "preload_threads = 3\npreload_threads = default\n";
+        assert_eq!(layer_value_in(text, "preload_threads").as_deref(), Some("default"));
+        assert_eq!(layer_value_in("[picture]\n", "preload_threads"), None);
+    }
+
+    /// A settings file saved as UTF-16 (PowerShell 5's `>` and `Out-File`,
+    /// Notepad's "Unicode") or with one code-page byte (an accented comment
+    /// saved as ANSI) is read for the layer's own keys and the menu's own file, as
+    /// `controls.ini` is; a value with a byte that is not UTF-8 is taken as not written.
+    #[test]
+    fn a_settings_file_that_is_not_utf8_is_read() {
+        let dir = std::env::temp_dir().join(format!("larp-settings-text-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let settings = dir.join("settings.ini");
+        let utf16 = |text: &str| {
+            let mut bytes = vec![0xFF, 0xFE];
+            bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            bytes
+        };
+
+        let text = "keep_graphics_pipelines = on\r\npreload_threads = low\r\n";
+        std::fs::write(&settings, utf16(text)).unwrap();
+        let from_utf16 = (layer_value(&settings, "keep_graphics_pipelines"), layer_value(&settings, "preload_threads"));
+
+        std::fs::write(&settings, b"; r\xE9glages\npreload_threads = low\n").unwrap();
+        let beside_a_code_page_comment = layer_value(&settings, "preload_threads");
+
+        std::fs::write(&settings, b"preload_threads = l\xE9g\xE8re\n").unwrap();
+        let a_code_page_value = layer_value(&settings, "preload_threads");
+
+        std::fs::write(dir.join("menu_style.ini"), utf16("console = series-s\n")).unwrap();
+        let menu = menu_value(&settings, "console");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(from_utf16, (Some("on".to_owned()), Some("low".to_owned())));
+        assert_eq!(beside_a_code_page_comment.as_deref(), Some("low"));
+        assert_eq!(a_code_page_value, None);
+        assert_eq!(menu.as_deref(), Some("series-s"));
+    }
+
+    #[test]
+    fn layer_keys_are_no_menu_options_and_the_default_file_has_each() {
+        let text = file::default_text();
+        for key in LAYER_KEYS {
+            assert!(SETTINGS.iter().all(|s| s.key != *key), "{key} is also an option");
+            assert_eq!(layer_value_in(&text, key).as_deref(), Some("default"), "{key}");
+        }
+    }
+}
+
+/// The console chosen in the settings menu for the next start: true for
+/// Series S, false for Series X, none if not chosen.
+pub fn chosen_console(settings: &Path) -> Option<bool> {
+    match menu_value(settings, "console")?.as_str() {
+        "series-s" => Some(true),
+        "series-x" => Some(false),
+        _ => None,
+    }
+}
+
+static CONSOLE_FROM_COMMAND_LINE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the command line chose the console (the menu's choice is then
+/// not used).
+pub fn console_from_command_line(given: bool) {
+    CONSOLE_FROM_COMMAND_LINE.store(given, Ordering::Relaxed);
+}
+
+/// The output resolution `(width, height)` this run was asked for (`LARP_RESOLUTION`), or `None`
+/// when left at default. The size is given at the launch, not in the settings file.
+pub fn requested_resolution() -> Option<(u32, u32)> {
+    output_size()
 }
 
 fn read_settings(path: &Path) -> std::io::Result<Option<String>> {
@@ -526,6 +883,7 @@ pub fn load(path: PathBuf) {
         Ok(Some(text)) => text,
         Ok(None) => {
             let text = file::default_text();
+            FRESH.store(true, Ordering::Relaxed);
             match save(&path, None, &text) {
                 Ok(()) => println!(
                     "settings       {} written with its defaults",
@@ -560,6 +918,18 @@ pub fn load(path: PathBuf) {
         }
     }
     install(path, file, opts);
+    larp_gpu::on_alt_enter(alt_enter_switched);
+    #[cfg(windows)]
+    {
+        larp_gpu::on_presenter_message(Some(crate::modules::gameinput::mouse::handle_window_message));
+    }
+}
+
+/// Alt+Enter switched the window, on the window's thread (`larp_gpu::on_alt_enter`).
+fn alt_enter_switched(borderless: bool) {
+    if let Some(s) = state().as_mut() {
+        extra::alt_enter_switched(s, borderless);
+    }
 }
 
 /// The last valid file choice wins, with environment overrides taking
@@ -583,6 +953,10 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
         );
     }
     for e in file.entries() {
+        // The layer's own keys, read before the title starts ([`layer_value`]).
+        if LAYER_KEYS.contains(&e.key) {
+            continue;
+        }
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",
@@ -699,6 +1073,7 @@ pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
 /// The title's settings manager is hooked: its apply always, its update's
 /// condition if `live` (else every change waits for the next start).
 pub fn hooked(manager: &'static SettingsManager, live: bool) {
+    LIVE.store(live, Ordering::Relaxed);
     if let Some(s) = state().as_mut() {
         s.manager = Some(manager);
         s.live = live;
@@ -708,6 +1083,22 @@ pub fn hooked(manager: &'static SettingsManager, live: bool) {
         let _ = count::TABLE.set(manager);
         larp_gpu::on_report(count::report);
     }
+}
+
+/// Whether the title's update's condition is hooked: a change made while
+/// the title runs takes effect at once, and [`asking`] runs every frame.
+pub fn live() -> bool {
+    LIVE.load(Ordering::Relaxed)
+}
+
+/// The line of the title's own value of every option at its first apply,
+/// `key=value` in the options' order, for a launcher to show as "the
+/// game's value". The separator is `", "`; a choice word may hold spaces
+/// ("ultra performance") but none holds the separator, so a reader splits
+/// on it.
+fn title_values_line(pairs: &[(&str, String)]) -> String {
+    let list: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("settings       the title's own values: {}", list.join(", "))
 }
 
 /// Diagnostics: what the hooks of the manager's update and of its condition
@@ -1000,11 +1391,15 @@ pub unsafe fn applying(block: *mut u8) {
     s.applied = true;
     let draw_scale = draw_scale_value(&s.opts);
     let mut ours = Vec::new();
+    let mut own = Vec::new();
     for o in &mut s.opts {
         // SAFETY: the caller's block.
         let Some(was) = (unsafe { get(block, o.def.target) }) else {
             continue;
         };
+        if first {
+            own.push((o.def.key, o.number(was)));
+        }
         // Never remember the one-frame refresh as the title's default.
         // A genuine change by the title still wins, including during the step.
         let was = if o.def.key == "hdr_black_level" {
@@ -1085,6 +1480,7 @@ pub unsafe fn applying(block: *mut u8) {
                 format!("ours put in: {}", ours.join(", "))
             }
         );
+        println!("{}", title_values_line(&own));
     }
 }
 
@@ -1590,6 +1986,73 @@ fn thread() -> String {
 mod tests {
     use super::*;
 
+    /// The row of `key` picked as `text` in the menu and applied: what Enter on a choice of the
+    /// classic panel and «Применить изменения» of the new look both do (`menu::change`).
+    fn menu_picks(key: &str, text: &str) {
+        let mut guard = state();
+        let s = guard.as_mut().expect("the settings loaded");
+        let o = s.opts.iter().position(|o| o.def.key == key).expect("an option of the table");
+        let to = parse(s.opts[o].def, text).expect("one of its choices");
+        menu::change(s, o, to);
+    }
+
+    fn opt_with_title(key: &str, title: f64) -> Opt {
+        let def = SETTINGS.iter().find(|s| s.key == key).expect("setting exists");
+        Opt { def, wanted: None, running: None, queued: None, title: Some(title), env: None }
+    }
+
+    /// The line of the title's own values: `key=value`, in order, split on
+    /// `", "`.
+    #[test]
+    fn title_values_line_lists_every_pair_in_order() {
+        let pairs = [
+            ("taa", "high".to_owned()),
+            ("resolution", "2560x1440".to_owned()),
+            ("upscaler", "ultra performance".to_owned()),
+        ];
+        assert_eq!(
+            super::title_values_line(&pairs),
+            "settings       the title's own values: taa=high, resolution=2560x1440, upscaler=ultra performance"
+        );
+        assert!(super::title_values_line(&[]).ends_with("values: "));
+    }
+
+    /// The only test of this module that switches `larp_core::i18n`. (In Russian here, a
+    /// catalog this base has; the title-only values `custom` and `special` and the
+    /// `hud_placement` row of LinkoArts' test are not in this table.)
+    #[test]
+    fn display_text_localizes_title_defaults() {
+        struct RestoreEnglish;
+        impl Drop for RestoreEnglish {
+            fn drop(&mut self) {
+                larp_core::i18n::set_language(Some("en"));
+            }
+        }
+        let _guard = RestoreEnglish;
+
+        let shadow_med = opt_with_title("directional_shadow_quality", 1.0);
+        let blur_on = opt_with_title("motion_blur", 1.0);
+        let ssro_four = opt_with_title("ssro_sample_count", 4.0);
+        let reflex = opt_with_title("reflex", 0.0);
+
+        larp_core::i18n::set_language(Some("en"));
+        assert_eq!(shadow_med.display_text(None), "title (medium)");
+        assert_eq!(blur_on.display_text(None), "title (on)");
+        assert_eq!(ssro_four.display_text(None), "title (4)");
+        // An option of the layer's: its default, and a choice.
+        assert_eq!(reflex.display_text(None), "default (on)");
+        assert_eq!(reflex.display_text(Some(0)), "off");
+
+        larp_core::i18n::set_language(Some("ru"));
+        assert_eq!(shadow_med.display_text(None), "игра (среднее)");
+        assert_eq!(blur_on.display_text(None), "игра (вкл)");
+        assert_eq!(ssro_four.display_text(None), "игра (4)");
+        let default_on = format!("{} ({})", larp_core::i18n::text("menu.value.default"), larp_core::i18n::text("menu.choice.on"));
+        assert_eq!(reflex.display_text(None), default_on);
+        assert_ne!(default_on, "default (on)");
+        assert_eq!(reflex.display_text(Some(0)), larp_core::i18n::text("menu.choice.off"));
+    }
+
     #[test]
     fn upscaler_mode_keeps_auto_distinct_from_every_explicit_choice() {
         let read = |text: &str| {
@@ -1729,7 +2192,9 @@ mod tests {
         rate.env = None;
         rate.title = Some(40.0);
         rate.running = parse(rate.def, "default").unwrap();
-        assert_eq!(rate.written(), None);
+        // LinkoArts: left at its default the frame rate is 60, not the title's own 30
+        // (`linko_default`); the title's value is still kept apart.
+        assert_eq!(rate.written(), Some(60.0));
         assert_eq!(rate.title, Some(40.0));
     }
 
@@ -1834,23 +2299,13 @@ mod tests {
         fs::write(&path, text).unwrap();
         load(path.clone());
         assert_eq!(advisor::mode(), Mode::Always);
-        let press = |action| {
-            assert!(input(action, true));
-            input(0, false);
-        };
-        press(TOGGLE);
-        press(NEXT_PAGE);
-        press(UP); // Wrap to the performance alerts row at the bottom of HDR & FX.
         // F10 offers default, auto, always, off; each applies at once.
         for (label, mode) in [("off", Mode::Off), ("default", Mode::Auto), ("auto", Mode::Auto), ("always", Mode::Always)] {
-            press(CONFIRM);
-            press(RIGHT);
-            press(CONFIRM);
+            menu_picks("perf_alerts", label);
             assert_eq!(advisor::mode(), mode, "{label}");
             assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("always", label));
             assert!(!QUEUED.load(Ordering::Acquire));
         }
-        press(TOGGLE);
         // A file left at its default is auto.
         fs::write(&path, "[picture]\nperf_alerts = off\n").unwrap();
         load(path.clone());
@@ -1890,36 +2345,29 @@ mod tests {
         let text = "[picture]\nfirst_person_fov = 91\npanel_scale = 75%\n";
         fs::write(&path, text).unwrap();
         load(path.clone());
-        let press = |action| {
-            assert!(input(action, true));
-            input(0, false);
+        let fixed = || {
+            let s = state();
+            s.as_ref().unwrap().opts.iter().find(|o| o.def.key == "panel_scale").unwrap().env.is_some()
         };
-        press(TOGGLE);
-        press(NEXT_PAGE);
-        press(UP);
-        press(UP); // Performance overlay size sits just above alerts on HDR & FX.
         if case == "50" {
             // An invalid override leaves the saved choice editable.
             assert_eq!(panel_scale(), 75);
+            assert!(!fixed());
             for (label, percent) in [
                 ("100%", 100), ("125%", 125), ("150%", 150), ("200%", 200), ("default", 100), ("75%", 75),
             ] {
-                press(CONFIRM);
-                press(RIGHT);
-                press(CONFIRM);
+                menu_picks("panel_scale", label);
                 assert_eq!(panel_scale(), percent);
                 assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("75%", label));
                 assert!(!QUEUED.load(Ordering::Acquire));
             }
         } else {
+            // The environment's value is the one in use, and the menu leaves a row the
+            // environment fixes alone (it says so instead of opening its choices).
             assert_eq!(panel_scale(), 124);
-            press(CONFIRM);
-            press(RIGHT);
-            press(CONFIRM);
-            assert_eq!(panel_scale(), 124);
+            assert!(fixed());
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
-        press(TOGGLE);
         assert_eq!(first_person_fov(), Some(91.0));
         fs::remove_file(path).unwrap();
     }
@@ -2123,26 +2571,16 @@ mod tests {
         });
         ours(def.target, Some(0.0));
 
-        let press = |action| {
-            assert!(input(action, true));
-            input(0, false);
-        };
-        press(TOGGLE);
-        press(CONFIRM);
-        press(RIGHT);
-        press(CONFIRM);
+        menu_picks("ray_reconstruction", "on");
         assert!(larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
 
-        press(CONFIRM);
-        press(LEFT);
-        press(CONFIRM);
+        menu_picks("ray_reconstruction", "off");
         assert!(!larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
         assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
 
-        press(TOGGLE);
         *state() = None;
         larp_gpu::rr::ask(None);
         std::fs::remove_file(path).unwrap();

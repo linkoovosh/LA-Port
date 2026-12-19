@@ -150,6 +150,9 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
 
 /// Puts our procedure in front of the title's.
 fn hook(hwnd: HWND) {
+    // The layer's own window, when the picture is shown there, gives its messages to the same
+    // handler as the title's window does below.
+    larp_gpu::on_presenter_message(Some(super::gameinput::mouse::handle_window_message));
     if hwnd.is_null() {
         return;
     }
@@ -192,9 +195,10 @@ extern "system" fn window_proc(
     if larp_gpu::alt_enter(hwnd, message, wparam, lparam) {
         return 0;
     }
-    // Mouse and keyboard (`gameinput::mnk`): buttons, the wheel, the cursor.
-    if let Some(handled) = larp_gpu::window_input(hwnd, message, wparam, lparam) {
-        return handled;
+    // Mouse and keyboard (`gameinput::mouse`): buttons, the wheel, raw motion, the cursor.
+    if super::gameinput::mouse::handle_window_message(hwnd, message, wparam, lparam) {
+        // DefWindowProc asks the parent first and honors its cursor only on TRUE.
+        return isize::from(message == wm::WM_SETCURSOR);
     }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {

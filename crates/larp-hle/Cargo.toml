@@ -21,7 +21,7 @@ zlib-rs.workspace = true
 blake3.workspace = true
 tracing.workspace = true
 larp-tracy.workspace = true
-# DualSense audio haptics (`gameinput/haptics.rs`, from larpcity/larp).
+# File dialog (`settings/share.rs`) and DualSense audio haptics (`gameinput/haptics.rs`, from larpcity/larp).
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -37,6 +37,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media",
     "Win32_Security",

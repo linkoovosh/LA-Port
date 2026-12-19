@@ -279,22 +279,21 @@ mod tests {
         std::fs::write(&path, "[picture]\nleft_stick_sensitivity = 25%\nright_stick_curve = quadratic\n").unwrap();
         crate::settings::load(path.clone());
         std::fs::remove_file(path).unwrap();
-        // With MNK disabled the known image publishes screen support only.
-        // Replace it before any lookup, without installing a mouse hook.
-        crate::mouselook::install_for(crate::mouselook::BUILD, 0x1_4000_0000);
-        assert!(crate::mouselook::pad_screens_supported());
-        assert!(!crate::mouselook::installed());
-        crate::mouselook::install_for("unknown", usize::MAX);
-        assert!(!crate::mouselook::pad_screens_supported());
-        assert_eq!(read(crate::mouselook::pad_gameplay), PUSHED);
+        // The known image publishes screen support only: nothing is hooked.
+        // Replace it before any lookup.
+        crate::padscreens::install_for(crate::padscreens::BUILD, 0x1_4000_0000);
+        assert!(crate::padscreens::supported());
+        crate::padscreens::install_for("unknown", usize::MAX);
+        assert!(!crate::padscreens::supported());
+        assert_eq!(read(crate::padscreens::gameplay), PUSHED);
         assert_eq!(read(|| true), PadState { left_x: 0.25, right_y: -0.25, ..PUSHED });
         assert_eq!(super::super::last_input(), Some(super::super::LastInput::Pad));
         assert_eq!(read(|| false), PUSHED);
         // F10 captures the full push before response or Frame Warp.
-        assert!(crate::settings::input(crate::settings::TOGGLE, true));
+        assert!(crate::settings::input(crate::settings::TOGGLE));
         assert_eq!(read(|| unreachable!()), PadState::default());
-        assert!(crate::settings::input(crate::settings::TOGGLE, true));
-        assert!(!crate::settings::input(0, false));
+        assert!(crate::settings::input(crate::settings::TOGGLE));
+        assert!(!crate::settings::input(0));
         assert_eq!(read(|| true), PadState { left_x: 0.25, right_y: -0.25, ..PUSHED });
         let script = PadState { left_x: -0.75, ..PUSHED };
         assert_eq!(shaped(script, Some(PUSHED), Some(script), || true), PadState { right_y: -0.25, ..script });
