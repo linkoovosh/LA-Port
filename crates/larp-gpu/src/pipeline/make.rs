@@ -2477,6 +2477,8 @@ fn progress(baseline: ProgressCounts) {
     let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(move || {
         // What was finished when the batch began, and since when the queue is empty.
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
+        // LinkoArts: what the pipeline cache had done when the batch began.
+        let mut cache_from = CacheCounts::read();
         let mut empty_since: Option<Instant> = None;
         let mut shown = None;
         let mut window = ProgressWindow::new(baseline);
@@ -2511,6 +2513,7 @@ fn progress(baseline: ProgressCounts) {
                 }
                 if !HOLD.load(Ordering::Relaxed) {
                     batch_from = FINISHED.load(Ordering::Relaxed);
+                    cache_from = CacheCounts::read();
                     if shown.take().is_some() {
                         crate::overlay::hide_top();
                     }
@@ -2529,10 +2532,11 @@ fn progress(baseline: ProgressCounts) {
             } else {
                 None
             };
-            let state = (text, made, of, pressure);
+            let counts = CacheCounts::read().since(cache_from);
+            let state = (text, made, of, counts, pressure);
             if visible && shown != Some(state) {
                 shown = Some(state);
-                crate::overlay::show_at_top(progress_panel(text, made, of, pressure));
+                crate::overlay::show_at_top(progress_panel(text, made, of, counts, pressure));
             } else if !visible && shown.take().is_some() {
                 crate::overlay::hide_top();
             }
@@ -2544,33 +2548,89 @@ fn progress(baseline: ProgressCounts) {
     }
 }
 
-fn progress_panel(text: ProgressText, made: u64, of: u64, pressure: Option<Pressure>) -> crate::overlay::Panel {
-    use crate::overlay::{Band, Panel, Row, Span, Tone};
-    const COLUMNS: u16 = 40;
-    let mut panel = Panel { columns: COLUMNS, rows: Vec::with_capacity(5) };
-    for line in [Some(text.headline), text.detail].into_iter().flatten() {
-        panel.rows.push(Row {
-            band: Band::Plain,
-            spans: vec![Span { column: 0, text: line.into(), tone: Tone::Text }],
-        });
+/// LinkoArts: what the pipeline cache did for the batch shown, under its count as its build's
+/// banner had it: pipelines loaded from it, passed over (made before, with nothing to load now)
+/// and made anew. Sampled on their own, beside the queue's count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CacheCounts {
+    loaded: u64,
+    skipped: u64,
+    new: u64,
+}
+
+impl CacheCounts {
+    fn read() -> Self {
+        Self {
+            loaded: super::blobs::LOADED.load(Ordering::Relaxed),
+            skipped: super::blobs::PASSED_OVER.load(Ordering::Relaxed),
+            new: super::blobs::MADE.load(Ordering::Relaxed),
+        }
     }
-    if text.meter && of != 0 {
+
+    fn since(self, previous: Self) -> Self {
+        Self {
+            loaded: self.loaded.saturating_sub(previous.loaded),
+            skipped: self.skipped.saturating_sub(previous.skipped),
+            new: self.new.saturating_sub(previous.new),
+        }
+    }
+}
+
+/// A line of the banner as it is shown. LinkoArts: in the language chosen where the catalogs
+/// have it (its build's one title, "Preparing pipelines"), and without the dots after it, as
+/// that title was.
+fn banner_line(english: &'static str) -> &'static str {
+    match english {
+        "Preparing pipelines..." => larp_core::i18n::text("overlay.preparing_pipelines"),
+        other => other.trim_end_matches('.'),
+    }
+}
+
+/// The banner. LinkoArts: laid out as its build's was: what is being done with the count
+/// against the right edge, the cache's counts under it, then the bar; the panel widened to what
+/// a translated line needs. What is being done (and the second line of it, and the line of a
+/// memory limit) is as this base measures it.
+fn progress_panel(
+    text: ProgressText,
+    made: u64,
+    of: u64,
+    counts: CacheCounts,
+    pressure: Option<Pressure>,
+) -> crate::overlay::Panel {
+    use crate::overlay::{Band, Panel, Row, Span, Tone};
+    use larp_core::i18n::{display_width, text as word};
+    const COLUMNS: u16 = 40;
+    let plain = |text: String, tone| Row { band: Band::Plain, spans: vec![Span { column: 0, text, tone }] };
+    let counted = text.meter && of != 0;
+    let mut rows = Vec::with_capacity(5);
+    let mut head = plain(banner_line(text.headline).into(), Tone::Text);
+    if counted {
         // Reserve ten columns for the label and gap even for extreme counts.
         let count = if of < 10_000_000_000_000 {
             format!("{made} / {of}")
         } else {
             format!("{:.5e} / {:.5e}", made as f64, of as f64)
         };
+        head.spans.push(Span { column: COLUMNS.saturating_sub(display_width(&count) as u16), text: count, tone: Tone::Value });
+    }
+    rows.push(head);
+    if let Some(detail) = text.detail {
+        rows.push(plain(banner_line(detail).into(), Tone::Text));
+    }
+    if counted {
+        let detail = format!(
+            "{} {}  {} {}  {} {}",
+            word("overlay.pipelines_loaded"),
+            counts.loaded,
+            word("overlay.pipelines_skipped"),
+            counts.skipped,
+            word("overlay.pipelines_new"),
+            counts.new,
+        );
+        rows.push(plain(detail, Tone::Text));
         let filled = (u128::from(made) * u128::from(u16::MAX) / u128::from(of)) as u16;
-        panel.rows.push(Row {
-            band: Band::Plain,
-            spans: vec![
-                Span { column: 0, text: "Pipelines".into(), tone: Tone::Text },
-                Span { column: COLUMNS.saturating_sub(count.len() as u16), text: count, tone: Tone::Value },
-            ],
-        });
-        panel.rows.push(Row {
-            band: Band::Meter { parts: vec![(filled, crate::overlay::accent_rgb())], mark: None, thick: 4 },
+        rows.push(Row {
+            band: Band::Meter { parts: vec![(filled, crate::overlay::progress_rgb())], mark: None, thick: 4 },
             spans: Vec::new(),
         });
     }
@@ -2580,16 +2640,9 @@ fn progress_panel(text: ProgressText, made: u64, of: u64, pressure: Option<Press
             super::MemoryLimit::Ram => "available RAM",
         };
         let workers = if slots == 1 { "worker" } else { "workers" };
-        panel.rows.push(Row {
-            band: Band::Plain,
-            spans: vec![Span {
-                column: 0,
-                text: format!("Low {resource} - up to {slots} {workers}"),
-                tone: Tone::Value,
-            }],
-        });
+        rows.push(plain(format!("Low {resource} - up to {slots} {workers}"), Tone::Value));
     }
-    panel
+    Panel { columns: COLUMNS, rows }.fit(COLUMNS)
 }
 
 /// Title pipelines created (with shaders): graphics and mesh, compute.
@@ -4148,7 +4201,7 @@ mod tests {
         let checking = ProgressText { headline: "Checking shader cache...", detail: None, meter: false };
         for (of, listing) in [(0, true), (0, false), (10, true)] {
             assert_eq!(window.tick(empty, 0, of, listing), checking);
-            assert_eq!(progress_panel(checking, of, of, None).rows.len(), 1);
+            assert_eq!(progress_panel(checking, of, of, CacheCounts::default(), None).rows.len(), 1);
         }
         assert_eq!(
             window.tick(ProgressCounts { misses: 1, ..empty }, 0, 10, false),
@@ -4213,28 +4266,75 @@ mod tests {
         assert_eq!(queued.since(counts), Activity { loading: false, work: ProgressWork::Preparing });
     }
 
+    /// LinkoArts: the banner is laid out as its build's was: what is being done with the
+    /// count against the right edge, the cache's counts under it, then the bar, and the panel
+    /// widened where the first line and the count do not fit its forty columns.
     #[test]
-    fn pipeline_banner_counts_and_meter_fit_below_the_detail() {
+    fn pipeline_banner_has_its_count_beside_the_headline_and_the_caches_counts_under_it() {
+        use crate::overlay::{Band, Tone};
         let text = ProgressText {
             headline: "Loading shaders from cache...",
             detail: Some("Compiling missing shaders..."),
             meter: true,
         };
+        let counts = CacheCounts { loaded: 120_000, skipped: 3_400, new: 56 };
         for (made, of) in [(123_456, 654_321), (u64::MAX, u64::MAX)] {
-            let panel = progress_panel(text, made, of, None);
-            assert_eq!(panel.columns, 40);
+            let panel = progress_panel(text, made, of, counts, None);
             assert_eq!(panel.rows.len(), 4);
-            assert_eq!(panel.rows[0].spans[0].text, text.headline);
-            assert_eq!(panel.rows[1].spans[0].text, text.detail.unwrap());
-            let [label, value] = panel.rows[2].spans.as_slice() else { panic!("expected pipeline count") };
-            assert_eq!(label.text, "Pipelines");
-            assert!(label.text.len() < usize::from(value.column));
-            assert_eq!(usize::from(value.column) + value.text.len(), 40);
+            let [title, count] = panel.rows[0].spans.as_slice() else { panic!("expected the count beside the headline") };
+            // (Without the dots, as LinkoArts' title was.)
+            assert_eq!((title.text.as_str(), title.tone), ("Loading shaders from cache", Tone::Text));
+            assert_eq!(count.tone, Tone::Value);
+            // Two columns clear of the headline, and against the right edge.
+            assert!(title.text.len() + 2 <= usize::from(count.column));
+            assert_eq!(usize::from(count.column) + count.text.len(), usize::from(panel.columns));
             if of == 654_321 {
-                assert_eq!(value.text, "123456 / 654321");
+                assert_eq!(count.text, "123456 / 654321");
+                assert_eq!(panel.columns, 43);
             }
-            let crate::overlay::Band::Meter { parts, .. } = &panel.rows[3].band else { panic!("missing meter") };
-            assert_eq!(parts[0].0, if made == of { u16::MAX } else { 12_365 });
+            assert_eq!(panel.rows[1].spans[0].text, "Compiling missing shaders");
+            assert_eq!(panel.rows[2].spans[0].text, "Loaded 120000  Skipped 3400  New 56");
+            let Band::Meter { parts, .. } = &panel.rows[3].band else { panic!("missing meter") };
+            assert_eq!(parts[0], (if made == of { u16::MAX } else { 12_365 }, crate::overlay::progress_rgb()));
+        }
+        // Short enough, the panel keeps its forty columns; the one title LinkoArts' catalogs
+        // have is theirs.
+        let preparing = ProgressText { headline: "Preparing pipelines...", detail: None, meter: true };
+        let panel = progress_panel(preparing, 11, 12, CacheCounts { loaded: 5, skipped: 3, new: 3 }, None);
+        assert_eq!(panel.columns, 40);
+        assert_eq!(panel.rows.len(), 3);
+        assert_eq!(panel.rows[0].spans[0].text, larp_core::i18n::text("overlay.preparing_pipelines"));
+        assert_eq!((panel.rows[0].spans[1].column, panel.rows[0].spans[1].text.as_str()), (33, "11 / 12"));
+        assert_eq!(banner_line("Finishing startup..."), "Finishing startup");
+    }
+
+    /// The banner with sample counts at the start's screen and over the game, and the
+    /// advisor's alert under it (`crate::overlay::pictures`).
+    #[test]
+    fn pictures() {
+        use crate::overlay::pictures::{SCREENS, Screen, dir};
+        let Some(dir) = dir() else {
+            return;
+        };
+        let loading = ProgressText { headline: "Loading shaders from cache...", detail: None, meter: true };
+        let preparing = ProgressText { headline: "Preparing pipelines...", detail: None, meter: true };
+        let compiling = ProgressText {
+            headline: "Loading shaders from cache...",
+            detail: Some("Compiling missing shaders..."),
+            meter: true,
+        };
+        let low = Some(Pressure { resource: super::super::MemoryLimit::Ram, slots: 2 });
+        let cases = [
+            ("start", loading, 68_700, 98_555, CacheCounts { loaded: 61_200, skipped: 7_480, new: 20 }, None, false),
+            ("game", preparing, 11, 12, CacheCounts { loaded: 9, skipped: 0, new: 2 }, None, true),
+            ("pressure", compiling, 17_300, 42_000, CacheCounts { loaded: 15_100, skipped: 900, new: 1_300 }, low, false),
+        ];
+        for (w, h) in SCREENS {
+            for (name, text, made, of, counts, pressure, game) in cases {
+                let mut screen = if game { Screen::game(w, h) } else { Screen::start(w, h) };
+                screen.top(&progress_panel(text, made, of, counts, pressure), None);
+                screen.write(&dir, &format!("banner-{name}-{w}x{h}.png"));
+            }
         }
     }
 
@@ -4971,7 +5071,7 @@ mod tests {
             (6527, 2500, "Low available RAM - up to 2 workers"),
         ] {
             assert!(queue.pause_for_memory(2, || Some((commit << 20, phys << 20))));
-            let panel = progress_panel(text, 17, 42, queue.pressure(8));
+            let panel = progress_panel(text, 17, 42, CacheCounts::default(), queue.pressure(8));
             let low = panel.rows.iter().flat_map(|r| &r.spans).find(|s| s.text.starts_with("Low ")).unwrap();
             assert_eq!(low.text, message);
             assert!(message.len() <= usize::from(panel.columns));
@@ -4979,7 +5079,7 @@ mod tests {
         }
         assert_eq!(queue.pressure(2), None);
         assert!(!queue.pause_for_memory(2, || Some((3 * GIB, 3 * GIB))));
-        let panel = progress_panel(text, 17, 42, queue.pressure(8));
+        let panel = progress_panel(text, 17, 42, CacheCounts::default(), queue.pressure(8));
         assert!(!panel.rows.iter().flat_map(|r| &r.spans).any(|s| s.text.starts_with("Low ")));
         assert!(queue.pause_for_memory(2, || Some((GIB, GIB))));
         assert!(queue.pop(0).is_some());

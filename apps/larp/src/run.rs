@@ -712,15 +712,18 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
             println!("settings       menu: {var}={to}");
         }
     }
-    // The panels' corner has no variable the layer reads: it is given to the panels here, the
-    // environment's `LARP_PANEL_CORNER` first (the menu shows the row as fixed by it), else the
+    // What the menu's file keeps of the panels' look (their corner, and the painted small
+    // panel's shade, colour and parts) is given to the panels here, the environment's own
+    // variable first (`LARP_PANEL_CORNER`...: the menu shows the row as fixed by it), else the
     // menu's file.
-    let corner = std::env::var("LARP_PANEL_CORNER")
-        .ok()
-        .filter(|v| larp_hle::settings::env_chooses(Some(std::ffi::OsStr::new(v))))
-        .or_else(|| value("panel_corner"));
-    if let Some(corner) = corner {
-        larp_gpu::overlay::panels::set("panel_corner", corner.trim());
+    for key in ["panel_corner", "panel_opacity", "panel_color", "panel_small_detail"] {
+        let chosen = std::env::var(format!("LARP_{}", key.to_ascii_uppercase()))
+            .ok()
+            .filter(|v| larp_hle::settings::env_chooses(Some(std::ffi::OsStr::new(v))))
+            .or_else(|| value(key));
+        if let Some(chosen) = chosen {
+            larp_gpu::overlay::panels::set(key, chosen.trim());
+        }
     }
     // A budget in MB, as the command line's own (a positive whole number).
     let budget = |key: &str| value(key).and_then(|v| v.trim().parse::<u64>().ok()).filter(|&mb| mb >= 1);

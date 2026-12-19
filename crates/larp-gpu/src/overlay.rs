@@ -23,11 +23,19 @@
 //! opaque: each of its pixels has an alpha, and each present while it shows
 //! blends it over the back buffer with a pass of its own (`blend`), on both
 //! paths, where a panel is copied.
+//!
+//! LinkoArts: the panels of text have its build's own colours unless a
+//! theme is asked for (`LARP_OVERLAY_THEME`, which VODKA's launcher sets),
+//! and the performance panel at its small size is a painted picture
+//! ([`painted`]) in the corner the settings choose ([`panels`]).
 
 pub mod advisor;
 mod font;
+mod painted;
 pub mod panels;
 pub mod perf;
+#[cfg(test)]
+pub(crate) mod pictures;
 
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -274,10 +282,9 @@ pub fn hide() {
 
 /// Shows in the corner, from the next present on, the picture `painter`
 /// paints, where the panels' corner is set ([`panels::set`]). The corner
-/// is the performance panel's: a picture set here is drawn in place of
-/// that panel until a panel is shown here or the corner is hidden.
-/// (Public where LinkoArts' build has it for the crate only: nothing in
-/// this crate paints the performance panel yet.)
+/// is the performance panel's: a picture set here (its small size,
+/// [`painted`]) is drawn in place of the panel of text until a panel is
+/// shown here or the corner is hidden.
 pub fn show_painted_in_corner(painter: Painter) {
     put_content(Place::Corner, Content::Painted(painter));
 }
@@ -430,9 +437,10 @@ impl Look {
         Look { scale: scale as f32, margin: MARGIN, row: ROW_H, border: true }
     }
 
-    /// The corner and top banner panels: closer set, with a crisp launcher card border.
+    /// The corner and top banner panels: closer set, with a crisp launcher card border
+    /// (LinkoArts: with no line around them in its own look, as its build drew them).
     fn corner(scale: f32) -> Look {
-        Look { scale, margin: 12, row: 22, border: true }
+        Look { scale, margin: 12, row: 22, border: !own_look() }
     }
 
     /// A length before scaling, in the picture's pixels.
@@ -443,8 +451,11 @@ impl Look {
 
 /// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
 /// menu, and pipeline compilation banner). Mirrors the VODKA launcher's CSS
-/// design tokens (`launcher/src/theme.css`), defaulting to **Ember** (dark
-/// volcanic charcoal & orange) and overridable via `LARP_OVERLAY_THEME`.
+/// design tokens (`launcher/src/theme.css`) where `LARP_OVERLAY_THEME` asks
+/// for one of its themes (a variable that names no preset starts from
+/// **Ember**, dark volcanic charcoal & orange). LinkoArts: without the
+/// variable the panels have its build's own colours
+/// ([`OverlayPalette::LINKOARTS`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct OverlayPalette {
     bg: [u8; 3],
@@ -478,6 +489,29 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
 }
 
 impl OverlayPalette {
+    /// LinkoArts: the colours its build's panels of text had (dark slate, white
+    /// headings, grey labels, light blue values, no orange), by the fields
+    /// those panels are drawn from: the ground, the title's band, the track
+    /// of a meter, the remainder of the card's memory, the rules, the line
+    /// around the menu, the heading and a meter's mark, the labels, the
+    /// smaller pools, the values, what takes effect at once, what is fixed
+    /// elsewhere, and (it had none) a problem's red, its ray tracing pool's.
+    const LINKOARTS: Self = Self {
+        bg: [16, 18, 24],
+        bg_elevated: [26, 32, 46],
+        surface: [46, 54, 70],
+        surface_hover: [84, 92, 110],
+        border: [46, 54, 70],
+        border_strong: [58, 74, 102],
+        fg: [238, 241, 246],
+        fg_muted: [128, 138, 152],
+        fg_subtle: [136, 140, 150],
+        accent: [146, 210, 255],
+        ok: [132, 204, 148],
+        warn: [228, 182, 100],
+        danger: [255, 98, 124],
+    };
+
     const EMBER: Self = Self {
         bg: [0x0c, 0x0b, 0x0a],
         bg_elevated: [0x14, 0x12, 0x10],
@@ -576,6 +610,7 @@ impl OverlayPalette {
 
     fn from_preset(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
+            "linkoarts" => Some(Self::LINKOARTS),
             "ember" => Some(Self::EMBER),
             "obsidian" => Some(Self::OBSIDIAN),
             "paper" => Some(Self::PAPER),
@@ -620,12 +655,29 @@ impl OverlayPalette {
         p
     }
 
+    /// Whether this is LinkoArts' own look, whole: its build's panels had a
+    /// few colours a theme derives from others (below), and no line or
+    /// stripe around a corner's panel.
+    fn own(&self) -> bool {
+        *self == Self::LINKOARTS
+    }
+
     fn selected_band(&self) -> [u8; 3] {
-        blend(self.surface, self.accent, 0.20)
+        if self.own() { [36, 54, 86] } else { blend(self.surface, self.accent, 0.20) }
     }
 
     fn text(&self) -> [u8; 3] {
-        blend(self.fg, self.fg_muted, 0.12)
+        if self.own() { [214, 220, 230] } else { blend(self.fg, self.fg_muted, 0.12) }
+    }
+
+    /// "Takes effect at the next start".
+    fn later(&self) -> [u8; 3] {
+        if self.own() { [212, 170, 112] } else { self.warn }
+    }
+
+    /// The free space of the layer's heaps, in the performance panel.
+    fn free(&self) -> [u8; 3] {
+        if self.own() { [112, 132, 162] } else { self.border_strong }
     }
 }
 
@@ -636,12 +688,22 @@ fn palette() -> &'static OverlayPalette {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(|s| OverlayPalette::parse(&s))
-            .unwrap_or(OverlayPalette::EMBER)
+            .unwrap_or(OverlayPalette::LINKOARTS)
     })
 }
 
-pub(crate) fn accent_rgb() -> [u8; 3] {
-    palette().accent
+/// LinkoArts: whether the panels have its build's own look (no theme asked
+/// for, or its own by name), which is more than the palette's colours: no
+/// line around a corner's panel, and the memory pools' own colours.
+pub(crate) fn own_look() -> bool {
+    palette().own()
+}
+
+/// The bar of the pipelines' progress (`crate::pipeline`): the theme's accent;
+/// in LinkoArts' own look, the blue its build's bar had.
+pub(crate) fn progress_rgb() -> [u8; 3] {
+    let p = palette();
+    if p.own() { [120, 170, 255] } else { p.accent }
 }
 
 pub(crate) fn ok_rgb() -> [u8; 3] {
@@ -657,7 +719,7 @@ pub(crate) fn danger_rgb() -> [u8; 3] {
 }
 
 pub(crate) fn free_rgb() -> [u8; 3] {
-    palette().border_strong
+    palette().free()
 }
 
 pub(crate) fn other_rgb() -> [u8; 3] {
@@ -677,7 +739,7 @@ fn tone(t: Tone) -> [u8; 3] {
         Tone::Value => p.accent,
         Tone::Fixed => p.warn,
         Tone::Now => p.ok,
-        Tone::Later => p.warn,
+        Tone::Later => p.later(),
         Tone::Rgb(colour) => colour,
     }
 }
@@ -867,7 +929,8 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         }
         y += rh;
     }
-    if look.border {
+    // (The theme's stripe along the top; LinkoArts' own look has none.)
+    if look.border && !p.own() {
         let stripe = px(2).max(1);
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
     }
@@ -1286,10 +1349,14 @@ mod copy {
     /// What the advisor's panel keeps clear of, in the output's pixels,
     /// from the panels recorded before it in the same present: the F9
     /// panel's right and bottom edges, and the bottom of the top's panel
-    /// (0 for a panel not drawn).
+    /// (0 for a panel not drawn). LinkoArts: the F9 panel's left and top
+    /// edges too, since the settings can put it in another corner
+    /// ([`super::panels`]); 0 where it is in the top left one.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     struct Room {
         reserve_alert: bool,
+        corner_left: u32,
+        corner_top: u32,
         corner_right: u32,
         corner_bottom: u32,
         top_bottom: u32,
@@ -1463,13 +1530,19 @@ mod copy {
     /// Where the advisor's panel of `w` x `h` pixels goes in a `width` x
     /// `height` output at `spot`, `pad` from its edges; `None` if it does
     /// not fit there.
+    ///
+    /// LinkoArts: the F9 panel is where the settings put it. One that begins
+    /// below the advisor's panel (in a bottom corner, or under the game's
+    /// status bars) is not in its way; one in the right half of the output
+    /// has the advisor's panel to its left.
     fn place_alert(width: u32, height: u32, room: Room, spot: Spot, w: u32, h: u32, pad: u32) -> Option<(u32, u32)> {
         let mut y = if room.top_bottom > 0 { room.top_bottom + pad / 2 } else { pad };
         let mut left = pad;
-        let right = width.checked_sub(pad)?;
-        if room.corner_bottom > y {
+        let mut right = width.checked_sub(pad)?;
+        if room.corner_bottom > y && room.corner_top < y + h + pad / 2 {
             match spot {
-                Spot::Beside => left = room.corner_right + pad,
+                Spot::Beside if room.corner_left + room.corner_right <= width => left = room.corner_right + pad,
+                Spot::Beside => right = room.corner_left.checked_sub(pad)?,
                 Spot::Under => y = room.corner_bottom + pad / 2,
             }
         }
@@ -1554,7 +1627,10 @@ mod copy {
                 continue;
             };
             match place {
-                Place::Corner => (room.corner_right, room.corner_bottom) = (x + w, y + h),
+                Place::Corner => {
+                    (room.corner_left, room.corner_top) = (x, y);
+                    (room.corner_right, room.corner_bottom) = (x + w, y + h);
+                }
                 Place::Top => room.top_bottom = y + h,
                 Place::Middle | Place::Alert | Place::BottomLeft | Place::TopRight | Place::Left | Place::TopMiddle => {}
             }
@@ -1655,7 +1731,15 @@ mod copy {
         }
         let (x, y) = match place {
             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
-            Place::Corner => (inset, corner_y(width, height, f.Width, f.Height, inset, room.reserve_alert)),
+            // LinkoArts: in the corner the settings choose, as its painted
+            // small size is (`painted_at`); in the top left one, moved up
+            // for the advisor's panel as before.
+            Place::Corner => match super::panels::place((f.Width, f.Height), (width, height), inset) {
+                (x, y) if (x, y) == (inset, inset) => {
+                    (x, corner_y(width, height, f.Width, f.Height, inset, room.reserve_alert))
+                }
+                at => at,
+            },
             Place::Top => ((width - f.Width) / 2, inset),
             Place::Alert => alert_at(width, height, room, f.Width, f.Height, inset).map(|(_, x, y)| (x, y))?,
             // (No panel of text is shown at LinkoArts' places yet; where one
@@ -2077,6 +2161,46 @@ mod copy {
 mod theme_tests {
     use super::*;
 
+    /// LinkoArts' own look has the colours its build's panels had: those the palette holds,
+    /// and those a theme derives from others.
+    #[test]
+    fn linkoarts_own_look_has_its_builds_colours() {
+        let p = OverlayPalette::LINKOARTS;
+        // The ground, the title's band, the rules and a meter's track, the menu's border.
+        assert_eq!((p.bg, p.bg_elevated, p.border, p.surface, p.border_strong), ([16, 18, 24], [26, 32, 46], [46, 54, 70], [46, 54, 70], [58, 74, 102]));
+        // Heading, text, dim, value, fixed, now, later.
+        assert_eq!(
+            [p.fg, p.text(), p.fg_muted, p.accent, p.warn, p.ok, p.later()],
+            [[238, 241, 246], [214, 220, 230], [128, 138, 152], [146, 210, 255], [228, 182, 100], [132, 204, 148], [212, 170, 112]]
+        );
+        assert_eq!(p.selected_band(), [36, 54, 86]);
+        // The free space of the heaps, the smaller pools together, the memory no pool names.
+        assert_eq!([p.free(), p.fg_subtle, p.surface_hover], [[112, 132, 162], [136, 140, 150], [84, 92, 110]]);
+        // A theme keeps what it derives.
+        let e = OverlayPalette::EMBER;
+        assert_eq!((e.later(), e.free()), (e.warn, e.border_strong));
+        assert_eq!(e.text(), blend(e.fg, e.fg_muted, 0.12));
+    }
+
+    /// In its own look a corner's panel has no line around it and no stripe along its top:
+    /// its first row of pixels is the ground's. (The look is the process's: the test goes by
+    /// what it is.)
+    #[test]
+    fn a_corners_panel_has_a_line_and_a_stripe_only_in_a_theme() {
+        let look = Look::corner(0.75);
+        assert_eq!(look.border, !own_look());
+        let panel = Panel { columns: 10, rows: vec![Row { band: Band::Plain, spans: vec![] }] };
+        let picture = raster(&panel, look);
+        let p = palette();
+        let first = picture.pixels[(picture.width / 2) as usize];
+        let second = picture.pixels[(picture.width + picture.width / 2) as usize];
+        if own_look() {
+            assert_eq!((first, second), (p.bg, p.bg));
+        } else {
+            assert_eq!((first, second), (p.border_strong, p.accent));
+        }
+    }
+
     #[test]
     fn small_f9_glyphs_keep_the_last_partial_column() {
         let look = Look::corner(0.5625); // 75% at 96 DPI.
@@ -2127,6 +2251,11 @@ mod theme_tests {
         assert_eq!(OverlayPalette::parse("paper"), OverlayPalette::PAPER);
         assert_eq!(OverlayPalette::parse("ink"), OverlayPalette::INK);
         assert_eq!(OverlayPalette::parse("unknown"), OverlayPalette::EMBER);
+        // LinkoArts' own look is asked for by name too; changed, it is a theme like the others.
+        assert_eq!(OverlayPalette::parse("linkoarts"), OverlayPalette::LINKOARTS);
+        assert!(OverlayPalette::parse("linkoarts").own());
+        assert!(!OverlayPalette::parse("linkoarts;accent=#ff5500").own());
+        assert!(!OverlayPalette::EMBER.own());
 
         let custom = OverlayPalette::parse("obsidian;accent=#ff5500;bg=#101010;ok=#00ff88");
         assert_eq!(custom.bg, [0x10, 0x10, 0x10]);

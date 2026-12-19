@@ -214,7 +214,11 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         "look.tab.hud",
         &[
             ("look.section.indicators", &["perf_alerts"]),
-            ("look.section.panels", &["+panel_shown", "+perf_overlay", "+panel_corner", "panel_scale"]),
+            (
+                "look.section.panels",
+                &["+panel_shown", "+perf_overlay", "+panel_corner", "panel_scale", "+panel_opacity", "+panel_color"],
+            ),
+            ("look.section.panel_small", &["+panel_small_detail"]),
         ],
     ),
     (
