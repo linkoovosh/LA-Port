@@ -47,7 +47,7 @@ use larp_game::settings::{BLOCK_SIZE, Kind, Page, SETTINGS, ScreenEffect, Settin
 pub use look::{MouseEvent, push_mouse};
 pub(crate) use menu::{BACK_PADS, BackPads, PAD_BACK, SCRIPT_BACK, input_with_pad_ids};
 pub use menu::{
-    APPLY, BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP,
+    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP,
     from_pad, input, input_with_state, is_open,
 };
 #[cfg(test)]

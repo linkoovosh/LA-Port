@@ -486,16 +486,23 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta {
         key: "radio_wheel",
         aliases: &[],
-        label: "Character swap (at the wheel)",
-        about: "At the wheel (keyboard_driving): D-pad Left, which swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
+        label: "Left indicator / character swap (at the wheel)",
+        about: "At the wheel (keyboard_driving): D-pad Left. The game's own control scheme names it the left indicator of a ground or water vehicle; it is also what swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
         default_text: "none",
     },
     ControlMeta {
         key: "headlights",
         aliases: &[],
         label: "Headlights (in vehicle)",
-        about: "While driving (keyboard_driving): toggles headlights (presses X; also duck if held). Replaces that key's on-foot action in a vehicle. H by default (as in Classic PC).",
+        about: "While driving (keyboard_driving): each short press steps the headlights: on, high beam, off (presses B, the game's own button for them). Replaces that key's on-foot action in a vehicle. H by default.",
         default_text: "H",
+    },
+    ControlMeta {
+        key: "vehicle_melee",
+        aliases: &[],
+        label: "Vehicle melee (in vehicle)",
+        about: "While driving (keyboard_driving): hits out of the vehicle, with the door of a car or a kick from a bike (presses X). Replaces that key's on-foot action in a vehicle. B by default.",
+        default_text: "B",
     },
     ControlMeta {
         key: "nitrous",
@@ -675,8 +682,11 @@ struct Bindings {
     horn_vks: Vec<u8>,
     /// Held while driving: radio / vehicle menu (presses D-pad Left). None by default.
     radio_vks: Vec<u8>,
-    /// Held while driving: headlights (presses X). None by default.
+    /// At the wheel: the headlights (presses [`HEADLIGHTS_BUTTON`]).
     headlights_vks: Vec<u8>,
+    /// LinkoArts: at the wheel: the hit out of the vehicle (presses X, which the headlights' key
+    /// pressed before: testers saw the door and the kick, not the lights).
+    melee_vks: Vec<u8>,
     /// LinkoArts: the game's own nitrous at the wheel (LS with the throttle held, as the horn).
     nitrous_vks: Vec<u8>,
     /// Held: the mouse places the left / right stick (puzzle drag). None by default.
@@ -1195,6 +1205,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
         horn_vks: optional_keys("horn"),
         radio_vks: optional_keys("radio_wheel"),
         headlights_vks: optional_keys("headlights"),
+        melee_vks: optional_keys("vehicle_melee"),
         nitrous_vks: optional_keys("nitrous"),
         left_drag_vks: optional_keys("left_stick_drag"),
         right_drag_vks: optional_keys("right_stick_drag"),
@@ -2038,6 +2049,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
     // Q at the wheel -> D-pad Left, the character swap there (the radio on foot and as a passenger).
     ("radio_wheel", "Q"),
     ("headlights", "H"),
+    ("vehicle_melee", "B"),
     ("nitrous", "N"),
     // Added after the profile shipped (see `PRESET_ADDITIONS`): vehicle radio/headlights, puzzle drag
     // on the mouse's side buttons, and classic PC flight keys (pilot seat only).
@@ -2064,6 +2076,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
 const PRESET_ADDITIONS: &[&str] = &[
     "radio_wheel",
     "headlights",
+    "vehicle_melee",
     "nitrous",
     "left_stick_drag",
     "right_stick_drag",
@@ -2295,7 +2308,7 @@ fn repair_crossed_pair(raw_text: &mut String, entries: &mut HashMap<String, Stri
     ls.extend(kept.iter().filter(|vk| !a.contains(vk)).map(|&vk| vk_ini_name(vk)));
     let melee = [("B", b'B'), ("MOUSE3", 0x04)]
         .into_iter()
-        .find(|&(_, vk)| !vk_bound_elsewhere(entries, vk, &["jump", "x", "melee"]))
+        .find(|&(_, vk)| !vk_bound_elsewhere(entries, vk, &["jump", "x", "melee", "vehicle_melee"]))
         .map_or(String::new(), |(name, _)| name.to_owned());
     let aliases = |names: &[&'static str], key: &str| -> Vec<&'static str> {
         names.iter().copied().filter(|n| *n != key).collect()
@@ -3853,6 +3866,12 @@ fn lb_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
         .any(|&(vk, bit)| bit == LEFT_SHOULDER && bound_vk_held(keys, mb, vk))
 }
 
+/// LinkoArts: the pad button the headlights' key presses at the wheel. The game's own control scheme
+/// for ground and water vehicles names B «Фары» and X «Ближний бой», and in the game each short
+/// press of B at the wheel steps the lights (on, high beam, off). X, which the key pressed before,
+/// is the hit out of the vehicle ([`Bindings::melee_vks`]).
+const HEADLIGHTS_BUTTON: u32 = B;
+
 /// Whether the horn / radio / headlights keys act as such now (at the wheel, the weapon /
 /// item wheel key not held), not as their on-foot binding.
 fn vehicle_keys_at_wheel(cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool) -> bool {
@@ -3864,6 +3883,7 @@ fn vehicle_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
     any_bound_vk_held(keys, mb, &cfg.horn_vks)
         || any_bound_vk_held(keys, mb, &cfg.radio_vks)
         || any_bound_vk_held(keys, mb, &cfg.headlights_vks)
+        || any_bound_vk_held(keys, mb, &cfg.melee_vks)
         || any_bound_vk_held(keys, mb, &cfg.nitrous_vks)
 }
 
@@ -3923,6 +3943,7 @@ fn eval_buttons_held(
         cfg.horn_vks.contains(&vk)
             || cfg.radio_vks.contains(&vk)
             || cfg.headlights_vks.contains(&vk)
+            || cfg.melee_vks.contains(&vk)
             || cfg.nitrous_vks.contains(&vk)
     };
     // At the wheel Shift / Ctrl lean, and the configurable handbrake key (default
@@ -3956,6 +3977,9 @@ fn eval_buttons_held(
             buttons |= LEFT;
         }
         if any_bound_vk_held(keys, mb, &cfg.headlights_vks) {
+            buttons |= HEADLIGHTS_BUTTON;
+        }
+        if any_bound_vk_held(keys, mb, &cfg.melee_vks) {
             buttons |= X;
         }
     }
@@ -3991,6 +4015,7 @@ fn eval_buttons_held(
                 && (cfg.horn_vks.contains(&vk)
                     || cfg.radio_vks.contains(&vk)
                     || cfg.headlights_vks.contains(&vk)
+                    || cfg.melee_vks.contains(&vk)
                     || cfg.nitrous_vks.contains(&vk)))
     };
     if mb & MB_MIDDLE != 0 && !mouse_claimed(0x04) {
@@ -5040,9 +5065,14 @@ mod tests {
         assert_eq!(eval_buttons(&b, &[ks(b'G')], 0, true, false, false), LEFT_STICK);
         assert_eq!(eval_buttons(&b, &[ks(b'Q')], 0, true, false, false), LEFT);
         b.headlights_vks = vec![b'H'];
-        // On foot H does nothing; driving, H is headlights (X).
+        // On foot H does nothing; driving, H is the headlights (B).
         assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, false, false, false), 0);
-        assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), X);
+        assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), B);
+        // The hit out of the vehicle is X, on a key of its own: testers saw the door and the kick
+        // on the key named for the headlights.
+        b.melee_vks = vec![b'N'];
+        assert_eq!(eval_buttons(&b, &[ks(b'N')], 0, false, false, false), 0);
+        assert_eq!(eval_buttons(&b, &[ks(b'N')], 0, true, false, false), X);
     }
 
     /// The owner, 2026-12-15: the character swap on Q in a car turned the radio on. Q goes on
@@ -5325,11 +5355,13 @@ mod tests {
         assert_eq!(eval_buttons(&b, &[], MB_MIDDLE, false, false, false), RIGHT_SHOULDER);
         // Keyboard B still sends melee (X).
         assert_eq!(press(b'B'), X);
-        // In a vehicle: Space handbrake is A (same button), G horn, Q D-pad Left, H headlights (X).
+        // In a vehicle: Space handbrake is A (same button), G horn, Q D-pad Left, H headlights (B),
+        // B the hit out of the vehicle (X, as its melee on foot).
         assert_eq!(eval_buttons(&b, &[ks(0x20)], 0, true, false, false), A);
         assert_eq!(eval_buttons(&b, &[ks(b'G')], 0, true, false, false), LEFT_STICK);
         assert_eq!(eval_buttons(&b, &[ks(b'Q')], 0, true, false, false), LEFT);
-        assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), X);
+        assert_eq!(eval_buttons(&b, &[ks(b'H')], 0, true, false, false), B);
+        assert_eq!(eval_buttons(&b, &[ks(b'B')], 0, true, false, false), X);
         // On foot G walks (no pad button) and H is only headlights in a vehicle.
         assert_eq!(press(b'G'), 0);
         assert_eq!(press(b'H'), 0);
@@ -5606,6 +5638,7 @@ mod tests {
             horn_vks: Vec::new(),
             radio_vks: Vec::new(),
             headlights_vks: Vec::new(),
+            melee_vks: Vec::new(),
             nitrous_vks: Vec::new(),
             left_drag_vks: Vec::new(),
             right_drag_vks: Vec::new(),

@@ -769,11 +769,6 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
-    // LinkoArts: Ctrl+S applies the options picked in the menu («Применить изменения»).
-    let down = |vk: u8| keys.iter().any(|k| k.virtual_key == vk);
-    if (down(0x11) || down(0xA2) || down(0xA3)) && down(0x53) {
-        held |= menu::APPLY;
-    }
     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
     // The left stick as a d-pad.
     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
