@@ -231,6 +231,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_PERKS",
     "LARP_SCRIPT_FAULT",
     "LARP_STREAM_BREAK",
+    // Where some render targets' memory comes from (`placedrt`, an RTX 50's workaround): a
+    // texture is made with the same description either way, so no pipeline's description or
+    // translation follows from it.
+    "LARP_COMMITTED_RT_PLACED_TEST",
     "LARP_STICK_DRAG_RANGE",
     "LARP_WALK_KEY",
     "LARP_WALK_SCALE",
@@ -1157,6 +1161,7 @@ mod tests {
             "LARP_MAP_WHEEL_INVERT", "LARP_MENU_SHOT", "LARP_MOUSE_CAMERA_SENS", "LARP_MOUSE_INVERT_Y",
             "LARP_MOUSE_SENS", "LARP_NO_ADVISOR", "LARP_OPEN_SETTINGS", "LARP_PAUSE_SETTINGS",
             "LARP_PERKS", "LARP_SCRIPT_FAULT", "LARP_STREAM_BREAK", "LARP_STICK_DRAG_RANGE",
+            "LARP_COMMITTED_RT_PLACED_TEST",
             "LARP_WALK_KEY", "LARP_WALK_SCALE", "LARP_WHEEL_RADIAL_PANELS", "LARP_WHEEL_SCROLL_INVERT",
         ] {
             assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed");

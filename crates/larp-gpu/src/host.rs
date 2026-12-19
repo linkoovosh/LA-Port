@@ -17805,6 +17805,7 @@ impl Meter {
         crate::nullviews::line(frames);
         crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
         crate::hostmem::second();
+        crate::placedrt::second();
         // LinkoArts: the run reached the world (`crate::lastrun`).
         if draws >= crate::lastrun::WORLD_DRAWS {
             crate::lastrun::in_world();
