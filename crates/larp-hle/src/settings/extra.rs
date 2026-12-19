@@ -152,6 +152,33 @@ pub(super) const STARTS: &[Start] = &[
         ],
         first: Some("LARP_PANEL_CORNER"),
     },
+    // LinkoArts: the painted small panel's own (`larp_gpu::overlay::panels`): how solid the
+    // shade behind it is, the shade's colour, and whether the frame time and the 1 % low show
+    // after the rate. (The panels' size is the table's `panel_scale`.)
+    Start {
+        key: "panel_opacity",
+        store: Store::Menu,
+        values: &[("50", "50%"), ("0", "0%"), ("25", "25%"), ("75", "75%"), ("100", "100%")],
+        first: Some("LARP_PANEL_OPACITY"),
+    },
+    Start {
+        key: "panel_color",
+        store: Store::Menu,
+        values: &[
+            ("black", "look.color.black"),
+            ("plum", "look.color.plum"),
+            ("graphite", "look.color.graphite"),
+            ("navy", "look.color.navy"),
+            ("petrol", "look.color.petrol"),
+            ("forest", "look.color.forest"),
+            ("wine", "look.color.wine"),
+            ("violet", "look.color.violet"),
+            ("brown", "look.color.brown"),
+            ("midnight", "look.color.midnight"),
+        ],
+        first: Some("LARP_PANEL_COLOR"),
+    },
+    Start { key: "panel_small_detail", store: Store::Menu, values: ON_OFF, first: Some("LARP_PANEL_SMALL_DETAIL") },
     // LinkoArts: every picture waits for the screen's refresh (`LARP_NO_TEARING=1`): no tearing on a
     // screen without G-SYNC or FreeSync, most seen with frame generation's several pictures a frame.
     Start { key: "vsync", store: Store::Menu, values: OFF_ON, first: Some("LARP_NO_TEARING") },
@@ -317,6 +344,7 @@ fn match_first_value(o: &Start, raw: &str) -> Option<usize> {
             "mnk" | "kbm" | "keyboard" => find("keys"),
             _ => None,
         },
+        "panel_opacity" => find(lower.trim_end_matches('%').trim()),
         "panel_corner" => find(&lower.replace('_', "-")),
         "sensitivity" => {
             let parsed = lower.parse::<f32>().ok()?;
@@ -1011,6 +1039,9 @@ mod tests {
         assert_eq!(val("perf_overlay", "medium"), Some("1"));
         assert_eq!(val("perf_overlay", "small"), Some("mini"));
         assert_eq!(val("panel_corner", "top_right"), Some("top-right"));
+        assert_eq!(val("panel_opacity", "75%"), Some("75"));
+        assert_eq!(val("panel_color", "Plum"), Some("plum"));
+        assert_eq!(val("panel_small_detail", "off"), Some("0"));
         assert_eq!(val("sensitivity", "1.0"), Some("1"));
         assert_eq!(val("stream_budget", "4000"), Some("4000"));
 
