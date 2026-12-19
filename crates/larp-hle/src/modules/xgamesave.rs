@@ -31,6 +31,7 @@ use super::xgameruntime::{
 use super::{storage, xuser};
 use crate::runtime;
 
+mod journal;
 mod layout;
 mod order;
 pub mod transfer;
@@ -1667,6 +1668,7 @@ extern "system" fn quota_async(
     let result = get(provider)
         .ok_or(E_INVALIDARG)
         .map(|p| xasync::bytes(p.remaining() as i64));
+    journal::note(|j, now| j.room_asked(now));
     xasync::finished_with(block, (&raw const QUOTA_CALL).cast(), result)
 }
 extern "system" fn quota_result(_: This, block: *mut AsyncBlock, out: *mut i64) -> HRESULT {
@@ -1679,11 +1681,15 @@ extern "system" fn delete_async(
     name: *const c_char,
     block: *mut AsyncBlock,
 ) -> HRESULT {
-    let hr = match (get(provider), text(name)) {
-        (Some(p), Some(name)) if valid_container(&name) => delete(&p.root, &name),
+    let name = text(name);
+    let hr = match (get(provider), &name) {
+        (Some(p), Some(name)) if valid_container(name) => delete(&p.root, name),
         (Some(_), Some(_)) => INVALID_CONTAINER_NAME,
         _ => E_INVALIDARG,
     };
+    if let Some(name) = &name {
+        journal::note(|j, now| j.deleted(name, hr, now));
+    }
     xasync::finished(block, (&raw const DELETE).cast(), hr)
 }
 extern "system" fn delete_result(_: This, block: *mut AsyncBlock) -> HRESULT {
@@ -1736,6 +1742,7 @@ extern "system" fn create_container(
     if !valid_container(&name) {
         return INVALID_CONTAINER_NAME;
     }
+    journal::note(|j, now| j.opened(&name, now));
     put(out, give(p.container(&name)))
 }
 extern "system" fn close_container(_: This, container: *mut Container) {
@@ -1954,7 +1961,15 @@ extern "system" fn submit_async(
     // entering the FIFO must already be behind this snapshot.
     SAVES.schedule(
         || xasync::pending_status(block, identity),
-        move |turn| snapshot.apply(turn),
+        move |turn| {
+            let started = std::time::Instant::now();
+            let hr = snapshot.apply(turn);
+            let bytes = snapshot.changes.iter().filter_map(|(_, d)| d.as_ref()).map(Vec::len).sum();
+            journal::note(|j, now| {
+                j.written(&snapshot.name, bytes, hr, now.saturating_duration_since(started), now)
+            });
+            hr
+        },
     )
 }
 extern "system" fn submit_result(_: This, block: *mut AsyncBlock) -> HRESULT {
