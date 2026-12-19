@@ -454,7 +454,7 @@ function snapshot(): Snapshot {
     version: promo ? "0.7.14" : "0.1.0",
     locale,
     notice_accepted: state.notice,
-    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false },
+    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
     // `?solo=1`: the build alone, as most players see it.
     list: { status: "ready", error: null, items: [project(locale)] },
     custom: state.other ? [other()] : [],
@@ -548,6 +548,14 @@ function modsView(): ModsView {
 async function act(a: Action): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120))
   switch (a.type) {
+    // The single-player launcher's "Play with others / RP" (launcher/actions.rs): the online launcher is not out in the mock unless `onlineLauncher=` says so.
+    case "open_other_edition": {
+      const launcher = params.get("onlineLauncher")
+      return { opened: launcher === "installed" ? "program" : launcher === "available" || !params.has("sp") ? "page" : "soon" }
+    }
+    case "keep_online":
+      params.set("kept", "1")
+      break
     case "select":
       state.selected = a.repo ?? REPO
       break

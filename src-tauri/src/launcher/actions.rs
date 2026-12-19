@@ -462,9 +462,13 @@ pub(crate) enum Action {
     RestoreKeys {
         name: String,
     },
-    /// Opens the other edition of the launcher (the RP/MP one from the single-player one, and
-    /// back): its program when it was started on this PC, else the page with its download.
+    /// Opens the other edition of the launcher (the online one from the single-player one, and
+    /// back): its program when it was started on this PC, else the page with its download. The
+    /// online launcher has none before its first release: then nothing is opened (`soon`).
     OpenOtherEdition,
+    /// The player plays online: the online part stays in this single-player launcher until the
+    /// online launcher is out (`solo.rs`).
+    KeepOnline,
     /// Clears the old shader caches (`storage::clear_stale`): the drivers' files and the caches of
     /// builds no longer played, not written for two weeks. Returns the bytes freed.
     ClearStaleCaches,
@@ -1369,11 +1373,22 @@ impl App {
                         .map_err(|error| format!("{}: {error}", exe.display()))?;
                     json!({ "opened": "program" })
                 }
+                None if brand::SP => match crate::updater::online_release() {
+                    Some(tag) => {
+                        crate::platform::open_url(&crate::updater::release_page(&tag))?;
+                        json!({ "opened": "page" })
+                    }
+                    None => json!({ "opened": "soon" }),
+                },
                 None => {
                     crate::platform::open_url(brand::RELEASES_PAGE)?;
                     json!({ "opened": "page" })
                 }
             },
+            Action::KeepOnline => {
+                super::solo::keep()?;
+                Value::Null
+            }
             Action::ClearStaleCaches => {
                 // The game holds its own caches' files while it runs; the old ones are not its,
                 // but nothing is deleted under a job.

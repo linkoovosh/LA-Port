@@ -277,11 +277,14 @@ fn main() {
             let ctx = notify::Ctx::new(move || {
                 let _ = handle.emit("launcher://changed", ());
             });
-            // Each edition says where it is, for the other to open it; the single-player one takes
-            // its own copy of the saves once and follows its stable channel.
+            // Each edition says where it is, for the other to open it; the single-player one
+            // follows its stable channel, the online one takes its own copy of the saves once.
             brand::note_edition();
             launcher::linko::sp_follow_channel();
-            if let Some(note) = launcher::linko::sp_take_saves() {
+            if let Some(note) = launcher::linko::take_saves() {
+                eprintln!("{note}");
+            }
+            if let Some(note) = launcher::solo::note() {
                 eprintln!("{note}");
             }
             let app = App::new(ctx, settings_store::load());
@@ -350,10 +353,10 @@ fn context() -> tauri::Context<tauri::Wry> {
         let identifier = test_identifier(&context.config().identifier);
         context.config_mut().identifier = identifier;
     }
-    // The single-player edition is another program: its own WebView2 data and window place,
-    // its own name on the window.
-    if brand::SP {
-        let identifier = format!("{}-sp", context.config().identifier);
+    // The online launcher is another program: its own WebView2 data and window place, its own
+    // name on the window. (The single-player one keeps those of the launcher it took over.)
+    if !brand::SP {
+        let identifier = format!("{}-online", context.config().identifier);
         context.config_mut().identifier = identifier;
         for window in &mut context.config_mut().app.windows {
             window.title = brand::NAME.to_owned();

@@ -388,6 +388,16 @@ fn save_to(path: &Path, store: &Store) -> Result<(), String> {
 
 static STORE: Mutex<Option<Store>> = Mutex::new(None);
 
+/// Whether an account is signed in on any server (solo.rs: such a player plays online). Asked
+/// once, at the start; read from the disk when the store is held right now, never waited for.
+pub(crate) fn any_signed_in() -> bool {
+    let signed_in = |store: &Store| store.servers.values().any(Entry::signed_in);
+    match STORE.try_lock() {
+        Ok(mut guard) => signed_in(guard.get_or_insert_with(|| load_from(&store_file()))),
+        Err(_) => signed_in(&load_from(&store_file())),
+    }
+}
+
 /// Works on the store (read from the disk the first time); kept again when `f` changed it.
 fn with_store<T>(f: impl FnOnce(&mut Store) -> T) -> T {
     let mut guard = STORE.lock().unwrap();

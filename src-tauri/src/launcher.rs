@@ -43,6 +43,7 @@ mod ready;
 mod removed_base;
 mod reported;
 pub(crate) mod rp_pack;
+pub(crate) mod solo;
 pub(crate) mod vicemon_guard;
 mod view;
 

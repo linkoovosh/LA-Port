@@ -406,7 +406,8 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   const filesReady = upscalerOff || (nvidia ? snap.linko.nvidia_ready : snap.linko.amd_ready)
   const passDone = r.state === "ready"
   // The single-player launcher has no online and no RP pack: those steps and the MurCHAT hint are the RP/MP launcher's.
-  const sp = snap.brand.edition === "sp"
+  // (A single-player launcher that keeps the online part has them.)
+  const sp = !(snap.brand.online ?? snap.brand.edition !== "sp")
   const every: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode; online?: boolean }[] = [
     {
       done: snap.files.ok,

@@ -5,18 +5,24 @@
 //! fork of Mandyhub by Zettrox), cut down to one build: LinkoArts build. The
 //! build itself is described in `launcher/linko.rs`.
 
-/// Two products from one code (the owner's plan of 19 Dec 2026):
+/// Two products from one code (the owner's word of 19 Dec 2026: "the solo one takes the current
+/// launcher's place, and the launcher for online is downloaded from it"):
 ///
-/// - the RP/MP launcher (this code without `sp`, "LinkoArts Launcher"): multiplayer, co-op, the
-///   RP server, MurCHAT; it follows the newest build;
-/// - the single-player launcher (`--features sp`, "LinkoArts Launcher SP"): the stable port of
-///   the single-player game with the base mods and the trainer. Nothing of the RP/MP launcher's
-///   updates reaches it: its own launcher releases (`launcher-sp-v...`), its own folder and
-///   settings, its own saves folder (a copy of the player's single-player saves, made once), and
-///   a build that changes only when the stable channel names another one ([`SP_CHANNEL`]).
+/// - the single-player launcher (`--features sp`) is LinkoArts Launcher itself: the releases
+///   `launcher-v...`, `LinkoArts-Launcher.exe`, the folder and the saves every player already
+///   has. The launcher of 0.8.29 and before updates itself to it. It plays the stable port of the
+///   single-player game with the base mods and the trainer, on the build its channel names
+///   ([`SP_CHANNEL`]);
+/// - the online launcher (this code without `sp`, "LinkoArts Launcher Online"): multiplayer,
+///   co-op, the RP server, MurCHAT; it follows the newest build. A program of its own: its own
+///   releases (`launcher-online-v...`), its own folder and settings, and its own saves folder (a
+///   copy of the player's, made once). A release of one never reaches the other.
 ///
 /// Each says where it is (`editions.json` beside the builds' shared folder), so one opens the
-/// other: a single-player player who wants to play with others is sent to the RP/MP launcher.
+/// other; the single-player one says where the online one is downloaded.
+///
+/// Until the online launcher is out, a player who was playing online keeps the online part in
+/// the single-player launcher (`launcher/solo.rs`).
 pub const SP: bool = cfg!(feature = "sp");
 
 /// The stable channel of the single-player edition: a file of the `launcher` branch with one
@@ -27,10 +33,10 @@ pub const SP_CHANNEL: &str =
 pub const SP_BUILD: &str = "v0.49.0";
 
 /// The launcher's name, in the title bar and the updater.
-#[cfg(all(not(feature = "testbuild"), not(feature = "sp")))]
-pub const NAME: &str = "LinkoArts Launcher";
 #[cfg(all(not(feature = "testbuild"), feature = "sp"))]
-pub const NAME: &str = "LinkoArts Launcher SP";
+pub const NAME: &str = "LinkoArts Launcher";
+#[cfg(all(not(feature = "testbuild"), not(feature = "sp")))]
+pub const NAME: &str = "LinkoArts Launcher Online";
 /// A test launcher (`testbuild`) says so.
 #[cfg(feature = "testbuild")]
 pub const NAME: &str = "LinkoArts Launcher Test";
@@ -46,18 +52,21 @@ pub const REPOSITORY: &str = "linkoovosh/LinkoArts-build";
 #[cfg(test)]
 pub const SOURCE_BRANCH: &str = "launcher";
 pub const SOURCE_URL: &str = "https://github.com/linkoovosh/LinkoArts-build/tree/launcher";
-/// What a launcher release's tag starts with, before its `v<version>`. The SP edition has a
-/// series of its own, so a release of the RP/MP launcher never replaces it.
-#[cfg(not(feature = "sp"))]
-pub const RELEASE_TAG_PREFIX: &str = "launcher-";
+/// What a launcher release's tag starts with, before its `v<version>`. The online launcher has
+/// a series of its own, so a release of one edition never replaces the other.
 #[cfg(feature = "sp")]
-pub const RELEASE_TAG_PREFIX: &str = "launcher-sp-";
+pub const RELEASE_TAG_PREFIX: &str = "launcher-";
+#[cfg(not(feature = "sp"))]
+pub const RELEASE_TAG_PREFIX: &str = "launcher-online-";
+/// The online launcher's series and download, for the single-player launcher to say where it is.
+pub const ONLINE_TAG_PREFIX: &str = "launcher-online-";
+pub const ONLINE_ASSET: &str = "LinkoArts-Launcher-Online.exe";
 /// The release download the updater looks for, for this system. Windows ships a
 /// portable exe; the other names are kept so the tree still builds off Windows.
-#[cfg(all(windows, not(feature = "sp")))]
-pub const RELEASE_ASSET: &str = "LinkoArts-Launcher.exe";
 #[cfg(all(windows, feature = "sp"))]
-pub const RELEASE_ASSET: &str = "LinkoArts-Launcher-SP.exe";
+pub const RELEASE_ASSET: &str = "LinkoArts-Launcher.exe";
+#[cfg(all(windows, not(feature = "sp")))]
+pub const RELEASE_ASSET: &str = ONLINE_ASSET;
 #[cfg(target_os = "macos")]
 pub const RELEASE_ASSET: &str = "LinkoArts-Launcher-macos.app.tar.gz";
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -66,11 +75,12 @@ pub const RELEASE_ASSET: &str = "LinkoArts-Launcher.AppImage";
 /// The folder under the system's data folder: the build, pictures and
 /// settings. Windows: `%LOCALAPPDATA%` / `%APPDATA%`. macOS: both are
 /// `~/Library/Application Support`, the app's own folder there.
-#[cfg(all(not(feature = "testbuild"), not(feature = "sp")))]
-pub const FOLDER: &str = "LinkoArts-Launcher";
-/// The SP edition's own: its build, mods and settings are apart from the RP/MP launcher's.
 #[cfg(all(not(feature = "testbuild"), feature = "sp"))]
-pub const FOLDER: &str = "LinkoArts-Launcher-SP";
+pub const FOLDER: &str = "LinkoArts-Launcher";
+/// The online launcher's own: its build, mods and settings are apart from the single-player
+/// launcher's.
+#[cfg(all(not(feature = "testbuild"), not(feature = "sp")))]
+pub const FOLDER: &str = "LinkoArts-Launcher-Online";
 /// A test launcher keeps everything apart from the player's own launcher.
 #[cfg(feature = "testbuild")]
 pub const FOLDER: &str = "LinkoArts-Launcher-Test";
@@ -201,17 +211,21 @@ mod tests {
     fn the_release_asset_matches_the_system() {
         if cfg!(windows) {
             // Each edition updates from its own file of its own series of releases.
+            // The single-player one is the launcher every player has: its names are the old ones.
             let name = if SP {
-                "LinkoArts-Launcher-SP.exe"
-            } else {
                 "LinkoArts-Launcher.exe"
+            } else {
+                "LinkoArts-Launcher-Online.exe"
             };
             assert_eq!(RELEASE_ASSET, name);
             assert_eq!(
                 RELEASE_TAG_PREFIX,
-                if SP { "launcher-sp-" } else { "launcher-" }
+                if SP { "launcher-" } else { "launcher-online-" }
             );
-            assert_eq!(FOLDER.ends_with("-SP"), SP);
+            if !cfg!(feature = "testbuild") {
+                assert_eq!(FOLDER.ends_with("-Online"), !SP);
+                assert_eq!(FOLDER == "LinkoArts-Launcher", SP);
+            }
         }
         if cfg!(target_os = "macos") {
             assert!(RELEASE_ASSET.ends_with(".app.tar.gz"));

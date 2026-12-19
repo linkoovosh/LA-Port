@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils"
  */
 export function OnlineChip() {
   const t = useT()
-  const sp = useStore((s) => s.snap?.brand.edition) === "sp"
+  // Not in a single-player launcher, unless it keeps the online part.
+  const sp = useStore((s) => !(s.snap?.brand.online ?? s.snap?.brand.edition !== "sp"))
   const [mods, setMods] = useState<Mods | null>(null)
   const [setup, setSetup] = useState(false)
   // Quietly: a refusal here is not worth a toast every two seconds.

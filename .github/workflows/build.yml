@@ -4,7 +4,7 @@ on:
   push:
     # (`launcher-next`: a trial of changes before they go to `launcher`; nothing is released from it.)
     branches: [launcher, launcher-next]
-    tags: ["launcher-v*", "launcher-sp-v*"]
+    tags: ["launcher-v*", "launcher-online-v*"]
   pull_request:
   workflow_dispatch:
 
@@ -17,10 +17,13 @@ concurrency:
 
 # The launcher is the `launcher` branch of the build's repository, and its releases are the tags
 # `launcher-v<version>` (the build's own are `v<number>`).
-# Two editions come from this one code (src-tauri/src/brand.rs): the RP/MP launcher, released by a
-# tag `launcher-v<version>` as LinkoArts-Launcher.exe, and the single-player one (`--features sp`),
-# released by a tag `launcher-sp-v<version>` as LinkoArts-Launcher-SP.exe. Each edition's updater
-# reads only its own series, so a release of one never reaches the other. Every run checks both.
+# Two editions come from this one code (src-tauri/src/brand.rs). The single-player one
+# (`--features sp`) is LinkoArts Launcher itself: released by a tag `launcher-v<version>` as
+# LinkoArts-Launcher.exe, the series and the file every launcher already installed updates from.
+# The online one (multiplayer, RP, MurCHAT) is released by a tag `launcher-online-v<version>` as
+# LinkoArts-Launcher-Online.exe. Each edition's updater reads only its own series, so a release of
+# one never reaches the other (`launcher-v*` does not match `launcher-online-v...`). Every run
+# checks both.
 # Only Windows is built: LinkoArts build is a Windows program. (VILauncher, which this is a
 # fork of, also builds for Linux and macOS; those jobs were left out with CHANGES.md saying so.)
 jobs:
@@ -64,7 +67,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/launcher-')
         run: |
           built=$(node -p "require('./package.json').version")
-          test "launcher-v$built" = "$GITHUB_REF_NAME" || test "launcher-sp-v$built" = "$GITHUB_REF_NAME" || { echo "the tag $GITHUB_REF_NAME does not match version $built"; exit 1; }
+          test "launcher-v$built" = "$GITHUB_REF_NAME" || test "launcher-online-v$built" = "$GITHUB_REF_NAME" || { echo "the tag $GITHUB_REF_NAME does not match version $built"; exit 1; }
           grep -q "^version = \"$built\"" src-tauri/Cargo.toml
           test "$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$built"
 
@@ -106,15 +109,16 @@ jobs:
         run: cargo test --locked --features sp
 
       # The portable exe only. It is not code-signed: the release page carries its SHA-256.
-      # A tag of the single-player series builds that edition, under its own file name.
+      # A tag of the online series builds that edition, under its own file name; anything else
+      # builds the single-player one, LinkoArts Launcher.
       - name: Build the launcher
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/launcher-sp-v* ]]; then
-            pnpm tauri build --no-bundle --features sp
-            mv src-tauri/target/release/LinkoArts-Launcher.exe src-tauri/target/release/LinkoArts-Launcher-SP.exe
-            echo "exe=LinkoArts-Launcher-SP.exe" >> "$GITHUB_ENV"
-          else
+          if [[ "$GITHUB_REF" == refs/tags/launcher-online-v* ]]; then
             pnpm tauri build --no-bundle
+            mv src-tauri/target/release/LinkoArts-Launcher.exe src-tauri/target/release/LinkoArts-Launcher-Online.exe
+            echo "exe=LinkoArts-Launcher-Online.exe" >> "$GITHUB_ENV"
+          else
+            pnpm tauri build --no-bundle --features sp
             echo "exe=LinkoArts-Launcher.exe" >> "$GITHUB_ENV"
           fi
 
@@ -130,7 +134,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: startsWith(github.ref, 'refs/tags/launcher-v') || startsWith(github.ref, 'refs/tags/launcher-sp-v')
+    if: startsWith(github.ref, 'refs/tags/launcher-v') || startsWith(github.ref, 'refs/tags/launcher-online-v')
     needs: [build]
     runs-on: ubuntu-latest
     permissions:
@@ -141,16 +145,16 @@ jobs:
 
       # The release text is this version's section of CHANGELOG.md. The step fails when the
       # section is missing or empty, so a release never goes out without its notes.
-      # The single-player edition's notes are the section `## SP <version>` when there is one.
+      # The online edition's notes are the section `## Online <version>` when there is one.
       - name: Take this version's notes from CHANGELOG.md
         run: |
           mkdir -p release
-          if [[ "$GITHUB_REF_NAME" == launcher-sp-v* ]]; then
-            version="${GITHUB_REF_NAME#launcher-sp-v}"
-            echo "title=LinkoArts Launcher SP v$version" >> "$GITHUB_ENV"
-            echo "exe=LinkoArts-Launcher-SP.exe" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_NAME" == launcher-online-v* ]]; then
+            version="${GITHUB_REF_NAME#launcher-online-v}"
+            echo "title=LinkoArts Launcher Online v$version" >> "$GITHUB_ENV"
+            echo "exe=LinkoArts-Launcher-Online.exe" >> "$GITHUB_ENV"
             echo "latest=false" >> "$GITHUB_ENV"
-            awk -v v="SP $version" '/^## /{p=($0 == "## " v); next} p' CHANGELOG.md > release/notes.md
+            awk -v v="Online $version" '/^## /{p=($0 == "## " v); next} p' CHANGELOG.md > release/notes.md
           else
             version="${GITHUB_REF_NAME#launcher-v}"
             echo "title=LinkoArts Launcher v$version" >> "$GITHUB_ENV"
@@ -166,7 +170,7 @@ jobs:
           path: release/exe
 
       # Each edition's in-app updater looks for an asset named exactly as its own exe
-      # (LinkoArts-Launcher.exe, LinkoArts-Launcher-SP.exe) in its own series of tags, and checks
+      # (LinkoArts-Launcher.exe, LinkoArts-Launcher-Online.exe) in its own series of tags, and checks
       # it against the sha256 digest GitHub records for the upload.
       - uses: softprops/action-gh-release@v2
         with:

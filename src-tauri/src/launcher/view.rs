@@ -88,10 +88,19 @@ struct BrandView {
     /// "windows", "macos" or the system's own name: the UI follows it for
     /// labels, shortcuts and window chrome.
     platform: &'static str,
-    /// `sp` (the single-player launcher: no online, RP or MurCHAT) or `mp` (the RP/MP launcher).
+    /// `sp` (the single-player launcher, the one every player has) or `mp` (the online launcher:
+    /// multiplayer, RP, MurCHAT).
     edition: &'static str,
     /// The other edition was started on this PC: it can be opened from here.
     other_edition: bool,
+    /// This launcher has the online part: the online launcher, and a single-player one whose
+    /// player was playing online before the two were split (`solo.rs`).
+    online: bool,
+    /// That single-player case: the online part is here only until the online launcher is out.
+    online_kept: bool,
+    /// The online launcher, for the single-player one: `installed` (on this PC), `available` (it
+    /// has a release to download) or `soon` (it is not out yet).
+    online_launcher: &'static str,
 }
 
 #[derive(Serialize)]
@@ -487,6 +496,15 @@ impl App {
                 source: brand::SOURCE_URL,
                 edition: brand::edition(),
                 other_edition: brand::other_edition().is_some(),
+                online: super::solo::online(),
+                online_kept: super::solo::kept(),
+                online_launcher: if brand::other_edition().is_some() {
+                    "installed"
+                } else if crate::updater::online_release().is_some() {
+                    "available"
+                } else {
+                    "soon"
+                },
                 platform: std::env::consts::OS,
             },
             list: ListView {

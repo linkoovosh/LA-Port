@@ -30,6 +30,8 @@ type ItemId = keyof typeof ITEMS
 export function OnlineView() {
   const t = useT()
   const [view, setView] = useState<OnlinePageView | null>(null)
+  // A single-player launcher that keeps the online part says it is here only until the online launcher is out.
+  const kept = useStore((s) => s.snap?.brand.online_kept) ?? false
   const ask = useCallback(async (refresh: boolean) => {
     const next = await run<OnlinePageView>({ type: "online_page", refresh })
     if (next) setView(next)
@@ -49,6 +51,7 @@ export function OnlineView() {
         <header className="space-y-2">
           <h1 className="font-display text-page font-bold tracking-[-0.02em] text-fg">{t("online.title")}</h1>
           <p className="text-body text-fg-3">{t("online.intro")}</p>
+          {kept && <p className="rounded-md border border-line bg-fill-1 px-3 py-2 text-secondary text-fg-2">{t("linko.edition.keptNote")}</p>}
         </header>
         {!view ? (
           <div className="flex justify-center py-10">

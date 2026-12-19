@@ -167,10 +167,45 @@ fn version(tag: &str) -> Option<[u32; 3]> {
 /// The version of a launcher release, from its tag (`launcher-v0.1.1`). None for any other tag:
 /// the repository's other releases are the build's.
 fn launcher_version(tag: &str) -> Option<[u32; 3]> {
+    series_version(tag, TAG_PREFIX)
+}
+
+/// The version in a tag of the series `prefix` (`<prefix>v<version>`); None for any other tag.
+fn series_version(tag: &str, prefix: &str) -> Option<[u32; 3]> {
     version(
-        tag.strip_prefix(TAG_PREFIX)
+        tag.strip_prefix(prefix)
             .filter(|rest| rest.starts_with('v'))?,
     )
+}
+
+/// The online launcher's newest release, as the last read of the releases had it: the
+/// single-player launcher says where the online one is downloaded (`brand.rs`). None: it is not
+/// out yet, or the releases were not read.
+static ONLINE_RELEASE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The tag of the online launcher's newest release, when one was seen.
+pub fn online_release() -> Option<String> {
+    ONLINE_RELEASE.lock().ok()?.clone()
+}
+
+/// The page of a release.
+pub fn release_page(tag: &str) -> String {
+    format!("{RELEASES}/tag/{tag}")
+}
+
+/// The newest release of the online launcher's series that has its download.
+fn online_newest(releases: &[Release]) -> Option<String> {
+    releases
+        .iter()
+        .filter(|release| !release.draft && pick_asset(release, crate::brand::ONLINE_ASSET).is_ok())
+        .filter_map(|release| {
+            Some((
+                series_version(&release.tag_name, crate::brand::ONLINE_TAG_PREFIX)?,
+                release,
+            ))
+        })
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, release)| release.tag_name.clone())
 }
 
 /// The newest launcher release among `releases` that has this system's download: the repository
@@ -222,6 +257,12 @@ fn check_release() -> Result<State, String> {
             _ => return Err(error),
         },
     };
+    // A release does not go away: what was seen stays when a later read fails or is the mirror's.
+    if let Some(tag) = online_newest(&releases) {
+        if let Ok(mut kept) = ONLINE_RELEASE.lock() {
+            *kept = Some(tag);
+        }
+    }
     let current =
         version(env!("CARGO_PKG_VERSION")).ok_or(msg_str!("The installed version is invalid."))?;
     match newest(releases) {
@@ -591,15 +632,58 @@ fn release_links_follow_the_brand() {
 #[test]
 fn a_release_of_the_other_edition_is_not_this_ones() {
     let (mine, others) = if crate::brand::SP {
-        ("launcher-sp-v0.1.2", "launcher-v0.8.30")
+        ("launcher-v0.8.30", "launcher-online-v0.1.2")
     } else {
-        ("launcher-v0.8.30", "launcher-sp-v0.1.2")
+        ("launcher-online-v0.1.2", "launcher-v0.8.30")
     };
     assert!(launcher_version(mine).is_some());
     assert_eq!(launcher_version(others), None);
 }
 
-#[cfg(all(test, not(feature = "sp")))]
+/// The single-player launcher says where the online one is downloaded once it has a release;
+/// the build's releases and its own are not that.
+#[cfg(test)]
+#[test]
+fn the_online_launcher_s_release_is_found_once_it_is_out() {
+    let release = |tag: &str, draft: bool, asset: &str| Release {
+        tag_name: tag.into(),
+        draft,
+        assets: vec![Asset {
+            name: asset.into(),
+            size: 1,
+            digest: None,
+        }],
+    };
+    let online = crate::brand::ONLINE_ASSET;
+    // Not out yet: the build's and the single-player launcher's releases only.
+    assert_eq!(
+        online_newest(&[
+            release("v0.49.0", false, "LinkoArts-build.zip"),
+            release("launcher-v0.8.30", false, "LinkoArts-Launcher.exe"),
+        ]),
+        None
+    );
+    // Out: the newest one that is published and has the program.
+    assert_eq!(
+        online_newest(&[
+            release("launcher-v0.9.0", false, "LinkoArts-Launcher.exe"),
+            release("launcher-online-v0.1.0", false, online),
+            release("launcher-online-v0.1.10", false, online),
+            release("launcher-online-v0.1.9", false, online),
+            release("launcher-online-v0.2.0", true, online),
+            release("launcher-online-v0.3.0", false, "notes.txt"),
+        ])
+        .as_deref(),
+        Some("launcher-online-v0.1.10")
+    );
+    assert_eq!(
+        release_page("launcher-online-v0.1.10"),
+        "https://github.com/linkoovosh/LinkoArts-build/releases/tag/launcher-online-v0.1.10"
+    );
+}
+
+// (The tags and the file below are the single-player launcher's: the old series.)
+#[cfg(all(test, feature = "sp"))]
 #[test]
 fn the_newest_launcher_release_is_found_among_the_builds_releases() {
     let release = |tag: &str, draft: bool, asset: &str| Release {
@@ -668,7 +752,7 @@ fn compares_stable_versions_numerically() {
     assert!(version("v0.3.0/other").is_none());
 }
 
-#[cfg(all(test, not(feature = "sp")))]
+#[cfg(all(test, feature = "sp"))]
 #[test]
 fn the_system_s_asset_is_picked_from_a_release() {
     let release = Release {

@@ -292,8 +292,8 @@ fn pass(plan: Plan) -> Option<Failure> {
         }) {
             first.get_or_insert(("mod", name, error));
         }
-        // (The single-player edition turns no online on.)
-        match (!crate::brand::SP).then(super::first_run::online_default) {
+        // (The single-player launcher turns no online on.)
+        match super::solo::online().then(super::first_run::online_default) {
             Some(Ok(Some(note))) => log(&note),
             Some(Ok(None)) | None => {}
             Some(Err(error)) => {
@@ -313,7 +313,7 @@ fn pass(plan: Plan) -> Option<Failure> {
         first.get_or_insert(("mod", name, error));
     }
     // The RP pack of the server the online mod joins, if it is one of ours.
-    if !crate::brand::SP {
+    if super::solo::online() {
         if let Err(failure) = pack(&plan.ctx) {
             first.get_or_insert(failure);
         }

@@ -782,17 +782,18 @@ fn data_base() -> PathBuf {
     }
 }
 
-/// The SP edition's saves folder beside the RP/MP launcher's single-player one (`<data>-sp`): a
-/// newer build of the RP/MP launcher never opens the SP edition's saves. `None` in the RP/MP
-/// launcher.
-fn sp_data_name(data: &str) -> Option<String> {
-    brand::SP.then(|| format!("{data}-sp"))
+/// The online launcher's saves folder beside the single-player launcher's (`<data>-online`): a
+/// newer build of the online launcher never opens the single-player saves. `None` in the
+/// single-player launcher, whose folder is the one every player has.
+fn own_data_name(data: &str) -> Option<String> {
+    (!brand::SP).then(|| format!("{data}-online"))
 }
 
-/// Once, at the SP edition's first start: the player's single-player saves, F10 files and the
-/// game's own settings are copied (not moved) into its own saves folder. Says what it did.
-pub(crate) fn sp_take_saves() -> Option<String> {
-    if !brand::SP {
+/// Once, at the online launcher's first start: the player's saves (the online ones among them),
+/// F10 files and the game's own settings are copied (not moved) into its own saves folder. Says
+/// what it did.
+pub(crate) fn take_saves() -> Option<String> {
+    if brand::SP {
         return None;
     }
     let name = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
@@ -802,13 +803,13 @@ pub(crate) fn sp_take_saves() -> Option<String> {
     }
     match crate::saves::copy_tree(&from, &to) {
         Ok(()) => Some(format!(
-            "The single-player saves and settings were copied to the SP launcher's own folder: {} (the ones in {} are left as they are).",
+            "The saves and settings were copied to the online launcher's own folder: {} (the ones in {} are left as they are).",
             to.display(),
             from.display()
         )),
         Err(error) => {
             let _ = std::fs::remove_dir_all(&to);
-            Some(format!("The single-player saves could not be copied to {}: {error}", to.display()))
+            Some(format!("The saves could not be copied to {}: {error}", to.display()))
         }
     }
 }
@@ -919,7 +920,7 @@ pub(crate) fn cache_dir(chosen: Option<PathBuf>) -> PathBuf {
 /// The saves, where the build's scripts keep them.
 pub(crate) fn data_dir() -> PathBuf {
     let data = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
-    data_base().join(sp_data_name(&data).unwrap_or(data))
+    data_base().join(own_data_name(&data).unwrap_or(data))
 }
 
 /// NVIDIA's folder (where `Скачать DLSS (один раз).cmd` and the launcher's own download put the files).
@@ -1836,9 +1837,9 @@ pub(crate) fn wanted_tag() -> Option<String> {
         .ok()
         .map(|tag| tag.trim().to_string())
         .filter(|tag| valid_tag(tag))
-        // The SP edition never follows the newest build: its stable channel's, unless the player
-        // picked a version themself.
-        .or_else(|| brand::SP.then(sp_stable_tag))
+        // The single-player launcher never follows the newest build: its stable channel's, unless
+        // the player picked a version themself, or keeps the online part, which did (solo.rs).
+        .or_else(|| (brand::SP && !super::solo::kept()).then(sp_stable_tag))
 }
 
 /// Keeps the player's choice of a release; `None`: the newest again.
@@ -3136,11 +3137,11 @@ mod tests {
         assert_eq!(mark(), "two");
 
         // The folders a start uses are the build's own scripts', under the data folder.
-        // (The single-player edition's saves are in a folder of their own.)
+        // (The online launcher's saves are in a folder of their own.)
         let data = if brand::SP {
-            "data-coolfox-sp"
-        } else {
             "data-coolfox"
+        } else {
+            "data-coolfox-online"
         };
         assert_eq!(data_dir(), root.join("VIctory").join(data));
         assert_eq!(

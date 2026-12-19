@@ -31,11 +31,13 @@ export function Sidebar() {
   const site = useStore((s) => s.snap?.brand.site)
   const screenshot = useStore((s) => s.screenshot)
   const open = useStore((s) => s.open)
-  // The single-player launcher has no online page: playing with others is the RP/MP launcher's.
+  // The single-player launcher has no online page (playing with others is the online launcher's),
+  // but for a player who was playing online before the two were split.
   const sp = useStore((s) => s.snap?.brand.edition) === "sp"
+  const online = useStore((s) => s.snap?.brand.online ?? !sp)
   const other = async () => {
-    const done = await run<{ opened: "program" | "page" }>({ type: "open_other_edition" })
-    if (done?.opened === "page") toast.message(t(sp ? "linko.edition.getMp" : "linko.edition.getSp"))
+    const done = await run<{ opened: "program" | "page" | "soon" }>({ type: "open_other_edition" })
+    if (done?.opened === "page") toast.message(t("linko.edition.getSp"))
   }
   return (
     <aside className="snow-cap flex w-[264px] shrink-0 flex-col border-r border-line bg-sidebar">
@@ -44,7 +46,7 @@ export function Sidebar() {
       </div>
       <nav className="space-y-1 px-2 pt-1" aria-label={t("shell.nav.label")}>
         <NavItem icon={<Gamepad2 />} label={t("shell.nav.library")} active={view === "library"} onClick={() => setView("library")} />
-        {!sp && <NavItem icon={<Globe />} label={t("shell.nav.online")} active={view === "online"} onClick={() => setView("online")} />}
+        {online && <NavItem icon={<Globe />} label={t("shell.nav.online")} active={view === "online"} onClick={() => setView("online")} />}
         <NavItem icon={<Puzzle />} label={t("shell.nav.mods")} active={view === "mods"} onClick={() => setView("mods")} />
         <NavItem icon={<Keyboard />} label={t("shell.nav.keys")} active={view === "keys"} onClick={() => setView("keys")} />
         <NavItem icon={<Settings2 />} label={t("shell.nav.settings")} active={view === "settings"} onClick={() => setView("settings")} />
@@ -59,9 +61,10 @@ export function Sidebar() {
         <ReadyLine />
         <JobCard />
         {!screenshot && <UpdateCheck />}
-        {!screenshot && (
-          <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2" title={t(sp ? "linko.edition.toMpHint" : "linko.edition.toSpHint")} onClick={() => void other()}>
-            {sp ? <Globe className="size-4!" /> : <Gamepad2 className="size-4!" />} {t(sp ? "linko.edition.toMp" : "linko.edition.toSp")}
+        {!screenshot && sp && <OnlineLauncher />}
+        {!screenshot && !sp && (
+          <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2" title={t("linko.edition.toSpHint")} onClick={() => void other()}>
+            <Gamepad2 className="size-4!" /> {t("linko.edition.toSp")}
           </Button>
         )}
         {!screenshot && (
@@ -161,6 +164,52 @@ function UpdateCheck() {
 }
 
 /**
+ * "Play with others / RP" in the single-player launcher: playing with others is the online
+ * launcher's, a program of its own. Opens it when it is on this PC, the page of its release when
+ * it has one, and says it is coming before that. Until it is out, a player who plays online
+ * keeps the online part here (launcher/solo.rs), or asks for it from this card.
+ */
+function OnlineLauncher() {
+  const t = useT()
+  const state = useStore((s) => s.snap?.brand.online_launcher) ?? "soon"
+  const kept = useStore((s) => s.snap?.brand.online_kept) ?? false
+  const refresh = useStore((s) => s.refresh)
+  const keep = async () => {
+    await run({ type: "keep_online" })
+    await refresh()
+    toast.success(t("linko.edition.kept"))
+  }
+  const press = async () => {
+    const done = await run<{ opened: "program" | "page" | "soon" }>({ type: "open_other_edition" })
+    if (done?.opened === "page") toast.message(t("linko.edition.getOnline"), { duration: 15000 })
+    else if (done?.opened === "soon") {
+      if (kept) toast.message(t("linko.edition.soon"), { description: t("linko.edition.soonKept"), duration: 15000 })
+      else toast.message(t("linko.edition.soon"), { description: t("linko.edition.soonAsk"), duration: 20000, action: { label: t("linko.edition.keep"), onClick: () => void keep() } })
+    }
+  }
+  const sub = state === "installed" ? t("linko.edition.open") : state === "available" ? t("linko.edition.download") : kept ? t("linko.edition.soonSubKept") : t("linko.edition.soonSub")
+  return (
+    <button
+      type="button"
+      onClick={() => void press()}
+      title={t("linko.edition.toOnlineHint")}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-fill-1 active:bg-fill-2",
+        state === "available" && "bg-accent/10 hover:bg-accent/15",
+      )}
+    >
+      <span className={cn("grid size-4 shrink-0 place-items-center", state === "available" ? "text-accent-fg" : "text-fg-3")}>
+        {state === "available" ? <ArrowDownToLine className="size-4" /> : state === "soon" ? <Clock className="size-4" /> : <Globe className="size-4" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("block truncate text-secondary font-medium", state === "available" ? "text-accent-fg" : "text-fg/90")}>{t("linko.edition.toOnline")}</span>
+        <span className="block truncate text-caption text-fg-3">{sub}</span>
+      </span>
+    </button>
+  )
+}
+
+/**
  * Everything the online and the RP need, made ready in the background (launcher/ready.rs), in one
  * line: ready, what is being updated and how far, that it waits for the game, or what did not
  * download with Retry.
@@ -171,8 +220,9 @@ function ReadyLine() {
   const job = useJob()
   // Shown once the build is in, or on a new player's profile, where the pass installs it.
   const installed = useStore((s) => (s.snap ? s.snap.linko.first_run || allProjects(s.snap).some((p) => p.kind === "release" && p.installed) : false))
-  // The single-player launcher prepares the build, the mods and the card's files, no online.
-  const sp = useStore((s) => s.snap?.brand.edition) === "sp"
+  // The single-player launcher prepares the build, the mods and the card's files, no online
+  // (unless it keeps the online part).
+  const sp = useStore((s) => !(s.snap?.brand.online ?? s.snap?.brand.edition !== "sp"))
   if (!r || !installed) return null
   const what = (status: ReadyStatus) => (status.what ? t(`linko.ready.what.${status.what}`, { name: status.name }).trim() : "")
   const progress = r.total > 0 ? t("linko.ready.progress", { got: formatBytes(r.got), total: formatBytes(r.total) }) : ""
@@ -191,7 +241,7 @@ function ReadyLine() {
             : t("linko.ready.checking")
   const sub =
     r.state === "ready"
-      ? t("linko.ready.readySub")
+      ? t(sp ? "linko.ready.readySubSp" : "linko.ready.readySub")
       : r.state === "working"
         ? r.what === "build" && job?.running
           ? job.stage
