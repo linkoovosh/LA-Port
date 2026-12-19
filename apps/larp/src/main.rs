@@ -296,7 +296,19 @@ enum Command {
     /// administrator rights, 3 nothing to do here.
     // VILauncher reports the hyphenated spelling (#668).
     #[command(visible_alias = "nv-profile")]
-    Nvprofile,
+    Nvprofile {
+        /// LinkoArts: raise the shader heap to this many MiB (1024 or 2048), as its launcher
+        /// and its menu ask. Needs Administrator. A larger heap already set is kept.
+        #[arg(long, value_name = "MB", value_parser = clap::value_parser!(u32).range(1024..=2048))]
+        mb: Option<u32>,
+        /// LinkoArts: only say the heap this program's profile has; nothing is written.
+        #[arg(long, conflicts_with = "mb")]
+        status: bool,
+        /// LinkoArts: accepted for its launcher's and menu's calls. The title runs inside this
+        /// program, so this program's profile is the one the driver applies.
+        #[arg(long = "exe", value_name = "EXE")]
+        exes: Vec<String>,
+    },
     /// Show or set Windows' GPU timeout (`TdrDelay`, `TdrDdiDelay`) so slow
     /// frames are not reset as a hung GPU. Setting needs Administrator and a
     /// restart of Windows. The settings menu runs it, asked, after a run that
@@ -466,6 +478,13 @@ fn main() -> Result<()> {
                 mods::start_ultrawide(exe.parent());
                 mods::load_mods();
             }
+            // LinkoArts: NVIDIA's shader heap as this program's driver profile has it, read only,
+            // for the menu's question and row about it (`larp_hle::settings` `heap_ask`).
+            #[cfg(windows)]
+            if execute {
+                larp_hle::settings::own_exe_is(std::env::current_exe().ok());
+                larp_hle::settings::shader_heap_is(larp_hle::nvprofile::shader_heap());
+            }
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
         Command::Config => show_config(),
@@ -479,8 +498,12 @@ fn main() -> Result<()> {
         Command::ZipLogs { play_log } => ziplogs::run(play_log.as_deref()),
         Command::StartupReport { log } => startup_report::run(log),
         Command::Saves { command } => saves_cmd::run(command),
-        Command::Nvprofile => {
-            let status = larp_hle::nvprofile::command();
+        Command::Nvprofile { mb, status, exes: _ } => {
+            let status = match (status, mb) {
+                (true, _) => larp_hle::nvprofile::status_command(),
+                (false, Some(mb)) => larp_hle::nvprofile::command_mb(mb),
+                (false, None) => larp_hle::nvprofile::command(),
+            };
             larp_core::logging::flush();
             std::process::exit(status)
         }
@@ -547,11 +570,23 @@ mod tests {
     fn nvprofile_answers_to_nv_profile_too() {
         for name in ["nvprofile", "nv-profile"] {
             let cli = Cli::try_parse_from(["vodka", name]).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(matches!(cli.command, Command::Nvprofile), "{name}");
+            assert!(matches!(cli.command, Command::Nvprofile { mb: None, status: false, .. }), "{name}");
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
         }
         assert!(Cli::try_parse_from(["vodka", "nv_profile"]).is_err());
+    }
+
+    /// LinkoArts' launcher and menu raise NVIDIA's shader heap by this call.
+    #[test]
+    fn nv_profile_takes_the_heap_in_mib_and_the_titles_name() {
+        let cli = Cli::try_parse_from(["vodka", "nv-profile", "--mb", "1024", "--exe", "game_scarlett_master.exe"]).unwrap();
+        assert!(matches!(cli.command, Command::Nvprofile { mb: Some(1024), status: false, ref exes } if exes.len() == 1));
+        let cli = Cli::try_parse_from(["vodka", "nv-profile", "--status"]).unwrap();
+        assert!(matches!(cli.command, Command::Nvprofile { mb: None, status: true, .. }));
+        assert!(Cli::try_parse_from(["vodka", "nv-profile", "--mb", "512"]).is_err());
+        assert!(Cli::try_parse_from(["vodka", "nv-profile", "--mb", "4096"]).is_err());
+        assert!(Cli::try_parse_from(["vodka", "nv-profile", "--mb", "1024", "--status"]).is_err());
     }
 
     /// LinkoArts' launcher calls these three by these names and arguments.

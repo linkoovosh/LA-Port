@@ -553,7 +553,7 @@
         "recommend.advice.cpu": "The game is limited by the processor: with 8 threads or fewer expect 15 to 25 frames a second whatever the graphics settings.",
         "recommend.advice.deck": "There are no player reports from a Steam Deck yet, so no settings are recommended for it.",
         "recommend.advice.fg_third_party": "RTX 20 and 30 cards have no DLSS frame generation of their own. MFG Unlocker, OptiScaler and Lossless Scaling are tools you install yourself; larp does not ship or set them up.",
-        "recommend.advice.heap": "The NVIDIA shader heap is at the driver's default (a known cause of device-removed crashes, 0x887A0005). Raise it once, as Administrator: larp.exe nv-profile --mb {0} (or the Memory tab of the new F10 look).",
+        "recommend.advice.heap": "The NVIDIA shader heap is at the driver's default (a known cause of device-removed crashes, 0x887A0005). Raise it once, as Administrator: LinkoArts-VI.exe nv-profile --mb {0} (or the Memory tab of the new F10 look).",
         "recommend.advice.igpu": "No supported graphics card was found. On a laptop, set larp.exe to High performance in Windows Settings > System > Display > Graphics so it runs on the dedicated card.",
         "recommend.advice.launcher": "The launcher chose the console on the command line. To use the recommended one, start the game with {0}.",
         "recommend.advice.no_rt": "This card has no ray tracing, which the release builds need: they do not start on it. No settings are recommended.",

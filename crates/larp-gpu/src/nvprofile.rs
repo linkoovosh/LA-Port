@@ -254,7 +254,7 @@ fn ok(status: i32, call: &str) -> Result<(), Refused> {
 
 /// Has the bit in the setting of this program's profile (the module's
 /// comment), through `api`.
-fn write(api: &Api) -> Result<Done, Refused> {
+fn write(api: &Api, want: Option<u32>) -> Result<Done, Refused> {
     let path = std::env::current_exe().map_err(|e| format!("the program's path: {e}"))?;
     let file = path.file_name().and_then(|n| n.to_str()).ok_or("the program's file name is not text")?;
     let mut full = path.to_str().and_then(text).ok_or("the program's path does not fit an NVAPI string")?;
@@ -312,7 +312,7 @@ fn write(api: &Api) -> Result<Done, Refused> {
         SETTING_NOT_FOUND => 0,
         _ => return Err(Refused { why: format!("NvAPI_DRS_GetSetting: status {status}"), status }),
     };
-    let now = before | BIT;
+    let now = wanted(before, want);
     if now != before {
         let mut setting = zeroed::<Setting>();
         setting.version = crate::reflex::version::<Setting>();
@@ -402,6 +402,30 @@ fn the_setting_is_the_heaps_size_in_bytes() {
     assert_eq!(shader_heap(), None);
 }
 
+/// The value the setting gets, from the one it has. The value is the heap's size in bytes
+/// ([`BIT`] is 1024 MiB). LinkoArts: with a size asked for (`want`, in bytes: `nvprofile --mb`),
+/// the larger of the two; with none, [`BIT`] added to a value below it, and a value at or above
+/// it kept (a 2048 MiB heap set by LinkoArts' launcher is not made 3072 at each start).
+const fn wanted(before: u32, want: Option<u32>) -> u32 {
+    match want {
+        Some(bytes) if bytes > before => bytes,
+        Some(_) => before,
+        None if before >= BIT => before,
+        None => before | BIT,
+    }
+}
+
+#[test]
+fn the_heap_is_raised_and_never_lowered() {
+    assert_eq!(wanted(0, None), BIT);
+    assert_eq!(wanted(0x2000_0000, None), 0x6000_0000);
+    assert_eq!(wanted(BIT, None), BIT);
+    assert_eq!(wanted(0x8000_0000, None), 0x8000_0000);
+    assert_eq!(wanted(0, Some(1024 << 20)), BIT);
+    assert_eq!(wanted(BIT, Some(2048 << 20)), 0x8000_0000);
+    assert_eq!(wanted(0x8000_0000, Some(1024 << 20)), 0x8000_0000);
+}
+
 /// What [`ensure`] found or did.
 pub enum Outcome {
     /// No NVAPI driver settings here (Wine, another card's driver): why.
@@ -418,6 +442,11 @@ pub enum Outcome {
 /// Has the bit in this program's profile (the module's comment), saying
 /// what was found or done.
 pub fn ensure() -> Outcome {
+    ensure_at(None)
+}
+
+/// [`ensure`], or with `want` the heap raised to that many bytes (LinkoArts: `nvprofile --mb`).
+pub fn ensure_at(want: Option<u32>) -> Outcome {
     // GPU unit tests can create a real host. Keep the test executable out
     // of the driver's settings database (hodenbaer #1496, 15fe5a33).
     if cfg!(test) {
@@ -430,7 +459,7 @@ pub fn ensure() -> Outcome {
         Ok(api) => api,
         Err(why) => return Outcome::NotHere(why),
     };
-    match write(&api) {
+    match write(&api, want) {
         Ok(Done { added: false, before, now }) if before == now => Outcome::Set(now),
         Ok(done) => Outcome::Written(done),
         Err(Refused { why, status }) => Outcome::Refused { why, needs_administrator: status == INVALID_USER_PRIVILEGE },
@@ -483,8 +512,40 @@ pub(crate) fn apply() {
 /// write needs administrator rights, 3 nothing to do here (no NVIDIA
 /// driver settings).
 pub fn command() -> i32 {
+    command_at(None)
+}
+
+/// LinkoArts: `nvprofile --mb <MB>`: [`command`] with the heap raised to `mb` MiB (1024 or 2048,
+/// as its launcher and its menu ask), and `nvprofile --status`: the heap this program's profile
+/// has, said and nothing written (exit code 0 read, 3 nothing to read here).
+pub fn command_mb(mb: u32) -> i32 {
+    command_at(Some(mb.clamp(1, 4095) << 20))
+}
+
+pub fn status_command() -> i32 {
+    let file = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "this program".to_owned());
+    match shader_heap() {
+        Some(Some(mb)) => {
+            println!("{file}: shader heap {mb} MiB");
+            0
+        }
+        Some(None) => {
+            println!("{file}: shader heap not set (the driver's 512 MiB)");
+            0
+        }
+        None => {
+            println!("NVIDIA driver profile: nothing to read here");
+            3
+        }
+    }
+}
+
+fn command_at(want: Option<u32>) -> i32 {
     let path = std::env::current_exe().map_or_else(|_| "this program".to_owned(), |p| p.display().to_string());
-    match ensure() {
+    match ensure_at(want) {
         Outcome::NotHere(why) => {
             println!("NVIDIA driver profile: nothing to set here ({why})");
             3
