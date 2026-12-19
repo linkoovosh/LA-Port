@@ -915,7 +915,7 @@ mod tests {
 
     /// Alt+Enter keeps the mode it switched to in the settings file, as the menu's
     /// `display_mode` row does (the row is the table's here, not a start option of the menu's
-    /// own file): borderless written, then windowed, and a switch to what is already kept
+    /// own file): windowed written, then borderless, and a switch to what is already kept
     /// writes nothing.
     #[test]
     fn alt_enter_keeps_the_display_mode_for_the_next_start() {
@@ -939,26 +939,31 @@ mod tests {
         };
         let pick = |text: &str| def.choices.iter().position(|c| c.text == text);
         let file = || std::fs::read_to_string(&path).unwrap_or_default();
+        // Left at its default the window is borderless: a switch to it keeps nothing.
         alt_enter_switched(&mut s, true);
-        let (after_on, file_on) = (s.opts[0].wanted, file());
-        std::fs::write(&path, file_on.replace("gamma = default", "gamma = default ; seen")).expect("written");
-        alt_enter_switched(&mut s, true);
-        let (after_again, file_again) = (s.opts[0].wanted, file());
+        let (after_same, file_same) = (s.opts[0].wanted, file());
         alt_enter_switched(&mut s, false);
         let (after_off, file_off) = (s.opts[0].wanted, file());
-        // Fixed by the environment, nothing is kept.
-        s.opts[0].env = Some(("windowed".to_owned(), 0.0));
+        std::fs::write(&path, file_off.replace("gamma = default", "gamma = default ; seen")).expect("written");
+        alt_enter_switched(&mut s, false);
+        let (after_again, file_again) = (s.opts[0].wanted, file());
         alt_enter_switched(&mut s, true);
+        let (after_on, file_on) = (s.opts[0].wanted, file());
+        // Fixed by the environment, nothing is kept.
+        s.opts[0].env = Some(("borderless".to_owned(), 1.0));
+        alt_enter_switched(&mut s, false);
         let (after_fixed, file_fixed) = (s.opts[0].wanted, file());
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(after_on, pick("borderless"));
-        assert!(file_on.contains("display_mode = borderless"), "{file_on:?}");
-        assert_eq!(after_again, pick("borderless"));
-        assert!(file_again.contains("; seen"), "a switch to the mode kept wrote the file again: {file_again:?}");
+        assert_eq!(after_same, None);
+        assert_eq!(file_same, text);
         assert_eq!(after_off, pick("windowed"));
         assert!(file_off.contains("display_mode = windowed"), "{file_off:?}");
-        assert_eq!(after_fixed, pick("windowed"));
-        assert_eq!(file_fixed, file_off);
+        assert_eq!(after_again, pick("windowed"));
+        assert!(file_again.contains("; seen"), "a switch to the mode kept wrote the file again: {file_again:?}");
+        assert_eq!(after_on, pick("borderless"));
+        assert!(file_on.contains("display_mode = borderless") && file_on.contains("; seen"), "{file_on:?}");
+        assert_eq!(after_fixed, pick("borderless"));
+        assert_eq!(file_fixed, file_on);
     }
 
     #[test]

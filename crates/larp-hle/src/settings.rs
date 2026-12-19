@@ -2028,6 +2028,9 @@ mod tests {
                 larp_core::i18n::set_language(Some("en"));
             }
         }
+        // (Held with the menu's own test that switches the language, so the two do not
+        // switch it under each other.)
+        let _globals = test_globals();
         let _guard = RestoreEnglish;
 
         let shadow_med = opt_with_title("directional_shadow_quality", 1.0);
@@ -2555,6 +2558,8 @@ mod tests {
 
     #[test]
     fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
+        // The settings' state is the process's: held with the menu's tests that install theirs.
+        let _globals = test_globals();
         let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
         let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));
         let contents = "[picture]\nray_reconstruction = off\n";

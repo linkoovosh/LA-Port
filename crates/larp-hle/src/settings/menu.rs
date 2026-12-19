@@ -2314,6 +2314,268 @@ mod apply_tests {
     }
 }
 
+/// VODKA's tests of its rows through its menu, on this menu's own way of giving a pick to the
+/// file and the title ([`change`]): what the rows do is unchanged, so are the tests but for the
+/// keys pressed (the classic panel's cursor and the columns its texts had to fit are not here).
+#[cfg(test)]
+mod table_row_tests {
+    use super::super::{State, file, options};
+    use super::*;
+
+    fn menu_at(name: &str, contents: &str) -> State {
+        let path = std::env::temp_dir().join(format!("larp-{name}-{}.ini", std::process::id()));
+        std::fs::write(&path, contents).unwrap();
+        let file = file::File::parse(contents);
+        let opts = options(&path, &file);
+        State { path, file, opts, menu: Menu::default(), manager: None, live: false, applied: false }
+    }
+
+    /// Whether the option is a row the menu shows on one of its pages.
+    fn is_a_row(s: &State, o: usize) -> bool {
+        (0..PAGE_COUNT).any(|page| on_page(s, page).contains(&o))
+    }
+
+    #[test]
+    fn reflection_quality_waits_for_restart_in_both_directions() {
+        use crate::settings::{applying, load};
+        use larp_game::settings::BLOCK_SIZE;
+        use std::sync::atomic::Ordering;
+
+        // load and applying touch process-wide settings shared with other tests.
+        const CHILD: &str = "LARP_TEST_REFLECTION_RESTART";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .env_remove("LARP_LIVE_FRAME_RESET")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed;"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("larp-reflections-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("settings.ini");
+        std::fs::write(&path, "[untested]\nreflection_quality = default\n").unwrap();
+        let apply = |title: i32| {
+            let mut block = [0u8; BLOCK_SIZE];
+            block[0x4c4..0x4c8].copy_from_slice(&title.to_le_bytes());
+            // SAFETY: this test owns a complete, writable settings block.
+            unsafe { applying(block.as_mut_ptr()) };
+            i32::from_le_bytes(block[0x4c4..0x4c8].try_into().unwrap())
+        };
+        load(path.clone());
+        assert_eq!(apply(0), 0);
+        for (saved, title, current, next) in [("ultra", 0, 0, 3), ("low", 1, 3, 0), ("default", 1, 0, 1)] {
+            {
+                let mut guard = state();
+                let s = guard.as_mut().unwrap();
+                s.live = true;
+                let o = s.opts.iter().position(|o| o.def.key == "reflection_quality").unwrap();
+                assert!(is_a_row(s, o));
+                let to = super::super::parse(s.opts[o].def, saved).unwrap();
+                change(s, o, to);
+                let opt = &s.opts[o];
+                assert!(matches!(opt.when(s.live), When::Start(_)));
+                assert_ne!(opt.wanted, opt.running);
+                assert_eq!(opt.queued, None);
+                assert!(!QUEUED.load(Ordering::Acquire));
+            }
+            assert_eq!(apply(title), current);
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                format!("[untested]\nreflection_quality = {saved}\n")
+            );
+            load(path.clone());
+            assert_eq!(apply(1), next);
+        }
+
+        let mut guard = state();
+        let s = guard.as_mut().unwrap();
+        s.live = true;
+        // A field the title takes at once is queued for its next apply. One it takes at its
+        // frame reset waits for the next start here (LinkoArts: the reset while the game runs
+        // is asked for only with LARP_LIVE_FRAME_RESET; VODKA queued it too).
+        let i = s.opts.iter().position(|o| o.def.key == "particle_quality").unwrap();
+        assert_eq!(s.opts[i].when(s.live), When::Now);
+        change(s, i, Some(1));
+        assert_eq!(s.opts[i].queued, Some(Some(1)));
+        assert!(QUEUED.swap(false, Ordering::AcqRel));
+        let i = s.opts.iter().position(|o| o.def.key == "mirror_quality").unwrap();
+        assert_eq!(s.opts[i].def.when, When::Reset);
+        assert_eq!(s.opts[i].when(s.live), When::Start(crate::settings::RESET_AT_START));
+        change(s, i, Some(1));
+        assert_eq!(s.opts[i].queued, None);
+        assert!(!QUEUED.load(Ordering::Acquire));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn upscaler_mode_default_resets_without_baking_in_the_profile() {
+        use crate::console::{self, Console};
+        // The profile and frame-reset hooks are process-wide.
+        const CHILD: &str = "LARP_TEST_F10_UPSCALER";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success() && stdout.contains("1 passed;"), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+            return;
+        }
+        let mut s = menu_at("upscaler-menu", "[picture]\nupscaler = off\nupscaler_mode = performance\n");
+        let i = s.opts.iter().position(|o| o.def.target == Target::UpscalerScale).unwrap();
+        s.opts[i].env = None;
+        assert!(is_a_row(&s, i));
+        for (profile, label) in [
+            (Console::SeriesX, "default (performance)"),
+            (Console::SeriesS, "default (quality)"),
+            (Console::SeriesX, "default (performance)"),
+        ] {
+            console::set(profile);
+            assert_eq!(s.opts[i].text(None), label);
+            assert_eq!(s.opts[i].text(s.opts[i].wanted), "performance");
+        }
+        console::set(Console::SeriesS);
+        let mut request = 0_u8;
+        larp_gpu::dlss::reset_hooked(&raw mut request as usize);
+        larp_gpu::dlss::render_thread_hooked();
+        assert_eq!(s.opts[i].when(s.live), When::Reset);
+        let performance = s.opts[i].wanted;
+        for choice in [None, performance, None] {
+            change(&mut s, i, choice);
+            assert_eq!(s.opts[i].running, choice);
+            assert_eq!(s.opts[i].text(choice), if choice.is_some() { "performance" } else { "default (quality)" });
+            let saved = std::fs::read_to_string(&s.path).unwrap();
+            assert!(saved.contains("upscaler = off"));
+            assert_eq!(options(&s.path, &file::File::parse(&saved))[i].running, choice);
+        }
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    #[test]
+    fn rain_fix_changes_live_and_reset_restores_the_launcher_default() {
+        let mut s = menu_at("rain-menu", "[picture]\nrain_fix = default\n; keep\n");
+        let i = s.opts.iter().position(|o| o.def.target == Target::RainFix).unwrap();
+        assert!(is_a_row(&s, i));
+        assert_eq!(s.opts[i].when(false), When::Now);
+        assert_eq!(s.opts[i].written(), None);
+        for (pick, expected) in [(Some(1), Some(true)), (Some(0), Some(false)), (None, None)] {
+            change(&mut s, i, pick);
+            assert_eq!(crate::settings::rain_fix(), expected);
+            let saved = std::fs::read_to_string(&s.path).unwrap();
+            assert!(saved.contains("; keep"));
+            let reread = options(&s.path, &file::File::parse(&saved));
+            assert_eq!(reread[i].running, pick);
+        }
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    /// It switches `larp_core::i18n` and puts English back when it ends.
+    #[test]
+    fn a_language_chosen_in_the_menu_is_shown_at_once_and_saved() {
+        struct RestoreEnglish;
+        impl Drop for RestoreEnglish {
+            fn drop(&mut self) {
+                larp_core::i18n::set_language(Some("en"));
+            }
+        }
+        let _globals = super::super::test_globals();
+        let _guard = RestoreEnglish;
+
+        let contents = "[picture]\nlanguage = default\n; keep\n";
+        let mut s = menu_at("language-menu", contents);
+        let i = s.opts.iter().position(|o| o.def.target == Target::Language).unwrap();
+        // Were LARP_LANGUAGE set where the tests run, it would fix the option.
+        s.opts[i].env = None;
+        assert!(is_a_row(&s, i));
+        assert_eq!(s.opts[i].when(false), When::Now);
+        assert_eq!(s.opts[i].text(None), "default (auto)");
+        let def = s.opts[i].def;
+        let pick = |tag: &str| -> Pick { Some(def.choices.iter().position(|c| c.text == tag).unwrap()) };
+        // (The languages this base has a catalog of.)
+        for tag in ["ru", "de", "en", "pt-BR"] {
+            let to = pick(tag);
+            change(&mut s, i, to);
+            assert_eq!(larp_core::i18n::language(), tag);
+            assert_eq!((s.opts[i].wanted, s.opts[i].running, s.opts[i].queued), (to, to, None));
+            let saved = std::fs::read_to_string(&s.path).unwrap();
+            assert_eq!(saved, format!("[picture]\nlanguage = {tag}\n; keep\n"));
+            let mut reread = options(&s.path, &file::File::parse(&saved));
+            reread[i].env = None;
+            assert_eq!(reread[i].written(), s.opts[i].written());
+            assert_eq!(larp_game::settings::language_tag(reread[i].written().unwrap()), Some(tag));
+        }
+        // What the start gives the layer from the saved file is that language.
+        larp_core::i18n::set_language(Some("en"));
+        crate::settings::ours(Target::Language, s.opts[i].written());
+        assert_eq!(larp_core::i18n::language(), "pt-BR");
+        // The environment's `auto` is a number that is no choice's: no tag.
+        assert_eq!(larp_game::settings::language_tag(-1.0), None);
+        // Back to default: saved as such; the file then names no language.
+        change(&mut s, i, None);
+        assert_eq!(std::fs::read_to_string(&s.path).unwrap(), contents);
+        assert_eq!(s.opts[i].written(), None);
+        std::fs::remove_file(&s.path).unwrap();
+    }
+
+    #[test]
+    fn neural_rendering_round_trips_launcher_and_f10_choices() {
+        use larp_gpu::dlss::nr;
+
+        let mut s = menu_at("nr-menu", "[picture]\nneural_rendering = off\nneural_rendering_scale = 75%\n; keep\n");
+        let find = |target| s.opts.iter().position(|o| o.def.target == target).unwrap();
+        let on = find(Target::NeuralRendering);
+        let scale = find(Target::NeuralRenderingScale);
+        for index in [on, scale] {
+            let opt = &s.opts[index];
+            assert!(is_a_row(&s, index));
+            assert_eq!(opt.when(false), When::Now);
+            crate::settings::ours(opt.def.target, opt.written());
+        }
+        assert!(!nr::asked());
+        assert_eq!(nr::scale(), 0.75);
+        change(&mut s, on, Some(1));
+        change(&mut s, scale, Some(2));
+        assert!(nr::asked());
+        assert_eq!(nr::scale(), 0.5);
+        let saved = std::fs::read_to_string(&s.path).unwrap();
+        assert!(saved.contains("; keep"));
+        let reread = options(&s.path, &file::File::parse(&saved));
+        assert_eq!(reread[on].written(), Some(1.0));
+        assert_eq!(reread[scale].written(), Some(0.5));
+        change(&mut s, on, None);
+        change(&mut s, scale, None);
+        assert!(!nr::asked());
+        assert_eq!(nr::scale(), 1.0);
+        std::fs::remove_file(s.path).unwrap();
+    }
+
+    /// Every option of the table but the one given at the launch alone is a row of the menu,
+    /// whichever page it is on: the rows this table has and LinkoArts' did not (the first-person
+    /// field of view, the sticks' response, the panels' size, the performance alerts) among them.
+    #[test]
+    fn every_option_read_from_the_file_is_a_row() {
+        let s = menu_at("rows-menu", "[picture]\n");
+        for (o, opt) in s.opts.iter().enumerate() {
+            assert_eq!(is_a_row(&s, o), !opt.def.at_launch(), "{}", opt.def.key);
+        }
+        for key in ["first_person_fov", "left_stick_sensitivity", "right_stick_curve", "panel_scale", "perf_alerts", "display_mode"] {
+            assert!(s.opts.iter().any(|o| o.def.key == key), "{key} is no option");
+        }
+        std::fs::remove_file(s.path).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod batch_tests {
     use super::super::{Opt, State};

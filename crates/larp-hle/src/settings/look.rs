@@ -3539,6 +3539,37 @@ pub(super) mod tests {
         });
     }
 
+    /// Every option of the table is a row of the new look, in one tab and once, but the one
+    /// given at the launch alone (the output size): the rows this table has and LinkoArts' had
+    /// not are reachable like any other.
+    #[test]
+    fn every_option_read_from_the_file_is_in_one_tab_once() {
+        use larp_game::settings::SETTINGS;
+        let s = State {
+            path: std::path::PathBuf::new(),
+            file: super::super::file::File::parse(""),
+            opts: SETTINGS
+                .iter()
+                .map(|def| super::super::Opt { def, wanted: None, running: None, queued: None, title: None, env: None })
+                .collect(),
+            menu: menu::Menu::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        };
+        let mut seen = vec![0usize; s.opts.len()];
+        for tab in tabs(&s) {
+            for item in tab.sections.iter().flat_map(|section| section.items.iter()) {
+                if let Item::Opt(o) = item {
+                    seen[*o] += 1;
+                }
+            }
+        }
+        for (o, opt) in s.opts.iter().enumerate() {
+            assert_eq!(seen[o], usize::from(!opt.def.at_launch()), "{}", opt.def.key);
+        }
+    }
+
     /// Every key the layout names is a row there is: an option of the table, shown on the
     /// tested page and not given at the launch alone, or a start option (`+`), or one of the
     /// menu's own rows (`*`). A key of neither would be passed over without a word.
