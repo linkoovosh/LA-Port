@@ -194,6 +194,8 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_DEFER_LISTS_FG_GATE",
     // Which queues a present runs past their unmet waits (`crate::queue`).
     "LARP_PRESENT_OWN_QUEUE",
+    // Whether the streamed textures' heaps that empty are kept for a while (`crate::texheap`).
+    "LARP_KEEP_EMPTY_HEAPS",
     // LinkoArts switches this runtime does not read at all: left in the
     // identity, each would make a second set of blobs for nothing.
     // `LARP_FAST_MATH` was a translation switch there; here no translator
@@ -1118,7 +1120,7 @@ mod tests {
         for key in [
             "LARP_LANGUAGE", "LARP_MENU_LANGUAGE", "LARP_D3D12_DRED",
             "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_FG_ANY_RATE",
-            "LARP_DEFER_LISTS_FG_GATE", "LARP_PRESENT_OWN_QUEUE",
+            "LARP_DEFER_LISTS_FG_GATE", "LARP_PRESENT_OWN_QUEUE", "LARP_KEEP_EMPTY_HEAPS",
             "LARP_PAUSE_SPILL", "LARP_FG_FLIGHT", "LARP_FAST_MATH", "LARP_COMMITTED_RT_PLACED_TEST",
             "LARP_MENU_FILE", "LARP_MENU_RESTART_FILE", "LARP_CONTROLS_INI", "LARP_SAVES_PROFILE",
             "LARP_MOUSE_CAMERA", "LARP_KEYBOARD_DRIVING", "LARP_VEHICLE_AUTO_CENTER", "LARP_FLIGHT_MOUSE",

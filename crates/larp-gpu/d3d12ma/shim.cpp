@@ -74,11 +74,18 @@ static const GUID PIECE = { 0x5c2e8e1b, 0x93f4, 0x4b0c, { 0xa6, 0xd1, 0x3e, 0x7f
 namespace D3D12MA {
 // D3D12MemAlloc.cpp: the TLSF worst-case search narrowed to the lists that can hold the allocation.
 extern std::atomic<bool> g_LarpTlsfNarrowSearch;
+// D3D12MemAlloc.cpp: a heap that empties is kept until `larp_d3d12ma_keep_empty` gives it back.
+extern std::atomic<bool> g_LarpKeepEmptyBlocks;
 }
 
 // `larp_d3d12ma_create`'s flags.
 static const UINT32 LARP_D3D12MA_INFO_CACHE = 1;
 static const UINT32 LARP_D3D12MA_NARROW_SEARCH = 2;
+// LinkoArts (larp PR #4256), LARP_KEEP_EMPTY_HEAPS=1: no heap of the pools goes back to the system
+// when its last texture goes; `larp_d3d12ma_keep_empty` gives back those past a ceiling in bytes,
+// the one empty the longest first. Without the flag a pool keeps one empty heap, and none while the
+// process is over the system's budget, as the allocator does as released.
+static const UINT32 LARP_D3D12MA_KEEP_EMPTY = 4;
 
 // A description as a key: every field, no padding.
 struct InfoKey {
@@ -254,6 +261,7 @@ static HRESULT create(ID3D12Device* device, IDXGIAdapter* adapter, UINT64 block,
     made->block = block;
     made->cache = (flags & LARP_D3D12MA_INFO_CACHE) != 0;
     D3D12MA::g_LarpTlsfNarrowSearch.store((flags & LARP_D3D12MA_NARROW_SEARCH) != 0, std::memory_order_relaxed);
+    D3D12MA::g_LarpKeepEmptyBlocks.store((flags & LARP_D3D12MA_KEEP_EMPTY) != 0, std::memory_order_relaxed);
     for (int i = 0; i < 5; ++i) made->sizes[i] = block_for_pool(block, i);
     HRESULT hr = D3D12MA::CreateAllocator(&desc, &made->allocator);
     for (int i = 0; SUCCEEDED(hr) && i < 5; ++i) {
@@ -652,4 +660,59 @@ extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes) 
         *count += s.BlockCount;
         *bytes += s.BlockBytes;
     }
+}
+
+// The pools' empty heaps: how many there are and their bytes together, each by its pool's heap size
+// (a pass over the pools' heaps under their read locks; once a frame with LARP_KEEP_EMPTY_HEAPS=1,
+// else for a test). (LinkoArts, larp PR #4256.)
+extern "C" void larp_d3d12ma_empty(Heaps* heaps, UINT64* count, UINT64* bytes) {
+    *count = 0;
+    *bytes = 0;
+    for (int i = 0; i < 5; ++i) {
+        const UINT64 empty = heaps->pools[i]->GetEmptyBlockCount();
+        *count += empty;
+        *bytes += empty * heaps->sizes[i];
+    }
+}
+
+// The pool holding the heap that has been empty the longest, and when it emptied (`GetTickCount64`,
+// ms); -1 with no empty heap. A pass over the heaps.
+static int oldest_empty(Heaps* heaps, UINT64* since) {
+    int oldest = -1;
+    *since = UINT64_MAX;
+    for (int i = 0; i < 5; ++i) {
+        UINT64 at = 0;
+        if (heaps->pools[i]->GetOldestEmptySince(&at) && at < *since) {
+            oldest = i;
+            *since = at;
+        }
+    }
+    return oldest;
+}
+
+// How long, in ms, the heap that has been empty the longest has been empty, whichever pool holds
+// it; 0 with none. A pass over the heaps: for a line or a test, not a frame.
+extern "C" UINT64 larp_d3d12ma_oldest_empty_ms(Heaps* heaps) {
+    UINT64 since = 0;
+    if (oldest_empty(heaps, &since) < 0) return 0;
+    const UINT64 now = GetTickCount64();
+    return now > since ? now - since : 0;
+}
+
+// Gives empty heaps back to the system until the pools together hold `max_bytes` of them or fewer,
+// the heap that has been empty the longest first, whichever pool holds it (the ceiling is
+// `crate::cardmem`'s word, by the card's room); how many went. Nothing is given back while the
+// pools hold no more than `max_bytes`. Meant for LARP_KEEP_EMPTY_HEAPS=1, where a pool gives no
+// heap back itself, so the heaps emptied last are the ones kept.
+extern "C" UINT64 larp_d3d12ma_keep_empty(Heaps* heaps, UINT64 max_bytes) {
+    UINT64 count = 0, empty = 0, released = 0;
+    larp_d3d12ma_empty(heaps, &count, &empty);
+    while (empty > max_bytes) {
+        UINT64 since = 0;
+        const int oldest = oldest_empty(heaps, &since);
+        if (oldest < 0 || !heaps->pools[oldest]->ReleaseOldestEmptyBlock()) break;
+        empty -= (std::min)(empty, heaps->sizes[oldest]);
+        ++released;
+    }
+    return released;
 }

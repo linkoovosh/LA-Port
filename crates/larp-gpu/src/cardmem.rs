@@ -189,7 +189,56 @@ static LOOK: Mutex<Look> = Mutex::new(Look {
 fn look() -> Look {
     let mut l = LOOK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     refresh_look(&mut l);
-    *l
+    let look = *l;
+    drop(l);
+    // LinkoArts (`LARP_KEEP_EMPTY_HEAPS=1`): the ceiling of the empty heaps
+    // kept, said once for each fresh look, with this module's lock let go
+    // (heaps may go back to the system here).
+    if KEEP_EMPTY_DUE.load(Relaxed) && KEEP_EMPTY_DUE.swap(false, Relaxed) {
+        keep_empty_heaps(look.figures);
+    }
+    look
+}
+
+/// Set by a fresh look under `LARP_KEEP_EMPTY_HEAPS=1` ([`refresh_look`]),
+/// taken by the next [`look`]: the empty heaps' ceiling is due.
+static KEEP_EMPTY_DUE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The most bytes of empty heaps the streamed textures' pools keep
+/// together under `LARP_KEEP_EMPTY_HEAPS=1`, however much room the card has.
+/// (LinkoArts, larp PR #4256.)
+pub(crate) const SPARE_MOST: u64 = 1 << 30;
+
+/// The bytes of empty heaps the pools keep together however tight the card
+/// is: two heaps of the pools' largest size (`block`), the ones emptied
+/// last. (Without the switch each of the five pools may hold one empty heap
+/// while the process is under the system's budget: three and a quarter such
+/// heaps together.)
+pub(crate) fn spare_least(block: u64) -> u64 {
+    2 * block
+}
+
+/// How many bytes of empty heaps the streamed textures' pools keep together
+/// under `LARP_KEEP_EMPTY_HEAPS=1`, by the card's room: half of what the use
+/// other than the `kept` empty heaps leaves under the target, between
+/// [`spare_least`] and [`SPARE_MOST`]; with no figures (or no budget),
+/// [`spare_least`]. The kept heaps are left out of the use so that keeping
+/// them does not shrink their own allowance, and held to half the room they
+/// leave the other half to the textures to come. Said to the allocator at
+/// each fresh look (`crate::texheap` `keep_empty`).
+/// (LinkoArts, larp PR #4256; the least is by this runtime's heap size,
+/// which is chosen at the start.)
+pub(crate) fn spare_bytes(figures: Option<Figures>, kept: u64, block: u64) -> u64 {
+    let least = spare_least(block);
+    let room = pressure_figures(figures).map_or(0, |f| f.target().saturating_sub(f.used.saturating_sub(kept)));
+    (room / 2).clamp(least, SPARE_MOST.max(least))
+}
+
+/// The empty heaps past [`spare_bytes`] go back to the system
+/// (`LARP_KEEP_EMPTY_HEAPS=1` only; nothing before the first texture).
+fn keep_empty_heaps(figures: Option<Figures>) {
+    let Some(kept) = crate::texheap::empty() else { return };
+    crate::texheap::keep_empty(spare_bytes(figures, kept[1], crate::texheap::block()), kept);
 }
 
 fn refresh_look(l: &mut Look) {
@@ -204,6 +253,9 @@ fn refresh_look(l: &mut Look) {
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
     l.at = Some(Instant::now());
+    if crate::texheap::keeps_empty() {
+        KEEP_EMPTY_DUE.store(true, Relaxed);
+    }
     add(LOOKS, 1);
     if pressure_figures(l.figures).is_some_and(|f| f.used > f.target()) {
         add(LOOKS_OVER, 1);
@@ -621,6 +673,20 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         compactions_abandoned = rt.compactions_abandoned,
         "card memory summary"
     );
+    // LinkoArts (`LARP_KEEP_EMPTY_HEAPS=1`): the empty heaps kept, with the summary.
+    if crate::texheap::keeps_empty()
+        && let Some([count, bytes, most, ceiling, oldest_ms, given_back]) = crate::texheap::empty_since_line()
+    {
+        tracing::info!(
+            empty_heaps = count,
+            empty_mb = mb(bytes),
+            most_empty_mb_since_last = mb(most),
+            ceiling_mb = mb(ceiling),
+            oldest_empty_s = oldest_ms / 1000,
+            given_back,
+            "card memory: empty texture heaps kept (LARP_KEEP_EMPTY_HEAPS=1)"
+        );
+    }
     #[cfg(feature = "diagnostics")]
     placeline::pressure_log::summary();
 }
@@ -906,6 +972,116 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod spare {
+        use super::super::*;
+
+        const GB: u64 = 1 << 30;
+        const MB: u64 = 1 << 20;
+        /// The pools' largest heap in these tests.
+        const BLOCK: u64 = 64 * MB;
+        const LEAST: u64 = 2 * BLOCK;
+
+        fn figures(budget: u64, used: u64) -> Option<Figures> {
+            Some(Figures { budget, system: budget, used })
+        }
+
+        fn target(budget: u64) -> u64 {
+            figures(budget, 0).unwrap().target()
+        }
+
+        fn spare(figures: Option<Figures>, kept: u64) -> u64 {
+            spare_bytes(figures, kept, BLOCK)
+        }
+
+        #[test]
+        fn the_ceiling_is_half_the_room_on_cards_of_4_8_and_16_gib() {
+            // The margin of a thirty-second of the budget, at least 160 MB.
+            assert_eq!(target(4 * GB), 4 * GB - 160 * MB);
+            assert_eq!(spare(figures(4 * GB, 3 * GB), 0), 432 * MB);
+            assert_eq!(target(8 * GB), 8 * GB - 256 * MB);
+            assert_eq!(spare(figures(8 * GB, 6 * GB), 0), 896 * MB);
+            assert_eq!(target(16 * GB), 16 * GB - 512 * MB);
+            assert_eq!(spare(figures(16 * GB, 14 * GB), 0), 768 * MB);
+        }
+
+        #[test]
+        fn the_ceiling_never_passes_its_most_in_bytes() {
+            assert_eq!(spare(figures(16 * GB, 8 * GB), 0), SPARE_MOST);
+            assert_eq!(spare(figures(16 * GB, 0), 0), SPARE_MOST);
+        }
+
+        #[test]
+        fn the_ceiling_drops_to_its_least_at_the_target_and_past_it() {
+            for budget in [4 * GB, 8 * GB, 16 * GB] {
+                for used in [target(budget), target(budget) + 1, budget, 2 * budget] {
+                    assert_eq!(spare(figures(budget, used), 0), LEAST, "{} GiB card, {} MB in use", budget / GB, used / MB);
+                }
+            }
+        }
+
+        #[test]
+        fn the_ceiling_is_its_least_with_no_figures_or_no_budget() {
+            assert_eq!(spare(None, 0), LEAST);
+            assert_eq!(spare(None, 4 * GB), LEAST);
+            assert_eq!(spare(figures(0, GB), 0), LEAST);
+        }
+
+        /// The least is two heaps of the pools' largest size, whatever that is.
+        #[test]
+        fn the_least_goes_by_the_heap_size_of_the_run() {
+            for block in [32 * MB, 64 * MB, 128 * MB, 256 * MB] {
+                assert_eq!(spare_bytes(None, 0, block), 2 * block);
+                assert_eq!(spare_bytes(figures(8 * GB, 8 * GB), 0, block), 2 * block);
+                assert_eq!(spare_bytes(figures(16 * GB, 0), 0, block), SPARE_MOST);
+            }
+        }
+
+        /// Over every use from none to the budget, on cards of 4, 8 and 16
+        /// GiB, the ceiling stays in bytes between its least and its most
+        /// and never passes half the room above its least.
+        #[test]
+        fn the_ceiling_is_bounded_in_bytes_for_every_use() {
+            for budget in [4 * GB, 8 * GB, 16 * GB] {
+                for used in (0..=budget).step_by(32 << 20) {
+                    let most = spare(figures(budget, used), 0);
+                    let half_room = target(budget).saturating_sub(used) / 2;
+                    assert!(
+                        (LEAST..=SPARE_MOST).contains(&most) && most <= half_room.max(LEAST),
+                        "{} GiB card, {} MB in use: {} MB",
+                        budget / GB,
+                        used / MB,
+                        most / MB
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn the_heaps_kept_do_not_shrink_their_own_ceiling() {
+            let without = spare(figures(8 * GB, 6 * GB), 0);
+            assert_eq!(spare(figures(8 * GB, 6 * GB + without), without), without);
+        }
+
+        /// With the heaps kept at the ceiling, the use stays under the
+        /// target wherever half the room is more than the least.
+        #[test]
+        fn heaps_kept_at_the_ceiling_leave_the_use_under_the_target() {
+            for budget in [4 * GB, 8 * GB, 16 * GB] {
+                for other in (0..=target(budget)).step_by(32 << 20) {
+                    let kept = spare(figures(budget, other), 0);
+                    if (target(budget) - other) / 2 >= LEAST {
+                        assert!(
+                            other + kept <= target(budget),
+                            "{} GiB card, {} MB in use besides the heaps",
+                            budget / GB,
+                            other / MB
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     const GIB: u64 = 1 << 30;
     /// A Series S-like budget: what the system gives an 8 GB card.
