@@ -45,6 +45,16 @@ use std::time::{Duration, Instant};
 use super::{Band, Panel, Row, Span, Tone};
 use crate::console::Console;
 
+/// VODKA 0.8: the calibrated VRAM model the launcher shares, and what a run observed
+/// (`crate::cardmem::observed`, the launcher's «Last run» badge).
+/// (The model's estimates feed VODKA's own advisor and launcher, not LinkoArts' panels: only what
+/// `crate::cardmem::observed` writes is used here.)
+#[allow(dead_code)]
+const VRAM_MODEL: &str = include_str!("../../../../launcher/src/vram-model.json");
+#[path = "../vram.rs"]
+#[allow(dead_code)]
+pub(crate) mod vram;
+
 /// The key that dismisses an alert, as its text says. F8 is taken by the
 /// vehicle auto-center cycle (`larp_hle` mnk) and, in diagnostics builds,
 /// by the pass recorder; F5, F6, F7, F9 and F10 are VODKA's too.

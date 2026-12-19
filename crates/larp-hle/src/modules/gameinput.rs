@@ -516,6 +516,10 @@ trait Source: Send {
     }
     /// Keys held down; none while the title's window lacks focus.
     fn keys(&mut self) -> Vec<KeyState>;
+    /// Whether F10 may listen. A script drives it in a hidden window too.
+    fn focused(&self) -> bool {
+        true
+    }
     /// What sets a pad's motor speeds on the host (slot; low frequency,
     /// left; high frequency, right). Apart from the source: the host's call
     /// can block, and must not hold up the readings.
@@ -674,11 +678,15 @@ fn alert_key_waits_for_the_settings_menu() {
     crate::settings::load(path.clone());
     assert_eq!(advisor::mode(), advisor::Mode::Always);
     let key = |virtual_key| KeyState { virtual_key, ..Default::default() };
-    let press = |keys: &[u8]| {
+    let poll = |keys: &[u8]| {
         let keys = keys.iter().map(|&vk| key(vk)).collect();
         let (_, left) = hotkeys_and_menu(PadState::default(), keys, Default::default(), false);
-        hotkeys_and_menu(PadState::default(), Vec::new(), Default::default(), false);
         left.into_iter().map(|k| k.virtual_key).collect::<Vec<_>>()
+    };
+    let press = |keys: &[u8]| {
+        let left = poll(keys);
+        poll(&[]);
+        left
     };
     // F10 open: F11 is the menu's (its key rebinding hears it), never
     // the advisor's or the title's.
@@ -730,6 +738,11 @@ fn menu_chord(pads: &[Option<PadState>; PADS], hid: Option<PadState>) -> bool {
 /// LinkoArts' LB + RB + View.
 const MENU_CHORDS: [u32; 2] = [VIEW | MENU, LEFT_SHOULDER | RIGHT_SHOULDER | VIEW];
 
+
+pub(crate) fn is_alt(vk: u8) -> bool {
+    matches!(vk, 0x12 | 0xA4 | 0xA5)
+}
+
 /// Menu inputs held on the host's pads (joined) and keyboard.
 fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
     use crate::settings as menu;
@@ -745,7 +758,7 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         (0x27, menu::RIGHT),
         (0x0D, menu::CONFIRM),
         (0x1B, menu::BACK),
-        (0x09, menu::NEXT_PAGE),
+        (0x2E, menu::RESET),
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
         (0x51, menu::PREV_PAGE),
@@ -769,6 +782,26 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
+    // Fullscreen owns Enter until it lifts. Mask only keyboard confirmation,
+    // before joining the controller buttons below.
+    thread_local! { static FULLSCREEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    let alt = keys.iter().any(|k| is_alt(k.virtual_key));
+    FULLSCREEN.set(held & menu::CONFIRM != 0 && (alt || FULLSCREEN.get()));
+    if FULLSCREEN.get() {
+        held &= !menu::CONFIRM;
+    }
+    // Latch the direction (or no action for Alt+Tab) until Tab is released.
+    // Releasing Shift or Alt first must not create another page change.
+    thread_local! { static TAB: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) }; }
+    if !keys.iter().any(|k| k.virtual_key == 0x09) {
+        TAB.set(None);
+    } else if alt {
+        TAB.set(Some(0));
+    } else if TAB.get().is_none() {
+        let shift = keys.iter().any(|k| matches!(k.virtual_key, 0x10 | 0xA0 | 0xA1));
+        TAB.set(Some(if shift { menu::PREV_PAGE } else { menu::NEXT_PAGE }));
+    }
+    held |= TAB.get().unwrap_or_default();
     held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
     // The left stick as a d-pad.
     for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
@@ -780,6 +813,37 @@ fn menu_held(pad: &PadState, keys: &[KeyState], back: u32, chord: bool) -> u32 {
         held |= menu::TOGGLE;
     }
     held | back
+}
+
+#[test]
+fn menu_page_and_reset_shortcuts() {
+    use crate::settings::{NEXT_PAGE, PREV_PAGE, RESET};
+    let held = |buttons, vks: &[u8]| {
+        let keys: Vec<_> = vks.iter().map(|&virtual_key| KeyState { virtual_key, ..Default::default() }).collect();
+        menu_held(&PadState { buttons, ..Default::default() }, &keys, 0, false)
+    };
+    assert_eq!(held(0, &[0x09]), NEXT_PAGE);
+    for shift in [0x10, 0xA0, 0xA1] {
+        assert_eq!(held(0, &[shift]), 0);
+        assert_eq!(held(0, &[shift, 0x09]), PREV_PAGE);
+        assert_eq!(held(0, &[0x09]), PREV_PAGE);
+    }
+    for alt in [0x12, 0xA4, 0xA5] {
+        assert_eq!(held(0, &[alt, 0x0D]), 0);
+        assert_eq!(held(0, &[0x0D]), 0);
+        assert_eq!(held(A, &[0x0D]), crate::settings::CONFIRM);
+        assert_eq!(held(0, &[]), 0);
+        assert_eq!(held(0, &[0x0D]), crate::settings::CONFIRM);
+        assert_eq!(held(0, &[alt]), 0);
+        assert_eq!(held(0, &[alt, 0x09]), 0);
+        assert_eq!(held(0, &[0x09]), 0);
+        assert_eq!(held(0, &[]), 0);
+        assert_eq!(held(0, &[alt, 0x10, 0x09]), 0);
+        assert_eq!(held(0, &[]), 0);
+        assert_eq!(held(0, &[0x09]), NEXT_PAGE);
+    }
+    assert_eq!(held(0, &[0x2E]), RESET);
+    assert_eq!(held(X, &[]), RESET);
 }
 
 #[test]
@@ -2156,7 +2220,7 @@ impl Hub {
     ) {
         stats::poll_begins();
         let mode = playstation::mode();
-        let (mut pads, host_ids, ps_slots, keys, scripted, script_b) = {
+        let (mut pads, host_ids, ps_slots, keys, _focused, scripted, script_b) = {
             let asked = Instant::now();
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
@@ -2169,7 +2233,7 @@ impl Hub {
             let typed = Instant::now();
             let keys = source.keys();
             stats::poll_host(wait, typed.elapsed());
-            (pads, host_ids, ps_slots, keys, scripted, script_b)
+            (pads, host_ids, ps_slots, keys, source.focused(), scripted, script_b)
         };
         auto.sample_into(mode, &pads, &ps_slots, reports, playstation::pads_into);
         {
@@ -3133,6 +3197,10 @@ mod host {
             keys()
         }
 
+        fn focused(&self) -> bool {
+            focused()
+        }
+
         fn rumbler(&self) -> Rumbler {
             Box::new(|slot, request| {
                 // Every slot is asked to rumble; XInput is slow on an empty one.
@@ -3197,7 +3265,7 @@ mod host {
     }
 
     /// The foreground window is one of ours (the title's or our fallback).
-    fn focused() -> bool {
+    pub(super) fn focused() -> bool {
         let mut process = 0;
         // SAFETY: plain queries; a null window gives process 0.
         unsafe {

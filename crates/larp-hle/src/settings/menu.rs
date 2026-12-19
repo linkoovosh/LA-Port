@@ -1394,7 +1394,7 @@ fn give(s: &mut State, o: usize, to: Pick, batch: bool) -> String {
     match if batch { opt.when_in_batch(s.live) } else { opt.when(s.live) } {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
-            super::ours(def.target, to.map(|i| def.choices[i].value));
+            super::ours(def, to.map(|i| def.choices[i].value));
             if w == When::Now {
                 "at once, by the layer"
             } else {
