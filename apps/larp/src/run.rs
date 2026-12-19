@@ -40,6 +40,8 @@ pub fn run(
 
     // A title that relaunched itself: the old process must be gone first.
     larp_hle::modules::lifecycle::wait_for_previous();
+    // LinkoArts: a processor without the console's instructions is refused at once.
+    crate::cpu_check::check()?;
     let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = larp_loader::prepare(&original)?;
@@ -290,6 +292,8 @@ pub fn run(
         }
     }
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+    // LinkoArts: a crash is said in `linkoarts-last-run.txt`, for the next run (deferred lists).
+    larp_loader::on_unhandled(larp_gpu::lastrun::crashed);
     larp_hle::modules::kernel::report_host_aborts();
     larp_hle::modules::kernel::save_pipelines_on_console_close();
     larp_hle::runtime::use_console_timers();

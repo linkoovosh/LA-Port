@@ -6,6 +6,7 @@
 mod agility;
 mod census;
 mod copyback;
+mod cpu_check;
 mod first_person_fov;
 mod heap_events;
 mod hooks;
