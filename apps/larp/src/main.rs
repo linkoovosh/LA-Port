@@ -2,7 +2,9 @@
 //!
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository); `saves` also writes
-//! new save versions and backups into the data folders it is given.
+//! new save versions and backups into the data folders it is given,
+//! `zip-logs` a new archive into the package's logs folder, and
+//! `recommend --apply` the title's settings files.
 
 mod agility;
 mod census;
@@ -16,15 +18,18 @@ mod mips;
 mod mods;
 mod pieces;
 mod rain;
+mod recommend;
 mod run;
 mod saves_cmd;
 mod shader;
 mod subrender;
 mod shader_manifest;
+mod startup_report;
 #[cfg(windows)]
 mod tdr_cmd;
 mod translate;
 mod weather;
+mod ziplogs;
 
 use std::path::PathBuf;
 
@@ -264,6 +269,28 @@ enum Command {
     /// Show the paths the environment gives (`LARP_GAME_DIR`,
     /// `LARP_CACHE_DIR`, `LARP_DATA_DIR`) and check them.
     Config,
+    /// Show the settings that work best on this PC (card, memory, processor,
+    /// display) beside what is set now, each with its reason. Changes nothing
+    /// unless `--apply` is given.
+    Recommend {
+        /// The title's executable or folder (default: `LARP_GAME_DIR`).
+        exe: Option<PathBuf>,
+        /// Write the recommended lines to `settings.ini` and the menu's file.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Bundle the latest logs and settings into a ZIP. Review it for personal information before sharing.
+    ZipLogs {
+        /// The active play log when the launcher writes it outside the package.
+        #[arg(long)]
+        play_log: Option<PathBuf>,
+    },
+    /// Report startup timings from the latest play.log without starting the game.
+    StartupReport {
+        /// Use a specific log instead of looking in the usual logs folders.
+        #[arg(long, value_name = "FILE")]
+        log: Option<PathBuf>,
+    },
     /// Put NVIDIA's shader heap setting into this program's driver profile
     /// (`larp-gpu` `nvprofile.rs`). Exit code 0 set, 1 failed, 2 needs
     /// administrator rights, 3 nothing to do here.
@@ -442,6 +469,15 @@ fn main() -> Result<()> {
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
         Command::Config => show_config(),
+        Command::Recommend { exe, apply } => {
+            // NVIDIA's shader heap as this program's driver profile has it, read only: said in
+            // one line where it was read, and the table's advice goes by it.
+            let heap = larp_hle::nvprofile::shader_heap();
+            larp_hle::settings::shader_heap_is(heap);
+            recommend::run(exe.as_deref(), apply, heap)
+        }
+        Command::ZipLogs { play_log } => ziplogs::run(play_log.as_deref()),
+        Command::StartupReport { log } => startup_report::run(log),
         Command::Saves { command } => saves_cmd::run(command),
         Command::Nvprofile => {
             let status = larp_hle::nvprofile::command();
@@ -483,6 +519,7 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
 mod tests {
     use super::*;
     use clap::error::ErrorKind;
+    use std::path::Path;
 
     #[test]
     fn digest_flags_are_paired() {
@@ -515,6 +552,30 @@ mod tests {
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
         }
         assert!(Cli::try_parse_from(["vodka", "nv_profile"]).is_err());
+    }
+
+    /// LinkoArts' launcher calls these three by these names and arguments.
+    #[test]
+    fn the_launchers_commands_keep_their_names_and_arguments() {
+        let cli = Cli::try_parse_from(["vodka", "recommend"]).unwrap();
+        assert!(matches!(cli.command, Command::Recommend { exe: None, apply: false }));
+        let cli = Cli::try_parse_from(["vodka", "recommend", "game.exe", "--apply"]).unwrap();
+        assert!(matches!(cli.command, Command::Recommend { exe: Some(exe), apply: true } if exe == Path::new("game.exe")));
+        let cli = Cli::try_parse_from(["vodka", "zip-logs"]).unwrap();
+        assert!(matches!(cli.command, Command::ZipLogs { play_log: None }));
+        let cli = Cli::try_parse_from(["vodka", "zip-logs", "--play-log", "logs/play.log"]).unwrap();
+        assert!(matches!(cli.command, Command::ZipLogs { play_log: Some(log) } if log == Path::new("logs/play.log")));
+        let cli = Cli::try_parse_from(["vodka", "startup-report"]).unwrap();
+        assert!(matches!(cli.command, Command::StartupReport { log: None }));
+        let cli = Cli::try_parse_from(["vodka", "startup-report", "--log", "play.log"]).unwrap();
+        assert!(matches!(cli.command, Command::StartupReport { log: Some(log) } if log == Path::new("play.log")));
+        for args in [
+            vec!["vodka", "zip-logs", "play.log"],
+            vec!["vodka", "startup-report", "play.log"],
+            vec!["vodka", "recommend", "--log", "play.log"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_err());
+        }
     }
 
     #[test]
