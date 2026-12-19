@@ -1769,6 +1769,7 @@ pub(crate) fn crash(
     kind: &str,
     code: Option<&str>,
     detail: Option<&str>,
+    settings: &[String],
     head: &[String],
     noted: &[String],
     tail: &[String],
@@ -1781,13 +1782,18 @@ pub(crate) fn crash(
         code.unwrap_or("").to_owned(),
         detail.unwrap_or("").to_owned(),
     );
-    let (head, noted, tail) = (head.to_vec(), noted.to_vec(), tail.to_vec());
+    let (settings, head, noted, tail) = (
+        settings.to_vec(),
+        head.to_vec(),
+        noted.to_vec(),
+        tail.to_vec(),
+    );
     std::thread::spawn(move || {
         let info = crate::system::known_or_detect();
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
         // A line is cut at CRASH_LINE_MAX: one list of pipelines thousands of names long took
         // all of a report of 11 Dec, and nothing of the GPU's loss was left in it.
-        let log = crash_text(&head, &noted, &tail, &super::mod_log::part());
+        let log = crash_text(&settings, &head, &noted, &tail, &super::mod_log::part());
         let log = crate::report::scrub(&log, &private);
         // The detail can name a file in the player's folders (a start Windows refused, the
         // build's own error): taken out as in the log.
@@ -1848,9 +1854,16 @@ pub(crate) fn launcher_problem(summary: &str, lines: &[String]) {
 /// nothing said what the game was started with. `mods` (the mods' log, [`super::mod_log`]) goes
 /// at the end, its room taken from the last lines'. `noted` ([`keep_noted`]) goes after the
 /// start, the lines of it the start does not hold already.
-pub(crate) fn crash_text(head: &[String], noted: &[String], tail: &[String], mods: &str) -> String {
+pub(crate) fn crash_text(
+    settings: &[String],
+    head: &[String],
+    noted: &[String],
+    tail: &[String],
+    mods: &str,
+) -> String {
     let clean = |l: &String| short_line(&without_colours(l), CRASH_LINE_MAX);
-    let mut start = String::from("== Start (settings, card, mods)\n");
+    let mut start = settings_part(settings);
+    start.push_str("== Start (settings, card, mods)\n");
     for line in head.iter().map(clean) {
         if start.len() + line.len() + 1 > CRASH_HEAD_MAX {
             break;
@@ -1885,9 +1898,30 @@ pub(crate) fn crash_text(head: &[String], noted: &[String], tail: &[String], mod
         format!("\n{}", mods.trim_end())
     };
     if head.is_empty() {
-        return format!("{}{mods}", last.join("\n"));
+        return format!("{}{}{mods}", settings_part(settings), last.join("\n"));
     }
     format!("{start}== Last lines\n{}{mods}", last.join("\n"))
+}
+
+/// The most the part on what a start plays at may take of a report.
+const SETTINGS_PART_MAX: usize = 8 << 10;
+
+/// What a start plays at (`linko_share::report_lines`), as a report's first part; nothing when the
+/// start had none (a start of another build).
+fn settings_part(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut part = String::from("== Settings and controls\n");
+    for line in lines {
+        let line = short_line(&without_colours(line), SESSION_LINE_MAX);
+        if part.len() + line.len() + 1 > SETTINGS_PART_MAX {
+            break;
+        }
+        part.push_str(&line);
+        part.push('\n');
+    }
+    part
 }
 
 /// The most of a crash report the start's lines may take.
@@ -1932,12 +1966,15 @@ pub(crate) enum Ended {
 pub(crate) fn session_text(
     ended: &Ended,
     switches: &str,
+    settings: &[String],
     head: &[String],
     log: &[String],
     mods: &str,
 ) -> String {
-    // The mods' log goes last, in room taken from the whole ([`super::mod_log`]).
-    let most = SESSION_LOG_MAX.saturating_sub(mods.len());
+    // What the start plays at goes after the session's own lines; the mods' log goes last, in
+    // room taken from the whole ([`super::mod_log`]).
+    let settings = settings_part(settings);
+    let most = SESSION_LOG_MAX.saturating_sub(mods.len() + settings.len());
     let clean = |l: &String| {
         let l = crate::report::plain(&without_colours(l));
         if l.len() > SESSION_LINE_MAX {
@@ -1974,6 +2011,7 @@ pub(crate) fn session_text(
         format!("Switches: {}", switches.join(", "))
     });
     parts.push(("Session".into(), top, 3 << 10));
+    let settings_at = parts.len();
     parts.push(("Start (settings, card, budget)".into(), head, 14 << 10));
     // Speed and memory over the whole game: at most 40 of each kind, evenly spread.
     let spread = |needle: &str| -> Vec<String> {
@@ -2001,7 +2039,10 @@ pub(crate) fn session_text(
     let last = "Last lines";
     parts.push((last.into(), super::crash::tail(&log, 120), 13 << 10));
     let mut out = String::new();
-    for (title, mut lines, share) in parts {
+    for (at, (title, mut lines, share)) in parts.into_iter().enumerate() {
+        if at == settings_at {
+            out.push_str(&settings);
+        }
         if title == last {
             // The end matters: lines are dropped from the front until the rest fits.
             let mut size: usize = lines.iter().map(|l| l.len() + 1).sum();
@@ -2149,6 +2190,7 @@ pub(crate) fn keep_for_session(kept: &mut Vec<String>, line: &str) {
 pub(crate) fn session(
     ended: Ended,
     switches: &str,
+    settings: &[String],
     head: &[String],
     kept: &[String],
     log: &[String],
@@ -2168,11 +2210,19 @@ pub(crate) fn session(
         .cloned()
         .collect();
     whole.extend(log.iter().cloned());
-    let (switches, head, log) = (switches.to_owned(), head.to_vec(), whole);
+    let (switches, settings, head, log) =
+        (switches.to_owned(), settings.to_vec(), head.to_vec(), whole);
     std::thread::spawn(move || {
         let info = crate::system::known_or_detect();
         let private = crate::report::private_text(&super::workspace(), Vec::<String>::new());
-        let text = session_text(&ended, &switches, &head, &log, &super::mod_log::part());
+        let text = session_text(
+            &ended,
+            &switches,
+            &settings,
+            &head,
+            &log,
+            &super::mod_log::part(),
+        );
         let log = crate::report::scrub(&text, &private);
         let fps = log
             .lines()
@@ -2431,6 +2481,7 @@ pub(crate) fn act(what: &str, on: bool, ids: &[String]) -> Result<(), String> {
                         "device_removed",
                         Some("0x887a0005"),
                         Some("тест: сымитированный вылет"),
+                        &[],
                         &[],
                         &[],
                         &tail,
@@ -2766,6 +2817,7 @@ mod tests {
         let text = session_text(
             &Ended::Stopped,
             "VICTORY_HDR=1\nVICTORY_X=C:\\Users\\a",
+            &[],
             &head,
             &log,
             "",
@@ -2794,12 +2846,19 @@ mod tests {
             .collect();
         let mut long = log.clone();
         long.push("2026-12-11T11:07:00Z  INFO the very last line".into());
-        let text = session_text(&Ended::Closed, "", &fat, &long, "");
+        let text = session_text(&Ended::Closed, "", &[], &fat, &long, "");
         assert!(text.len() <= SESSION_LOG_MAX, "{}", text.len());
         assert!(text.contains("the very last line"));
         assert!(text.contains("Ended: the game closed without a crash."));
         // Closed from outside: said as such, and no crash.
-        let text = session_text(&Ended::Outside("0xcfffffff".into()), "", &head, &log, "");
+        let text = session_text(
+            &Ended::Outside("0xcfffffff".into()),
+            "",
+            &[],
+            &head,
+            &log,
+            "",
+        );
         assert!(text.contains("closed from outside (exit code 0xcfffffff"));
         assert_eq!(
             session_summary(&Ended::Outside("1".into()), "1h 2m", Some("46.4")),
@@ -2809,12 +2868,35 @@ mod tests {
     }
 
     #[test]
+    fn both_reports_say_what_the_start_played_at() {
+        let settings = vec![
+            "Start variables: LARP_UPSCALER=dlss".to_owned(),
+            "Keys changed from the layout: jump=X".to_owned(),
+        ];
+        let head = vec!["start line".to_owned()];
+        let crash = crash_text(&settings, &head, &[], &["last".into()], "");
+        assert!(
+            crash.starts_with("== Settings and controls\nStart variables: LARP_UPSCALER=dlss\n")
+        );
+        assert!(crash.contains("jump=X") && crash.contains("== Last lines\nlast"));
+        // A start Windows refused has no start lines: the settings still go.
+        let refused = crash_text(&settings, &[], &[], &["why".into()], "");
+        assert!(refused.contains("LARP_UPSCALER=dlss") && refused.ends_with("why"));
+        let session = session_text(&Ended::Closed, "", &settings, &head, &[], "");
+        let at = session.find("== Settings and controls").unwrap();
+        assert!(session[..at].starts_with("== Session\n"));
+        assert!(at < session.find("== Start").unwrap());
+        // No settings (another build): no part.
+        assert!(!crash_text(&[], &head, &[], &[], "").contains("Settings and controls"));
+    }
+
+    #[test]
     fn a_crash_report_starts_with_the_start_and_keeps_the_end() {
         let head: Vec<String> = (0..2000).map(|i| format!("start line {i:05}")).collect();
         let tail: Vec<String> = (0..9000)
             .map(|i| format!("\u{1b}[31mlast line {i:05}\u{1b}[0m"))
             .collect();
-        let text = crash_text(&head, &[], &tail, "");
+        let text = crash_text(&[], &head, &[], &tail, "");
         assert!(text.len() <= 60 * 1024, "{}", text.len());
         assert!(text.starts_with("== Start (settings, card, mods)\nstart line 00000\n"));
         assert!(text.contains("\n== Last lines\n"));
@@ -2827,7 +2909,10 @@ mod tests {
         let start = text.split("== Last lines").next().unwrap();
         assert!(start.len() <= CRASH_HEAD_MAX);
         // No head (a start that printed nothing): the last lines alone, as before.
-        assert_eq!(crash_text(&[], &[], &["a".into(), "b".into()], ""), "a\nb");
+        assert_eq!(
+            crash_text(&[], &[], &[], &["a".into(), "b".into()], ""),
+            "a\nb"
+        );
     }
 
     #[test]
@@ -2850,13 +2935,13 @@ mod tests {
         }
         assert_eq!(noted.len(), 4);
         let tail: Vec<String> = vec!["ERROR larp_gpu::host: device removed".into()];
-        let text = crash_text(&head, &noted, &tail, "");
+        let text = crash_text(&[], &head, &noted, &tail, "");
         let start = text.split("== Last lines").next().unwrap();
         assert!(start.contains("== NVIDIA shader heap during the game\nsettings       shader heap: 512 MiB, below the 2048 MiB this card wants: asked in the game\nsettings       heap ask: raise\nsettings       nv-profile: cancelled (UAC)\n"), "{start}");
         // The start's own line is not said twice.
         assert_eq!(text.matches("the driver's default").count(), 1);
         // Nothing noted: no section.
-        assert!(!crash_text(&head, &[], &tail, "").contains("during the game"));
+        assert!(!crash_text(&[], &head, &[], &tail, "").contains("during the game"));
         for _ in 0..100 {
             keep_noted(&mut noted, "settings       heap ask: esc");
         }

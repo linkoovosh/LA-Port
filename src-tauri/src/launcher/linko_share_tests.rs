@@ -1087,3 +1087,61 @@ fn a_default_frame_generation_of_an_import_leaves_what_f10_has() {
         )]
     );
 }
+
+/// A report says what the start plays at: the variables of the start that are settings, what
+/// F10 sets, F10's options that are not the build's, the device, the layout and only the keys
+/// changed. Never a folder, a path, a sign-in or the player's name.
+#[test]
+fn a_report_says_what_the_start_plays_at_and_nothing_private() {
+    let vars: Vec<(String, String)> = [
+        ("LARP_UPSCALER", "dlss"),
+        ("LARP_FRAME_GENERATION", "3x"),
+        ("LARP_RESOLUTION", "1920x1080"),
+        ("VICTORY_CARD_BUDGET", "6144"),
+        ("VICTORY_GAME_DIR", "D:\\Games\\Game"),
+        (
+            "VICTORY_DATA_DIR",
+            "C:\\Users\\Ivan\\AppData\\Local\\VIctory\\data-coolfox",
+        ),
+        ("VICTORY_CONTROLS_INI", "C:\\Users\\Ivan\\controls.ini"),
+        ("VICTORY_SOME_TOKEN", "abc"),
+        ("PATH", "C:\\Windows"),
+        ("USERNAME", "Ivan"),
+    ]
+    .into_iter()
+    .map(|(n, v)| (n.to_owned(), v.to_owned()))
+    .collect();
+    let settings = "[picture]\nupscaler = dlss\nupscaler_mode = balanced\nframe_rate = default\nresolution = 1920x1080\npipeline_cache_dir = C:\\Users\\Ivan\\cache\n[untested]\ntexture_quality = 2\n";
+    let menu = "controls = pad\nprompts = playstation\ncard_budget = 6144\nperf_overlay = 0\n";
+    let controls = "profile = custom\njump = X\nmove_up = W\nsensitivity = 1.5\n";
+    let lines = report_lines(settings, menu, controls, &vars);
+    let all = lines.join("\n");
+    assert!(all.contains("LARP_UPSCALER=dlss") && all.contains("LARP_FRAME_GENERATION=3x"));
+    assert!(all.contains("LARP_RESOLUTION=1920x1080") && all.contains("VICTORY_CARD_BUDGET=6144"));
+    assert!(all.contains("upscaler=dlss") && all.contains("upscaler_mode=balanced"));
+    assert!(all.contains("texture_quality=2"));
+    // `default` is no setting of the player's; the build's own default of an option is not news.
+    assert!(!all.contains("frame_rate="));
+    assert!(!all.contains("perf_overlay"));
+    assert!(all.contains("controls=pad") && all.contains("prompts=playstation"));
+    assert!(all.contains("card_budget=6144"));
+    assert!(all.contains("device: gamepad") && all.contains("layout=custom"));
+    assert!(all.contains("sensitivity=1.50"));
+    // Only the keys changed: W is move_up's own key.
+    assert!(all.contains("jump=X") && !all.contains("move_up="));
+    for private in [
+        "Ivan",
+        "Users",
+        "Games",
+        "TOKEN",
+        "abc",
+        "pipeline_cache_dir",
+        "PATH=",
+    ] {
+        assert!(!all.contains(private), "{private} in {all}");
+    }
+    // Nothing set anywhere: each line says none, and the device is the game's choice.
+    let empty = report_lines("", "", "", &[]).join("\n");
+    assert!(empty.contains("Start variables: none") && empty.contains("device: auto"));
+    assert!(empty.contains("Keys changed from the layout: none"));
+}

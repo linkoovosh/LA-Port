@@ -1345,6 +1345,14 @@ fn warm_for(build: &str) -> bool {
     std::fs::read_to_string(warm_file()).is_ok_and(|s| s.trim() == build)
 }
 
+/// Whether the next start of the installed build is its first on this PC: the game prepares its
+/// shaders, minutes with a counter of pipelines "being made" and the picture standing. The window
+/// says so before Play and while it runs (a player of 0.49.0 closed the game after a minute of it,
+/// 19 Dec 2026, taking it for a hang).
+pub(crate) fn cold_start() -> bool {
+    manifest().is_ok_and(|m| !m.build.is_empty() && !warm_for(&m.build))
+}
+
 /// Whether a run's lines show the world with no pipeline still being made: a renderer
 /// line of a thousand draws or more and `(0 being made)`.
 pub(crate) fn reached_world(lines: &[String]) -> bool {

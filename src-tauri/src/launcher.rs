@@ -753,6 +753,9 @@ pub(crate) struct Job {
     /// The first lines of the game's output this start (its settings, card and budget), kept
     /// when the log drops its oldest lines: the session log for the developer needs them.
     run_head: Vec<String>,
+    /// What this start plays at, for its reports: the start's variables, F10's settings and
+    /// options, the key layout and the keys changed (`linko_share::report_lines`).
+    run_settings: Vec<String>,
     /// This start's speed, memory, warning and error lines over the whole run, thinned when
     /// many (murchat::keep_for_session): the job's log keeps its last 4000 lines, and a game
     /// log of 11 Dec (4 h 28 min) said nothing of its first three hours.
@@ -5237,12 +5240,31 @@ fn play(
     } else if data != project_data {
         c.env("VICTORY_DATA_DIR", &data);
     }
+    // What this start plays at, for its reports (session log, crash): taken now, as the game gets it.
+    let run_settings = if ours {
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+        let vars: Vec<(String, String)> = c
+            .get_envs()
+            .filter_map(|(name, value)| {
+                Some((name.to_str()?.to_owned(), value?.to_str()?.to_owned()))
+            })
+            .collect();
+        linko_share::report_lines(
+            &read(linko::larp_settings_file()),
+            &read(linko::larp_menu_style_file()),
+            &read(linko::larp_controls_file()),
+            &vars,
+        )
+    } else {
+        Vec::new()
+    };
     let fullscreen = l.fullscreen;
     job.lock().unwrap().stoppable = true;
     job.lock().unwrap().last_log.clear();
     {
         let mut j = job.lock().unwrap();
         j.run_head.clear();
+        j.run_settings = run_settings;
         j.run_kept.clear();
         j.run_noted.clear();
         j.run_start = j.omitted_log_lines + j.log.len();
@@ -5339,7 +5361,14 @@ fn play(
             None if stopped => murchat::Ended::Stopped,
             None => murchat::Ended::Closed,
         };
-        murchat::session(ended, &l.extra, &j.run_head, &j.run_kept, this_run(&j));
+        murchat::session(
+            ended,
+            &l.extra,
+            &j.run_settings,
+            &j.run_head,
+            &j.run_kept,
+            this_run(&j),
+        );
     }
     // LinkoArts build: what the crash was and what to do, shown at once (crash.rs). A Stop the
     // player pressed is no crash.
@@ -5396,6 +5425,7 @@ fn play(
                 crash.kind,
                 crash.code.as_deref(),
                 crash.detail.as_deref(),
+                &j.run_settings,
                 &j.run_head,
                 &j.run_noted,
                 &tail,

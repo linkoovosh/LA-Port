@@ -37,6 +37,7 @@ export function Dialogs() {
       {dialog?.kind === "setup" && <SetupDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "first_run" && <FirstRunDialog onClose={close} />}
       {dialog?.kind === "old_driver" && <OldDriverDialog repo={dialog.repo} onClose={close} />}
+      {dialog?.kind === "cold_start" && <ColdStartDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "trust" && <TrustDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "presets" && <PresetsDialog repo={dialog.repo} choice={dialog.choice} onClose={close} />}
@@ -356,6 +357,40 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
 }
 
 /** An RTX 50 on an NVIDIA driver older than 621, before Play (once a run): the game hangs with it. */
+/**
+ * Before a build's first start on this PC (launcher/linko.rs `cold_start`): the game prepares its
+ * shaders for minutes with the picture standing. Said before the game covers the window, where a
+ * note would not be seen: a player of 0.49.0 closed the game after a minute of it (19 Dec 2026).
+ */
+function ColdStartDialog({ repo, onClose }: { repo: string; onClose(): void }) {
+  const t = useT()
+  const build = useStore((s) => s.snap?.linko.installed ?? "")
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("dialogs.coldStart.title", { build })}
+      description={t("dialogs.coldStart.text")}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("dialogs.coldStart.later")}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              onClose()
+              void startPlay(repo, true, true)
+            }}
+          >
+            {t("dialogs.coldStart.play")}
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
 function OldDriverDialog({ repo, onClose }: { repo: string; onClose(): void }) {
   const t = useT()
   const version = useStore((s) => oldRtx50Driver(s.snap?.system)?.version ?? "")

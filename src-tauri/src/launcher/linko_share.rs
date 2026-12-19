@@ -1074,6 +1074,178 @@ fn export_controls(text: &str) -> Vec<(String, String)> {
     out
 }
 
+/// The variables of a start a report names: the build's (`LARP_`) and the runner's (`VICTORY_`).
+/// None that is a folder, a file or a sign-in, nor any value that looks like a path: a report never
+/// carries the player's folders or user name.
+fn report_var(name: &str, value: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    (n.starts_with("LARP_") || n.starts_with("VICTORY_"))
+        && ![
+            "DIR",
+            "PATH",
+            "FILE",
+            "INI",
+            "EXE",
+            "TOKEN",
+            "USER",
+            "ACCOUNT",
+            "PASSWORD",
+            "SECRET",
+            "NAME",
+            "PROFILE_ID",
+        ]
+        .iter()
+        .any(|w| n.contains(w))
+        && !looks_like_path(value)
+        && flat_value_ok(value)
+}
+
+/// Joins `key=value` pairs into one line of a report, under `title`; `none` when there are none.
+fn report_line(title: &str, pairs: &[(String, String)]) -> String {
+    if pairs.is_empty() {
+        return format!("{title}: none");
+    }
+    let list: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("{title}: {}", list.join(", "))
+}
+
+/// What a start plays at, in a few lines for the reports (session log and crash), the owner's word
+/// of 19 Dec 2026: "collect their controls and settings: what they play at". The start's variables
+/// (the launcher's Mode tab and the player's own lines: upscaler, frame generation, resolution,
+/// frame limit, memory), the options F10's `settings.ini` sets (a `default` is none), F10's start
+/// options that differ from the build's (how the player plays: `controls`, `prompts`, the memory
+/// budgets), the key layout and only the keys changed from it. Nothing that is a folder, a path,
+/// a device's name or a sign-in.
+pub(crate) fn report_lines(
+    settings: &str,
+    menu: &str,
+    controls: &str,
+    vars: &[(String, String)],
+) -> Vec<String> {
+    let c = contract();
+    let mut out = Vec::new();
+    // The start's own variables, sorted, each once (the last one counts, as in a start).
+    let mut start: BTreeMap<String, String> = BTreeMap::new();
+    for (name, value) in vars {
+        if report_var(name, value) {
+            start.insert(name.clone(), value.clone());
+        }
+    }
+    out.push(report_line(
+        "Start variables",
+        &start.into_iter().collect::<Vec<_>>(),
+    ));
+    // settings.ini: the build's options in its order, then the keys it does not know.
+    let current = super::linko_menu::ini_values(settings);
+    let known: BTreeSet<&str> = c.settings.iter().map(|o| o.key.as_str()).collect();
+    let skip = |key: &str, value: &str| {
+        let k = key.to_ascii_lowercase();
+        c.layer_keys.contains(&k)
+            || k.ends_with("_dir")
+            || k.ends_with("_id")
+            || [
+                "path", "folder", "dll", "device", "guid", "serial", "token", "user",
+            ]
+            .iter()
+            .any(|w| k.contains(w))
+            || looks_like_path(value)
+            || !flat_value_ok(value)
+    };
+    let mut set: Vec<(String, String)> = c
+        .settings
+        .iter()
+        .filter_map(|o| {
+            now_of(&current, &o.key)
+                .filter(|v| !skip(&o.key, v))
+                .map(|v| (o.key.clone(), v))
+        })
+        .collect();
+    for (key, value) in &current {
+        let old = renamed_to(key).is_some_and(|new| known.contains(new));
+        if known.contains(key.as_str())
+            || old
+            || !flat_key_ok(key)
+            || value.trim().is_empty()
+            || value.eq_ignore_ascii_case("default")
+            || skip(key, value)
+        {
+            continue;
+        }
+        set.push((key.clone(), value.clone()));
+    }
+    out.push(report_line("F10 settings (set in settings.ini)", &set));
+    // F10's own file: the look, and each start option that is not the build's default.
+    let menu = super::linko_menu::menu_style_values(menu);
+    let mut options: Vec<(String, String)> = Vec::new();
+    if menu.get("style").map(String::as_str) == Some("classic") {
+        options.push(("style".to_owned(), "classic".to_owned()));
+    }
+    for start in c.starts.iter().filter(|s| s.store == "Menu") {
+        if let Some(v) = menu
+            .get(&start.key)
+            .filter(|v| start.values.iter().any(|x| x == *v))
+        {
+            if *v != start.values[start.default] {
+                options.push((start.key.clone(), v.clone()));
+            }
+        }
+    }
+    out.push(report_line("F10 options (changed)", &options));
+    // How the player plays: the device F10 is set for (`auto`: the game follows the last input),
+    // the layout, the mouse, and only the keys changed from the layout's.
+    let device = menu
+        .get("controls")
+        .filter(|v| ["auto", "mnk", "pad"].contains(&v.as_str()))
+        .map_or("auto", String::as_str);
+    let device = match device {
+        "mnk" => "keyboard and mouse",
+        "pad" => "gamepad",
+        _ => "auto (the last input used)",
+    };
+    let general = export_controls(controls);
+    let layout = profile_now(controls);
+    let mut mouse: Vec<(String, String)> = general
+        .iter()
+        .filter(|(k, _)| {
+            matches!(
+                k.as_str(),
+                "enabled"
+                    | "sensitivity"
+                    | "invert_y"
+                    | "wheel_invert"
+                    | "vehicle_auto_center"
+                    | "keyboard_driving"
+            )
+        })
+        .cloned()
+        .collect();
+    mouse.insert(0, ("layout".to_owned(), layout.to_owned()));
+    out.push(format!(
+        "{} (device: {device})",
+        report_line("Controls", &mouse)
+    ));
+    let mut changed: Vec<(String, String)> = Vec::new();
+    if layout == "custom" {
+        let e = keymap::entries(controls);
+        for m in &c.controls {
+            let Some(now) = binding_now(&e, &m.key) else {
+                continue;
+            };
+            let built_in = clean_binding(&m.default).unwrap_or_else(|| m.default.clone());
+            if now != built_in {
+                changed.push((m.key.clone(), now));
+            }
+        }
+        for key in &c.ini_only {
+            if let Some(now) = binding_now(&e, key) {
+                changed.push((key.clone(), now));
+            }
+        }
+    }
+    out.push(report_line("Keys changed from the layout", &changed));
+    out
+}
+
 /// The line on the PC an export came from: the card and its memory, the processor and the
 /// memory, as the launcher read them; no paths, no names of the player's devices.
 pub(crate) fn pc_line(system: &crate::system::SystemInfo, build: Option<&str>) -> String {

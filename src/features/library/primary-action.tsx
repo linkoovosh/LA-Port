@@ -1,4 +1,4 @@
-import { Download, Play, RefreshCw, Square, Wrench } from "lucide-react"
+import { Download, Hourglass, Play, RefreshCw, Square, Wrench } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -51,15 +51,27 @@ export function actionState(p: Project, snap: Snapshot, name: (p: Project) => st
 /** Whether this run of the launcher said already that the RTX 50's driver is too old. */
 let oldDriverSaid = false
 
+/** The build whose long first start the player was told of before Play, in this run of the launcher. */
+let coldSaid = ""
+
 /**
  * Play: first the question how the player plays (gamepad or keyboard), unless they chose
  * not to be asked; their earlier answer is then already in the build's F10 menu file.
  */
-export async function startPlay(repo: string, driverSaid = false) {
+export async function startPlay(repo: string, driverSaid = false, coldOk = false) {
   // An RTX 50 on an NVIDIA driver older than 621: said once a run of the launcher, before Play.
   if (!driverSaid && !oldDriverSaid && oldRtx50Driver(useStore.getState().snap?.system)) {
     oldDriverSaid = true
     useStore.getState().open({ kind: "old_driver", repo })
+    return
+  }
+  // A build's first start on this PC prepares its shaders for minutes, the picture standing: said
+  // before Play, once a build, so the game is not closed as hung (a player of 0.49.0 did).
+  const linko = useStore.getState().snap?.linko
+  const project = useStore.getState().snap ? allProjects(useStore.getState().snap!).find((p) => p.repo === repo) : undefined
+  if (!coldOk && project?.kind === "release" && linko?.cold && coldSaid !== (linko.installed ?? "")) {
+    coldSaid = linko.installed ?? ""
+    useStore.getState().open({ kind: "cold_start", repo })
     return
   }
   const prefs = loadInputPrefs()
@@ -118,7 +130,8 @@ export function firstStartOfBuild(repo: string) {
   } catch {
     return
   }
-  if (last !== build) {
+  // (Not when the dialog before Play said it already: launcher/linko.rs `cold_start`.)
+  if (last !== build && coldSaid !== build) {
     toast.info(t("library.action.firstStart.title", { build }), {
       description: t("library.action.firstStart.text"),
       duration: 30_000,
@@ -191,6 +204,28 @@ export function PrimaryAction({ project: p }: { project: Project }) {
 }
 
 /** One quiet line under the main button: what it will do, or what it waits for. */
+/**
+ * Under Play, large, while the installed build has not reached the world on this PC
+ * (launcher/linko.rs `cold_start`): its first start prepares the shaders for minutes, the picture
+ * standing. Before Play and while the game runs, so the game is not closed as hung.
+ */
+export function ColdStartNote({ project: p }: { project: Project }) {
+  const t = useT()
+  const cold = useStore((s) => p.kind === "release" && p.installed && !!s.snap?.linko.cold)
+  const build = useStore((s) => s.snap?.linko.installed ?? "")
+  const running = useStore((s) => !!s.snap && s.snap.job.running && s.snap.job.repo === p.repo && s.snap.job.stage_kind === "playing")
+  if (!cold) return null
+  return (
+    <div role="status" className="mt-4 flex max-w-[640px] items-start gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3">
+      <Hourglass className="mt-0.5 size-5 shrink-0 text-warn" />
+      <div className="min-w-0 space-y-1">
+        <p className="text-body font-semibold text-fg">{running ? t("library.action.cold.running") : t("library.action.cold.title", { build })}</p>
+        <p className="text-secondary text-fg-2">{t("library.action.cold.text")}</p>
+      </div>
+    </div>
+  )
+}
+
 export function ActionNote({ project: p }: { project: Project }) {
   const t = useT()
   const job = useJob()!

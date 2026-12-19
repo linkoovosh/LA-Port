@@ -60,6 +60,12 @@ export default {
     needsTools: "Installing needs {tools}.",
     needsFiles: "Playing needs your own game files.",
     starting: "Starting…",
+    /** The note under Play while the build has not reached the world on this PC. */
+    cold: {
+      title: "First start of {build}: the shaders are prepared, about 8 minutes",
+      running: "First start: the game is preparing its shaders",
+      text: "The picture will stand with a count of pipelines across the top (“being made”). It is not hung: do not close the game until its menu opens. On a weak processor up to 25 minutes.",
+    },
     firstStart: {
       title: "First start of {build}: the game may build its shaders",
       text: "If a count runs across the top of the main menu, that is the shader build: after an update with new shaders it takes up to 15 to 25 minutes. Do not close the game, it is not hung. From the second start on it is quick.",

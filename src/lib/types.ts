@@ -420,6 +420,8 @@ export interface Snapshot {
     amd_ready: boolean
     /** The installed build's release ("v0.10"); null when none is installed. */
     installed: string | null
+    /** The installed build has not reached the world on this PC yet: its first start prepares the shaders, minutes of it. */
+    cold?: boolean
     /** The releases the player can choose among, newest first (empty until GitHub was asked). */
     versions: string[]
     /** The release chosen instead of the newest one; null: the newest. */

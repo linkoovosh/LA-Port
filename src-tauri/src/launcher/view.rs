@@ -54,6 +54,9 @@ struct LinkoView {
     ready: super::ready::Status,
     /// A new player's profile: the first-run screen (first_run.rs).
     first_run: bool,
+    /// The installed build has not reached the world on this PC yet: its first start prepares
+    /// the shaders (`linko::cold_start`).
+    cold: bool,
     /// The online is on (the online mod in and switched on).
     online: bool,
     /// The mods our servers allow are in and on (or turned off by the player).
@@ -606,6 +609,7 @@ impl App {
                 low_free: super::cleanup::LOW_FREE,
                 ready: super::ready::status(),
                 first_run: super::first_run::fresh_known(),
+                cold: project_installed(linko::REPO) && linko::cold_start(),
                 online: super::mods::online_on(),
                 defaults_ready: super::mods::defaults_ready(),
             },

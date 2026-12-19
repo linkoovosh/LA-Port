@@ -32,6 +32,13 @@ export default {
     to: "To",
   },
   importError: "The build couldn't be imported",
+  /** Before a build's first start on this PC (launcher/linko.rs `cold_start`). */
+  coldStart: {
+    title: "First start of {build}: about 8 minutes",
+    text: "The game prepares its shaders: the picture stands and a count of pipelines runs across the top (“being made”). It is not hung: do not close the game until its menu opens. On a weak processor it takes up to 25 minutes. From the second start on the game opens quickly.",
+    play: "Got it, start",
+    later: "Not now",
+  },
   oldDriver: {
     title: "Old graphics driver",
     text: "Old graphics driver ({version}): on RTX 50 the game hangs with it (device hung). Update the NVIDIA driver to 621.47 or newer, best with a \u201cClean installation\u201d.",
