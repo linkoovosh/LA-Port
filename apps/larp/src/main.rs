@@ -2,7 +2,8 @@
 //!
 //! Every command reads the user's own files and writes only to stdout or to
 //! the user's cache directory (outside the repository); `saves` also writes
-//! new save versions and backups into the data folders it is given.
+//! new save versions and backups into the data folders it is given, and
+//! `zip-logs` a new archive into the package's logs folder.
 
 mod agility;
 mod census;
@@ -25,6 +26,7 @@ mod shader_manifest;
 mod tdr_cmd;
 mod translate;
 mod weather;
+mod ziplogs;
 
 use std::path::PathBuf;
 
@@ -264,6 +266,12 @@ enum Command {
     /// Show the paths the environment gives (`LARP_GAME_DIR`,
     /// `LARP_CACHE_DIR`, `LARP_DATA_DIR`) and check them.
     Config,
+    /// Bundle the latest logs and settings into a ZIP. Review it for personal information before sharing.
+    ZipLogs {
+        /// The active play log when the launcher writes it outside the package.
+        #[arg(long)]
+        play_log: Option<PathBuf>,
+    },
     /// Put NVIDIA's shader heap setting into this program's driver profile
     /// (`larp-gpu` `nvprofile.rs`). Exit code 0 set, 1 failed, 2 needs
     /// administrator rights, 3 nothing to do here.
@@ -442,6 +450,7 @@ fn main() -> Result<()> {
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
         Command::Config => show_config(),
+        Command::ZipLogs { play_log } => ziplogs::run(play_log.as_deref()),
         Command::Saves { command } => saves_cmd::run(command),
         Command::Nvprofile => {
             let status = larp_hle::nvprofile::command();
