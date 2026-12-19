@@ -155,9 +155,11 @@ mod tests {
     }
 
     /// A picture painted for one output is not given for another, which is noted for the next.
-    /// (The output asked for is one for all of the process: no other test asks.)
+    /// (The output asked for is one for all of the process: the test that shows the corner's
+    /// picture paints for it too, so the two take turns.)
     #[test]
     fn a_picture_is_given_for_the_output_it_was_painted_for() {
+        let _corner = super::super::perf::CORNER_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let painted_for = output();
         let painter = small(&sample()).painter();
         let other = (painted_for.0 + 640, painted_for.1 + 360);
