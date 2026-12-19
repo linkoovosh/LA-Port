@@ -166,6 +166,11 @@ pub(crate) fn model_lookup(image: &str) -> Option<&'static ModelLookup> {
     image_of_build(image, BUILD_1_0_2_1).then_some(&MODEL_LOOKUP)
 }
 
+/// Whether `image` is the title's image of 1.0.2.1, as the loader names it.
+pub(crate) fn is_title_1_0_2_1(image: &str) -> bool {
+    image_of_build(image, BUILD_1_0_2_1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

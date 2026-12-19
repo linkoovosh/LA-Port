@@ -483,17 +483,19 @@ fn sse4a(code: &[u8], xmm: &mut [M128A; 16]) -> Option<usize> {
 }
 
 /// LinkoArts: the recoveries below left to end the run as before, by their
-/// switches (`LARP_SCRIPT_FAULT=1`, `LARP_ENTITY_FAULT=1`). Read where the
+/// switches (`LARP_SCRIPT_FAULT=1`, `LARP_ENTITY_FAULT=1`, `LARP_STREAM_BREAK=1`). Read where the
 /// handlers are installed ([`report_crashes`]): the handler reads no
 /// environment, which takes memory.
 static SCRIPT_FAULT_ENDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ENTITY_FAULT_ENDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STREAM_BREAK_ENDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn read_recovery_switches() {
     use std::sync::atomic::Ordering::Relaxed;
     let ends = |name: &str| std::env::var(name).is_ok_and(|v| v.trim() == "1");
     SCRIPT_FAULT_ENDS.store(ends("LARP_SCRIPT_FAULT"), Relaxed);
     ENTITY_FAULT_ENDS.store(ends("LARP_ENTITY_FAULT"), Relaxed);
+    STREAM_BREAK_ENDS.store(ends("LARP_STREAM_BREAK"), Relaxed);
 }
 
 /// Where a script call the title made is ended, when [`script_call_end`] says so.
@@ -710,6 +712,61 @@ unsafe fn past_entity_without_model(info: *mut EXCEPTION_POINTERS) -> bool {
     true
 }
 
+/// LinkoArts: the title's own streaming deadlock check breaks into the debugger and, past it,
+/// only returns: `int3` at +0x2279daa of the 1.0.2.1 image, then `jmp` to the function's
+/// epilogue. It fires while the title holds the game for the streaming around a point and its
+/// pool was refused at the highest pressure with the requests unmoved since its last look.
+/// Every `+0x2279daa` crash in players' logs on LinkoArts 0.48.x (14 of them) was that break;
+/// with no debugger it ends the process. Here the thread steps over it and the check returns
+/// as if no debugger were there, so the title goes on waiting for its streaming. Said at the
+/// 1st, 2nd, 4th, 8th... time. `LARP_STREAM_BREAK=1` leaves the break to end the run as
+/// before. Takes no memory from a heap, as [`past_script_null_pointer`].
+///
+/// # Safety
+/// `info` is the exception being dispatched, non-null with its record and context.
+unsafe fn past_streaming_deadlock_break(info: *mut EXCEPTION_POINTERS) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    static STEPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // SAFETY: by the contract.
+    let (record, context) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    let rip = context.Rip as usize;
+    if record.ExceptionCode != EXCEPTION_BREAKPOINT || rip != record.ExceptionAddress as usize || STREAM_BREAK_ENDS.load(Relaxed)
+    {
+        return false;
+    }
+    let Some((base, name)) = module_at(rip) else {
+        return false;
+    };
+    if !streaming_deadlock_break(crate::hooks::is_title_1_0_2_1(name.as_str()), rip.wrapping_sub(base)) {
+        return false;
+    }
+    // SAFETY: the breakpoint's own byte, which the CPU just fetched.
+    if unsafe { *(rip as *const u8) } != 0xCC {
+        return false;
+    }
+    context.Rip += 1;
+    let n = STEPPED.fetch_add(1, Relaxed) + 1;
+    if n.is_power_of_two() {
+        let mut said = Text::<600>::new();
+        let _ = write!(
+            said,
+            "larp: the title's streaming deadlock check broke at {name}+{STREAM_BREAK_RVA:#x} ({n} so far): stepped \
+             over, the title goes on waiting for its streaming (LARP_STREAM_BREAK=1 ends the run there instead)"
+        );
+        report_line(&mut SehStderr, said.as_str());
+    }
+    true
+}
+
+/// Where the 1.0.2.1 image's streaming deadlock check breaks ([`past_streaming_deadlock_break`]).
+const STREAM_BREAK_RVA: usize = 0x2279daa;
+
+/// Whether a breakpoint at `rva` of a module that is (`title`) or is not the 1.0.2.1 image is
+/// the streaming deadlock check's.
+fn streaming_deadlock_break(title: bool, rva: usize) -> bool {
+    title && rva == STREAM_BREAK_RVA
+}
+
 pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
     // A fault inside the heap-corruption report (its unwind reading a
     // damaged frame) must not enter recovery, emulation or another report.
@@ -744,6 +801,10 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
     }
     // SAFETY: as above.
     if unsafe { past_entity_without_model(info) } {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
+    // SAFETY: as above.
+    if unsafe { past_streaming_deadlock_break(info) } {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     if is_fatal(fault.ExceptionCode) {
@@ -2628,6 +2689,26 @@ mod script_call_tests {
         let mut m = Memory::of_a_script_call(base, rsp, thread);
         m.0.retain(|(at, _)| *at != rsp + 0x58);
         assert!(end_of(&m, base, 0x3de5030, rsp, 0, 0x2c).is_none());
+    }
+}
+
+#[cfg(test)]
+mod stream_break_tests {
+    use super::*;
+
+    /// Only the 1.0.2.1 image's own check is stepped over: the same offset of another module,
+    /// or another breakpoint of the title, ends the run as any assertion does.
+    #[test]
+    fn only_the_titles_streaming_check_is_stepped_over() {
+        let title = crate::hooks::is_title_1_0_2_1("larp-image-b99f876b74d4a77f.dll");
+        assert!(title);
+        assert!(streaming_deadlock_break(title, 0x2279daa));
+        assert!(!streaming_deadlock_break(title, 0x2279dab));
+        assert!(!streaming_deadlock_break(title, 0x3de9bab));
+        let other = crate::hooks::is_title_1_0_2_1("larp-image-0000000000000000.dll");
+        assert!(!other);
+        assert!(!streaming_deadlock_break(other, 0x2279daa));
+        assert!(!streaming_deadlock_break(crate::hooks::is_title_1_0_2_1("d3d12.dll"), 0x2279daa));
     }
 }
 
