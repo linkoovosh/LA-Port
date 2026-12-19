@@ -1,4 +1,4 @@
-import { Download, FolderOpen, History, Star, Trash2, Upload } from "lucide-react"
+import { Download, FolderOpen, Gamepad2, History, Star, Trash2, Upload } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -21,6 +21,9 @@ export function SavesTab({ project: p }: { project: Project }) {
   const t = useT()
   const busy = useStore((s) => s.snap!.job.running || s.snap!.active_builds > 0)
   const folder = useStore((s) => s.snap!.settings.saves_dir)
+  // The online launcher: the single-player launcher's save on this PC, to take as a checkpoint.
+  const online = useStore((s) => s.snap!.brand.edition === "mp")
+  const spSaves = useStore((s) => !!s.snap!.brand.sp_saves)
   const [list, setList] = useState<SavesList | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
   // The entry waiting for its second click on Delete.
@@ -62,6 +65,13 @@ export function SavesTab({ project: p }: { project: Project }) {
     const name = await run<string>({ type: "import_save_zip", path })
     if (name) {
       toast.success(t("linko.saves.import.imported", { name }))
+      void load()
+    }
+  }
+  const importSp = async () => {
+    const name = await run<string>({ type: "import_sp_saves" })
+    if (name) {
+      toast.success(t("linko.saves.fromSp.imported", { name }))
       void load()
     }
   }
@@ -141,6 +151,13 @@ export function SavesTab({ project: p }: { project: Project }) {
             <Download /> {t("linko.saves.import.button")}
           </Button>
         </Row>
+        {online && (
+          <Row label={t("linko.saves.fromSp.title")} hint={spSaves ? t("linko.saves.fromSp.hint") : t("linko.saves.fromSp.none")}>
+            <Button size="sm" disabled={!spSaves || busy} onClick={() => void importSp()}>
+              <Gamepad2 /> {t("linko.saves.fromSp.button")}
+            </Button>
+          </Row>
+        )}
       </Group>
 
       <Group title={t("linko.saves.list.title")} description={t("linko.saves.list.useHint")}>

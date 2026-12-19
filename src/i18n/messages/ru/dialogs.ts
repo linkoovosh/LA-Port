@@ -46,6 +46,7 @@ export default {
     playAnyway: "Играть всё равно",
   },
   firstRun: {
+    murchatSignIn: { title: "Вход через MurCHAT", done: "Вы вошли как {name}" },
     eyebrow: "Добро пожаловать",
     title: "Всё скачается само",
     description: "Покажите лаунчеру папку игры — остальное он скачает и поставит сам. Готово {done} из {all}.",

@@ -104,6 +104,8 @@ struct BrandView {
     /// The online launcher, for the single-player one: `installed` (on this PC), `available` (it
     /// has a release to download) or `soon` (it is not out yet).
     online_launcher: &'static str,
+    /// The online launcher: the single-player launcher has a save on this PC to import.
+    sp_saves: bool,
 }
 
 #[derive(Serialize)]
@@ -501,6 +503,7 @@ impl App {
                 other_edition: brand::other_edition().is_some(),
                 online: super::solo::online(),
                 online_kept: super::solo::kept(),
+                sp_saves: linko::sp_save_folder().is_some(),
                 online_launcher: if brand::other_edition().is_some() {
                     "installed"
                 } else if crate::updater::online_release().is_some() {

@@ -6,7 +6,7 @@ import { Dialog } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Segmented } from "@/components/ui/segmented"
 import { Spinner } from "@/components/ui/spinner"
-import { firstStartOfBuild, playNow, startPlay } from "@/features/library/primary-action"
+import { firstStartOfBuild, playNow, signIn, startPlay } from "@/features/library/primary-action"
 import { ResponsibilityDialog } from "@/features/shared/responsibility"
 import { formatBytes, formatList, useT } from "@/i18n"
 import { openUrl, pickFile, pickFolder, saveFile } from "@/lib/api"
@@ -443,6 +443,29 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   // The single-player launcher has no online and no RP pack: those steps and the MurCHAT hint are the RP/MP launcher's.
   // (A single-player launcher that keeps the online part has them.)
   const sp = !(snap.brand.online ?? snap.brand.edition !== "sp")
+  // The online launcher plays with a MurCHAT account only: signing in is a step of its own, second.
+  const mp = snap.brand.edition === "mp"
+  const mur = snap.murchat
+  const signedIn = mur?.state === "on" && !!mur.me
+  const murState = ["waiting", "asking", "not_signed_in"].includes(mur?.state ?? "") ? mur!.state : "off"
+  const signInStep = {
+    done: signedIn,
+    busy: mur?.state === "asking",
+    title: t("dialogs.firstRun.murchatSignIn.title"),
+    detail: signedIn ? t("dialogs.firstRun.murchatSignIn.done", { name: `${mur!.me!.name}#${mur!.me!.tag}` }) : t(`library.note.signIn.${murState}` as never),
+    extra: !signedIn && (
+      <>
+        {murState === "waiting" && (
+          <Button size="sm" variant="ghost" onClick={() => void openUrl(MURCHAT_URL)}>
+            <ExternalLink /> {t("library.note.signIn.get")}
+          </Button>
+        )}
+        <Button size="sm" onClick={() => void signIn()}>
+          {t("library.action.signIn")}
+        </Button>
+      </>
+    ),
+  }
   const every: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode; online?: boolean }[] = [
     {
       done: snap.files.ok,
@@ -517,6 +540,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
             : t("dialogs.firstRun.waiting"),
     },
   ]
+  if (mp) every.splice(1, 0, signInStep)
   const steps = every.filter((s) => !(sp && s.online))
   const done = steps.filter((s) => s.done).length
   const all = done === steps.length
@@ -570,7 +594,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
           </Button>
         </div>
       )}
-      {snap.files.ok && !sp && (
+      {snap.files.ok && !sp && !mp && (
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2">
           <p className="min-w-0 flex-1 text-secondary text-fg-2">{t("dialogs.firstRun.murchat")}</p>
           <Button size="sm" variant="ghost" onClick={() => void openUrl(MURCHAT_URL)}>

@@ -714,6 +714,14 @@ export default {
   },
   /** The Saves tab (src/features/library/saves-tab.tsx). */
   saves: {
+    /** The online launcher: the single-player launcher's save as a checkpoint (launcher/actions.rs ImportSpSaves). */
+    fromSp: {
+      title: "Save from the single-player launcher",
+      hint: "Takes the save the single-player LinkoArts Launcher on this PC continues from and puts it here as a checkpoint of its own. Your saves here stay as they are; to play from it, press “Make current” in the list below.",
+      none: "The single-player LinkoArts Launcher on this PC has not saved yet: there is nothing to take.",
+      button: "Take from single player",
+      imported: "The single-player launcher's save is added: “{name}” in the list below.",
+    },
     tab: "Saves",
     folder: "Open the saves folder",
     current: {

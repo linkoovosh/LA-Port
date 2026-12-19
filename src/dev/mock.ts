@@ -454,7 +454,7 @@ function snapshot(): Snapshot {
     version: promo ? "0.7.14" : "0.1.0",
     locale,
     notice_accepted: state.notice,
-    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
+    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), sp_saves: !params.has("sp"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
     // `?solo=1`: the build alone, as most players see it.
     list: { status: "ready", error: null, items: [project(locale)] },
     custom: state.other ? [other()] : [],
@@ -556,6 +556,8 @@ async function act(a: Action): Promise<unknown> {
     case "keep_online":
       params.set("kept", "1")
       break
+    case "import_sp_saves":
+      return "Single player 2026-12-19 21-05-07"
     case "select":
       state.selected = a.repo ?? REPO
       break
@@ -750,7 +752,14 @@ async function act(a: Action): Promise<unknown> {
     }
     case "murchat": {
       const m = state.murchat
-      if (a.what === "connect") Object.assign(m, { wanted: true, state: "asking" })
+      if (a.what === "connect") {
+        Object.assign(m, { wanted: true, state: "asking" })
+        // The player allows the launcher in MurCHAT a moment later.
+        setTimeout(() => {
+          Object.assign(m, { state: "on", me: { name: "Linko", tag: "0001", handle: "Linko", avatar: PAW } })
+          changed()
+        }, 1500)
+      }
       if (a.what === "disconnect") Object.assign(m, { wanted: false, state: "off", me: null, friends: [] })
       if (a.what === "nick") m.use_nick = Boolean(a.on)
       if (a.what === "invite") for (const f of m.friends) if (a.ids?.includes(f.id)) f.invite = "sent"

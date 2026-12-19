@@ -469,6 +469,9 @@ pub(crate) enum Action {
     /// The player plays online: the online part stays in this single-player launcher until the
     /// online launcher is out (`solo.rs`).
     KeepOnline,
+    /// The online launcher: the single-player launcher's save, taken as a checkpoint of its own
+    /// ("Single player <date>"), never over the saves it has. Returns the checkpoint's name.
+    ImportSpSaves,
     /// Clears the old shader caches (`storage::clear_stale`): the drivers' files and the caches of
     /// builds no longer played, not written for two weeks. Returns the bytes freed.
     ClearStaleCaches,
@@ -1388,6 +1391,26 @@ impl App {
             Action::KeepOnline => {
                 super::solo::keep()?;
                 Value::Null
+            }
+            Action::ImportSpSaves => {
+                refuse_while_job(self.job_running().0)?;
+                let source = linko::sp_save_folder().ok_or(msg_str!(
+                    "The single-player launcher has no saves on this PC."
+                ))?;
+                let secs = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                // "2026-12-19T21:05:07Z" -> "Single player 2026-12-19 21-05-07" (UTC).
+                let when = super::murchat::iso_time(secs)
+                    .trim_end_matches('Z')
+                    .replace('T', " ")
+                    .replace(':', "-");
+                let name = format!("Single player {when}");
+                let root = workspace().join("checkpoints");
+                saves::checkpoint(&root, &name, &source)
+                    .map_err(|error| msg!("Could not import the save: {error}"))?;
+                json!(name)
             }
             Action::ClearStaleCaches => {
                 // The game holds its own caches' files while it runs; the old ones are not its,

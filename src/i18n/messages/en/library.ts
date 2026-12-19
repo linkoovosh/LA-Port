@@ -50,6 +50,7 @@ export default {
   },
   /** The main button (primary-action.tsx). */
   action: {
+    signIn: "Sign in with MurCHAT",
     waiting: "Waiting",
     setUp: "Set up",
     install: "Install",
@@ -77,6 +78,14 @@ export default {
   },
   /** The line under the main button. */
   note: {
+    /** The online launcher plays with a MurCHAT account only: what to do, by MurCHAT's link. */
+    signIn: {
+      off: "The online launcher plays with a MurCHAT account only: press “Sign in with MurCHAT”.",
+      waiting: "Open MurCHAT on this PC and sign in: the launcher connects by itself",
+      asking: "MurCHAT asks whether to allow LinkoArts Launcher: answer in its window.",
+      not_signed_in: "Sign in to your account in MurCHAT: the launcher connects by itself.",
+      get: "Get MurCHAT",
+    },
     viewLog: "View log",
     waitingFor: "Waiting for {name} to finish.",
     waitingForJob: "Waiting for the current job to finish.",

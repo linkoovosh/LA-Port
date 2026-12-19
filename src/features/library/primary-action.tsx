@@ -1,9 +1,11 @@
-import { Download, Hourglass, Play, RefreshCw, Square, Wrench } from "lucide-react"
+import { Download, ExternalLink, Hourglass, MessageCircle, Play, RefreshCw, Square, Wrench } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { formatList, t, Trans, useT } from "@/i18n"
 import { shortCommit, shortStage } from "@/lib/format"
+import { openUrl } from "@/lib/api"
+import { MURCHAT_URL } from "@/lib/links"
 import { allProjects, run, useAlias, useJob, useStore } from "@/lib/store"
 import { useShallow } from "zustand/react/shallow"
 import type { ModsView, PlayNext, Project, Snapshot } from "@/lib/types"
@@ -18,6 +20,8 @@ export type ActionState =
   /** `other`: the name of the project the job is for; null when it isn't one in the list. */
   | { kind: "waiting"; other: string | null }
   | { kind: "setup"; reason: string }
+  /** The online launcher plays with a MurCHAT account only: `state` is MurCHAT's link (off, waiting, asking, not_signed_in, revoked, denied). */
+  | { kind: "signin"; state: string }
   | { kind: "install" }
   | { kind: "update" }
   | { kind: "play" }
@@ -45,7 +49,17 @@ export function actionState(p: Project, snap: Snapshot, name: (p: Project) => st
   if (snap.active_builds > 0) return { kind: "waiting", other: null }
   if (!p.runnable) return { kind: "nothing" }
   if (needsFiles) return { kind: "setup", reason: t("library.action.needsFiles") }
+  // The online launcher (edition `mp`) plays with a MurCHAT account only (the owner's word of 19 Dec 2026).
+  if (p.kind === "release" && snap.brand.edition === "mp" && !(snap.murchat?.state === "on" && snap.murchat.me)) {
+    return { kind: "signin", state: snap.murchat?.state ?? "off" }
+  }
   return { kind: "play" }
+}
+
+/** "Sign in with MurCHAT": the link is asked for (MurCHAT then asks the player once to allow the launcher). */
+export async function signIn() {
+  await run({ type: "murchat", what: "connect" })
+  await useStore.getState().refresh()
 }
 
 /** Whether this run of the launcher said already that the RTX 50's driver is too old. */
@@ -170,6 +184,12 @@ export function PrimaryAction({ project: p }: { project: Project }) {
           <Wrench /> {t("library.action.setUp")}
         </Button>
       )
+    case "signin":
+      return (
+        <Button variant="primary" size="lg" onClick={() => void signIn()}>
+          <MessageCircle /> {t("library.action.signIn")}
+        </Button>
+      )
     case "install":
       return (
         <Button variant="primary" size="lg" onClick={() => requestInstall(p)}>
@@ -247,6 +267,14 @@ export function ActionNote({ project: p }: { project: Project }) {
       break
     case "setup":
       text = state.reason
+      break
+    case "signin":
+      text = (
+        <>
+          {t(`library.note.signIn.${["waiting", "asking", "not_signed_in"].includes(state.state) ? state.state : "off"}` as never)}
+          {state.state === "waiting" && <> · {link(<span className="inline-flex items-center gap-1"><ExternalLink className="size-3.5" /> {t("library.note.signIn.get")}</span>, () => void openUrl(MURCHAT_URL))}</>}
+        </>
+      )
       break
     case "install":
       text = p.kind === "release" ? t("linko.own.installNote") : t("library.note.install")

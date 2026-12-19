@@ -275,5 +275,7 @@
   "That copy of the key layout is not there any more.": "Этой копии раскладки уже нет.",
   "Kerosene cannot take the key {code} as a hotkey: it takes F1-F12, the letters but W, A, S and D, the digits, Home, End, Page Up, Page Down and a few others.": "Kerosene не берёт клавишу {code}: подходят F1–F12, буквы кроме W, A, S и D, цифры, Home, End, Page Up, Page Down и ещё несколько.",
   "The nitro cannot be held on the key {code}: choose a key of the keyboard other than Esc and F1-F12.": "Нитро нельзя повесить на клавишу {code}: выберите клавишу клавиатуры, кроме Esc и F1–F12.",
-  "The nitro cannot be on E: at the wheel E gets out of the car, and it is an RP place's action.": "Нитро нельзя повесить на E: за рулём E высаживает из машины, а на РП это действие у мест."
+  "The nitro cannot be on E: at the wheel E gets out of the car, and it is an RP place's action.": "Нитро нельзя повесить на E: за рулём E высаживает из машины, а на РП это действие у мест.",
+  "Sign in with MurCHAT first: the online launcher plays with a MurCHAT account only. Open MurCHAT on this PC, sign in and allow LinkoArts Launcher.": "Сначала войдите через MurCHAT: онлайн-лаунчер играет только с аккаунтом MurCHAT. Откройте MurCHAT на этом ПК, войдите и разрешите LinkoArts Launcher.",
+  "The single-player launcher has no saves on this PC.": "У одиночного лаунчера нет сохранений на этом ПК."
 }

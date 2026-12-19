@@ -64,7 +64,7 @@ export function Sidebar() {
         {!screenshot && sp && <OnlineLauncher />}
         {!screenshot && !sp && (
           <Button variant="ghost" size="sm" className="w-full justify-start gap-3 px-2" title={t("linko.edition.toSpHint")} onClick={() => void other()}>
-            <Gamepad2 className="size-4!" /> {t("linko.edition.toSp")}
+            <Gamepad2 className="size-4!" /> <span className="min-w-0 truncate">{t("linko.edition.toSp")}</span>
           </Button>
         )}
         {!screenshot && (

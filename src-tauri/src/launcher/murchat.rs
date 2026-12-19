@@ -328,7 +328,9 @@ fn load() -> (bool, bool, String, String) {
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(Value::Null);
     (
-        v["wanted"].as_bool().unwrap_or(false),
+        // The online launcher plays with the MurCHAT account only (the owner's word of
+        // 19 Dec 2026): it links by itself at its first start, and MurCHAT asks the player once.
+        v["wanted"].as_bool().unwrap_or(!crate::brand::SP),
         v["use_nick"].as_bool().unwrap_or(true),
         match v["reports"].as_str() {
             Some(r @ ("always" | "never")) => r.to_owned(),
@@ -1722,7 +1724,7 @@ fn f10_text(link: &Link, lobby: Option<&str>) -> String {
 // Crash reports, only with the player's yes.
 
 /// `secs` since 1970 as ISO 8601 in UTC ("2026-12-09T23:41:05Z").
-fn iso_time(secs: u64) -> String {
+pub(crate) fn iso_time(secs: u64) -> String {
     let (days, rest) = ((secs / 86_400) as i64, secs % 86_400);
     // Days to a civil date (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -2396,6 +2398,12 @@ pub(crate) fn game_token(server: &str, wait: Duration) -> Result<GameToken, Stri
     }
     with(|l| l.game_problem = "timeout".into());
     Err("timeout".into())
+}
+
+/// Whether a MurCHAT account is signed in here: the link is on and MurCHAT said who the player
+/// is. The online launcher plays only so (`launcher.rs`, Play).
+pub(crate) fn signed_in() -> bool {
+    with(|l| l.state == "on" && l.me.is_some())
 }
 
 /// Whether the launcher is linked with MurCHAT now, and why the last game token was refused

@@ -814,6 +814,17 @@ pub(crate) fn take_saves() -> Option<String> {
     }
 }
 
+/// The single-player launcher's save the next start of it continues, for the online launcher to
+/// take it (the owner's word of 19 Dec 2026: "import of saves from SP"). None in the
+/// single-player launcher, or when it has none on this PC.
+pub(crate) fn sp_save_folder() -> Option<PathBuf> {
+    if brand::SP {
+        return None;
+    }
+    let name = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
+    crate::saves::save_folder(&data_base().join(name))
+}
+
 /// The SP edition's stable build: the tag its channel named last (kept in the workspace), else
 /// the one it was made with.
 pub(crate) fn sp_stable_tag() -> String {

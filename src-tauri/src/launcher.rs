@@ -5101,6 +5101,14 @@ fn play(
             .push("Checking the mods for newer versions...".into());
         // A background pass at work (ready.rs) is waited for: it may be putting a mod or the RP
         // pack in place.
+        // The online launcher plays with a MurCHAT account only (the owner's word of 19 Dec 2026):
+        // the window offers "Sign in with MurCHAT" instead of Play until one is signed in.
+        if !brand::SP && !murchat::signed_in() {
+            return Err(msg_str!(
+                "Sign in with MurCHAT first: the online launcher plays with a MurCHAT account only. Open MurCHAT on this PC, sign in and allow LinkoArts Launcher."
+            )
+            .into());
+        }
         ready::wait_idle(&|line| job.lock().unwrap().log.push(line));
         ready::started();
         let notes = mods::update_before_play();

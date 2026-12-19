@@ -315,7 +315,7 @@ export interface Snapshot {
   /** The language the launcher's messages in this snapshot are in (src/i18n/locales.ts). */
   locale: string
   notice_accepted: boolean
-  brand: { name: string; team: string; site: string; site_label: string; source: string; platform: "windows" | "macos" | string; /** `sp`: the single-player launcher, the one every player has; `mp`: the online launcher (multiplayer, RP, MurCHAT). */ edition?: "sp" | "mp"; /** The other edition was started on this PC. */ other_edition?: boolean; /** This launcher has the online part: the online launcher, and a single-player one whose player was playing online before the two were split. */ online?: boolean; /** That single-player case: the online part is here only until the online launcher is out. */ online_kept?: boolean; /** The online launcher, for the single-player one: on this PC, with a release to download, or not out yet. */ online_launcher?: "installed" | "available" | "soon" }
+  brand: { name: string; team: string; site: string; site_label: string; source: string; platform: "windows" | "macos" | string; /** `sp`: the single-player launcher, the one every player has; `mp`: the online launcher (multiplayer, RP, MurCHAT). */ edition?: "sp" | "mp"; /** The other edition was started on this PC. */ other_edition?: boolean; /** This launcher has the online part: the online launcher, and a single-player one whose player was playing online before the two were split. */ online?: boolean; /** That single-player case: the online part is here only until the online launcher is out. */ online_kept?: boolean; /** The online launcher, for the single-player one: on this PC, with a release to download, or not out yet. */ online_launcher?: "installed" | "available" | "soon"; /** The online launcher: the single-player launcher has a save on this PC to import. */ sp_saves?: boolean }
   list: { status: "loading" | "error" | "ready"; error: string | null; items: Project[] }
   custom: Project[]
   selected: string | null
@@ -929,6 +929,7 @@ export type Action =
   | { type: "clear_stale_caches" }
   | { type: "open_other_edition" }
   | { type: "keep_online" }
+  | { type: "import_sp_saves" }
   | { type: "set_cache_autoclean"; on: boolean }
   | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }
