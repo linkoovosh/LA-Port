@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "build": "0.48.35",
+  "runner": "runner/LinkoArts-VI.exe",
+  "args": [
+    "run",
+    "{game}",
+    "--console",
+    "series-s",
+    "--execute"
+  ],
+  "cache": "cache-larp-030",
+  "data": "data-coolfox",
+  "nvidia": "nvidia-sdk/Streamline/bin/x64",
+  "steps": [
+    {
+      "set": {
+        "VICTORY_CONTROLS": "mnk",
+        "VICTORY_PROMPTS": "keys",
+        "VICTORY_MOUSE_CAMERA": "direct",
+        "VICTORY_KEYBOARD_DRIVING": "1",
+        "VICTORY_VEHICLE_AUTO_CENTER": "0",
+        "VICTORY_FLIGHT_MOUSE": "1",
+        "VICTORY_DISPLAY_MODE": "borderless",
+        "VICTORY_PRELOAD_THREADS": "high"
+      }
+    },
+    {
+      "when": {
+        "dlss": [
+          "quality",
+          "balanced",
+          "performance"
+        ]
+      },
+      "set": {
+        "VICTORY_UPSCALER": "dlss",
+        "VICTORY_DLSS_PATH": "{nvidia_dir}",
+        "VICTORY_STREAMLINE_DIR": "{nvidia_dir}"
+      }
+    },
+    {
+      "when": {
+        "dlss": "quality"
+      },
+      "set": {
+        "VICTORY_UPSCALER_SCALE": "0.667"
+      }
+    },
+    {
+      "when": {
+        "dlss": "balanced"
+      },
+      "set": {
+        "VICTORY_UPSCALER_SCALE": "0.58"
+      }
+    },
+    {
+      "when": {
+        "dlss": "performance"
+      },
+      "set": {
+        "VICTORY_UPSCALER_SCALE": "0.5"
+      }
+    },
+    {
+      "when": {
+        "dlss": "off"
+      },
+      "set": {
+        "VICTORY_UPSCALER": "off"
+      }
+    },
+    {
+      "when": {
+        "dlss": [
+          "quality",
+          "balanced",
+          "performance"
+        ],
+        "framegen": "on"
+      },
+      "set": {
+        "VICTORY_FRAME_GENERATION": "2x"
+      }
+    },
+    {
+      "when": {
+        "memory": "all"
+      },
+      "set": {
+        "VICTORY_TEXTURE_DETAIL": "1"
+      }
+    }
+  ]
+}
