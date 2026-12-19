@@ -321,10 +321,17 @@ pub fn status() -> String {
     if !crate::dlss::on() {
         return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
     }
+    // LinkoArts: what the display holds the count to is what runs (`fitted_most`; with
+    // `LARP_FG_ANY_RATE=1` or an unknown refresh nothing is held and this changes nothing).
+    let (most, held) = held_by_display(asked, most, fitted_most());
     let count = asked.min(most);
     let active = (running(), generated_each()) == (Some(generator), count);
     if generator == Generator::Dlss {
-        return dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+        let mut said = dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+        if held {
+            said.push_str(HELD_BY_DISPLAY);
+        }
+        return said;
     }
     let mut said = if active {
         format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version())
@@ -334,7 +341,20 @@ pub fn status() -> String {
     if asked > most {
         said.push_str(&format!(" Its most is {}x.", most + 1));
     }
+    if held {
+        said.push_str(HELD_BY_DISPLAY);
+    }
     said
+}
+
+/// LinkoArts: said in the menu's status when the count is below what was asked for and
+/// offered because the display shows no more ([`fit`]).
+const HELD_BY_DISPLAY: &str = " Fitted to the display's refresh.";
+
+/// `most`, what the generator offers, within `fitted`, what the display holds the count to;
+/// and whether that is what keeps the count below what was `asked` for.
+fn held_by_display(asked: u32, most: u32, fitted: u32) -> (u32, bool) {
+    (most.min(fitted), fitted < asked.min(most))
 }
 
 /// The version of FSR frame generation that runs: the one AMD's runtime
@@ -351,6 +371,12 @@ fn asked() -> u32 {
     ASKED.load(Relaxed)
 }
 
+/// LinkoArts: the frames asked to be generated to each of the title's (0: off), as asked,
+/// whether or not a generator can make them (`crate::list::thin`'s frame-generation gate).
+pub(crate) fn asked_count() -> u32 {
+    asked()
+}
+
 /// The generator asked for, and the count asked for within what it offers.
 /// For XeSS, 0 (FSR's, which turns the layer's generation off): that is
 /// Intel's swap chain (`crate::xefg`), taken at startup, and the layer's
@@ -361,8 +387,200 @@ fn wanted() -> (Generator, u32) {
     }
     let generator = chosen();
     match OFFERED[generator.index()].get() {
-        Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most))),
+        // (LinkoArts: within what the display shows too, `fitted_most`.)
+        Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most)).min(fitted_most())),
         _ => (generator, 0),
+    }
+}
+
+/// LinkoArts: the most frames generated to each of the title's to start with: what the display
+/// shows while the title makes 20 frames a second, which is where most players' titles are. A
+/// picture past the display's refresh is not shown but takes the title's frames (a player's RTX
+/// 5070 Ti on 60 Hz: 3x left 15 played against 43 without generation); starting from 30 a
+/// second held slow titles on 60-75 Hz displays to 2x for nothing (16 played either way, a third
+/// fewer shown). [`fit`] then moves it by what the title makes. At least 1 (2x, asked);
+/// `LARP_FG_ANY_RATE=1` or an unknown refresh leaves the count as asked (`u32::MAX`).
+///
+/// It holds the layer's generators, whose count is taken at each present: DLSS (1 to 3
+/// generated) and FSR (1, the least, so nothing is ever taken from it). Intel's swap chain
+/// (`crate::xefg`) sets its count once, when it is made, and is left as asked.
+fn display_most() -> u32 {
+    static MOST: OnceLock<u32> = OnceLock::new();
+    *MOST.get_or_init(|| {
+        if crate::guards::off_unless_on("LARP_FG_ANY_RATE") {
+            return u32::MAX;
+        }
+        display_refresh().map_or(u32::MAX, generated_for_refresh)
+    })
+}
+
+/// The generated count a display of `hz` leaves the title 20 frames a second at, at least 1.
+fn generated_for_refresh(hz: u32) -> u32 {
+    (hz / 20).saturating_sub(1).max(1)
+}
+
+/// LinkoArts: the most generated now, as [`fit`] last left it (0: not moved yet,
+/// [`display_most`]).
+static FITTED: AtomicU32 = AtomicU32::new(0);
+
+fn fitted_most() -> u32 {
+    match FITTED.load(Relaxed) {
+        0 => display_most(),
+        n => n,
+    }
+}
+
+/// LinkoArts: one step of fitting the count to the display, from the title's frames a second
+/// `fps` over the last window at `now` generated, the display's `hz`, and `asked` (what was
+/// asked for within what the generator offers). Down one when the title is held at the refresh
+/// (its frames a second at 92 % of `hz / (now + 1)` or more: pictures past the refresh are
+/// taking its frames), up one when one more fits with room (`fps * (now + 2)` at most 85 % of
+/// `hz`). The two never meet, so it does not swing. None: as it is.
+fn fit_step(fps: f64, now: u32, asked: u32, hz: u32) -> Option<u32> {
+    if now == 0 || hz == 0 {
+        return None;
+    }
+    let hz = f64::from(hz);
+    if now > 1 && fps >= 0.92 * hz / f64::from(now + 1) {
+        return Some(now - 1);
+    }
+    if now < asked && fps * f64::from(now + 2) <= 0.85 * hz {
+        return Some(now + 1);
+    }
+    None
+}
+
+/// LinkoArts: the window [`fit`] counts the title's frames over.
+struct Fit {
+    since: Option<Instant>,
+    frames: u32,
+    /// Windows still to skip after a change, while the title settles.
+    settle: u32,
+}
+
+static FIT: Mutex<Fit> = Mutex::new(Fit { since: None, frames: 0, settle: 0 });
+
+/// LinkoArts: counts one of the title's presents with `now` generated to it by `generator`
+/// and, every 3 s, moves the count the display holds it to by [`fit_step`] (logged when it
+/// moves). Never past what was asked for or what the generator offers.
+fn fit(generator: Generator, now: u32) {
+    let most = display_most();
+    if most == u32::MAX || now == 0 {
+        if let Ok(mut f) = FIT.lock() {
+            f.since = None;
+        }
+        return;
+    }
+    let Some(hz) = display_refresh_once() else { return };
+    let Ok(mut f) = FIT.lock() else { return };
+    let t = Instant::now();
+    let Some(since) = f.since else {
+        *f = Fit { since: Some(t), frames: 0, settle: f.settle };
+        return;
+    };
+    f.frames += 1;
+    let took = t.duration_since(since);
+    if took < Duration::from_secs(3) {
+        return;
+    }
+    let fps = f64::from(f.frames) / took.as_secs_f64();
+    f.since = Some(t);
+    f.frames = 0;
+    if f.settle > 0 {
+        f.settle -= 1;
+        return;
+    }
+    let asked = asked();
+    let offered = OFFERED[generator.index()]
+        .get()
+        .and_then(|found| found.as_ref().ok())
+        .map_or(asked, |most| asked.min(most_now(generator, *most)));
+    if let Some(next) = fit_step(fps, now, offered, hz) {
+        FITTED.store(next.max(1), Relaxed);
+        f.settle = 1;
+        tracing::info!(
+            "frame generation fitted to the display: the title made {fps:.1} frames a second at {}x on a {hz} Hz display, now {}x (asked {}x; LARP_FG_ANY_RATE=1 lifts it)",
+            now + 1,
+            next.max(1) + 1,
+            asked + 1
+        );
+    }
+}
+
+/// The display's refresh, read once.
+fn display_refresh_once() -> Option<u32> {
+    static HZ: OnceLock<Option<u32>> = OnceLock::new();
+    *HZ.get_or_init(display_refresh)
+}
+
+/// The main display's refresh rate, when Windows says it (`crate::hwinfo`).
+fn display_refresh() -> Option<u32> {
+    crate::hwinfo::refresh_hz()
+}
+
+#[cfg(test)]
+mod display_tests {
+    #[test]
+    fn a_display_starts_the_title_at_20_frames_a_second() {
+        assert_eq!(super::generated_for_refresh(60), 2); // 3x
+        assert_eq!(super::generated_for_refresh(59), 1); // 2x
+        assert_eq!(super::generated_for_refresh(30), 1); // 2x, the least
+        assert_eq!(super::generated_for_refresh(75), 2); // 3x
+        assert_eq!(super::generated_for_refresh(120), 5); // 6x
+        assert_eq!(super::generated_for_refresh(144), 6);
+    }
+
+    #[test]
+    fn the_count_follows_what_the_title_makes() {
+        use super::fit_step;
+        // 60 Hz, 3x, a title that would make 43: held at 20, so down to 2x.
+        assert_eq!(fit_step(20.0, 2, 2, 60), Some(1));
+        // 2x is the least it holds to.
+        assert_eq!(fit_step(30.0, 1, 2, 60), None);
+        // 75 Hz, a title of 16-21 at 3x: not held, stays.
+        assert_eq!(fit_step(21.0, 2, 2, 75), None);
+        // 59 Hz held to 2x, the title makes 16: 3x fits (48 shown), up.
+        assert_eq!(fit_step(16.0, 1, 2, 59), Some(2));
+        // ...and at 3x it is not held (16 < 18.1), so it stays.
+        assert_eq!(fit_step(16.0, 2, 2, 59), None);
+        // A title of 19 on 60 Hz at 3x is held (19 >= 18.4): 2x, and it does not come back up.
+        assert_eq!(fit_step(19.0, 2, 2, 60), Some(1));
+        assert_eq!(fit_step(19.0, 1, 2, 60), None);
+        // Never past what was asked.
+        assert_eq!(fit_step(10.0, 2, 2, 144), None);
+        // 144 Hz, 6x asked, the title at 24 (held at 144/6 = 24): 5x.
+        assert_eq!(fit_step(24.0, 5, 5, 144), Some(4));
+    }
+
+    /// The menu's status counts what the display holds generation to, and says so only when
+    /// that is what keeps it below what was asked for and offered.
+    #[test]
+    fn the_status_counts_what_the_display_holds() {
+        use super::held_by_display;
+        // Not held (`LARP_FG_ANY_RATE=1`, or no refresh known): as offered.
+        assert_eq!(held_by_display(3, 3, u32::MAX), (3, false));
+        assert_eq!(held_by_display(3, 1, u32::MAX), (1, false));
+        // Held to 3x of 4x asked and offered.
+        assert_eq!(held_by_display(3, 3, 2), (2, true));
+        // The display allows more than is asked or offered: not what holds it.
+        assert_eq!(held_by_display(1, 3, 2), (2, false));
+        assert_eq!(held_by_display(3, 1, 2), (1, false));
+        assert_eq!(held_by_display(2, 3, 2), (2, false));
+    }
+
+    /// A generator that offers one generated frame (FSR here, DLSS on some cards) is never
+    /// moved: 2x is the least the fit holds to, and it is never taken past what is offered.
+    #[test]
+    fn a_generator_that_offers_one_frame_is_never_moved() {
+        use super::fit_step;
+        for hz in [30, 59, 60, 75, 120, 144, 240] {
+            for fps in [5.0, 16.0, 20.0, 30.0, 60.0, 120.0, 240.0] {
+                assert_eq!(fit_step(fps, 1, 1, hz), None, "{fps} frames a second on {hz} Hz");
+            }
+        }
+        // Nothing generated, or no refresh known: nothing to fit.
+        assert_eq!(fit_step(30.0, 0, 3, 60), None);
+        assert_eq!(fit_step(30.0, 2, 3, 0), None);
     }
 }
 
@@ -443,6 +661,20 @@ pub fn prepare() -> Vec<String> {
     }
     let ((generator, start), asked) = (wanted(), asked());
     let name = generator.name();
+    // LinkoArts: the display's refresh and what it allows, always said.
+    match display_refresh_once() {
+        Some(hz) if display_most() < asked => lines.push(format!(
+            "frame generation held to {}x at the start (asked {}x): the display refreshes {hz} times a second, and more pictures than that are not shown but take the title's frames; fitted to what the title makes while playing (LARP_FG_ANY_RATE=1 lifts it)",
+            display_most() + 1,
+            asked + 1
+        )),
+        Some(hz) => lines.push(format!(
+            "frame generation: the display refreshes {hz} times a second, up to {}x keeps the title at 20 frames a second; fitted to what the title makes while playing{}",
+            generated_for_refresh(hz) + 1,
+            if display_most() == u32::MAX { " (LARP_FG_ANY_RATE=1: not held)" } else { "" }
+        )),
+        None => lines.push("frame generation: the display's refresh is not known, the count is as asked".to_owned()),
+    }
     lines.push(format!(
         "frame generation {}; changed in the layer's menu, made at the first present it is on for",
         match start {
@@ -1963,6 +2195,8 @@ pub(crate) fn present(
     }
     p.window = (window, format);
     TITLE_FRAMES.fetch_add(1, Relaxed);
+    // LinkoArts: the count the display holds generation to follows what the title makes.
+    fit(generator, each);
     let step = p.cadence.arrive(arrival, focused_window(swap_chain));
     let inputs = take_submitted();
     // Why this frame is presented as it is, if it is.
@@ -2311,6 +2545,8 @@ fn streamline_frame(
         );
     }
     TITLE_FRAMES.fetch_add(1, Relaxed);
+    // LinkoArts: the count the display holds generation to follows what the title makes.
+    fit(Generator::Dlss, count);
     let inputs = take_submitted();
     let frame = crate::reflex::presenting_frame();
     let mut earlier = held(&SL_EARLIER);

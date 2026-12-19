@@ -180,6 +180,40 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_MEM_LOG",
     "LARP_INSTANCE_LIST_GUARD",
     "LARP_NR_DIRECT_LEGACY",
+    // LinkoArts: switches its launcher, its settings file or a player's own
+    // script may still set. The interface's language, device-removed data
+    // (a debug layer setting of the device, not of a pipeline), and guards
+    // that change which calls reach a command list, never a pipeline.
+    "LARP_LANGUAGE",
+    "LARP_MENU_LANGUAGE",
+    "LARP_D3D12_DRED",
+    "LARP_BIND_GUARDS",
+    "LARP_LIST_GUARDS",
+    "LARP_FG_ANY_RATE",
+    // Who translates written-down lists while frame generation runs (`crate::list::thin`).
+    "LARP_DEFER_LISTS_FG_GATE",
+    // Which queues a present runs past their unmet waits (`crate::queue`).
+    "LARP_PRESENT_OWN_QUEUE",
+    // Whether the streamed textures' heaps that empty are kept for a while (`crate::texheap`).
+    "LARP_KEEP_EMPTY_HEAPS",
+    // LinkoArts switches this runtime does not read at all: left in the
+    // identity, each would make a second set of blobs for nothing.
+    // `LARP_FAST_MATH` was a translation switch there; here no translator
+    // reads it (`runtime_knobs_never_name_a_description_input` fails if one
+    // ever does and it is still listed).
+    "LARP_PAUSE_SPILL",
+    "LARP_FG_FLIGHT",
+    "LARP_FAST_MATH",
+    "LARP_COMMITTED_RT_PLACED_TEST",
+    "LARP_MENU_FILE",
+    "LARP_MENU_RESTART_FILE",
+    "LARP_CONTROLS_INI",
+    "LARP_SAVES_PROFILE",
+    "LARP_MOUSE_CAMERA",
+    "LARP_KEYBOARD_DRIVING",
+    "LARP_VEHICLE_AUTO_CENTER",
+    "LARP_FLIGHT_MOUSE",
+    "LARP_LIVE_FRAME_RESET",
     // Input and prompts. Keep these exact so an unrelated new switch
     // still participates in the identity by default.
     "LARP_MOUSE_RAW_THREAD",
@@ -1075,6 +1109,39 @@ mod tests {
             }
         }
         assert!(affects_blobs(OsStr::new("LARP_MFG_UNLOCKER")));
+    }
+
+    /// LinkoArts' switches: those this runtime reads change no pipeline, and
+    /// those it does not read change nothing at all.
+    #[test]
+    fn linkoarts_switches_preserve_blob_and_manifest_identity() {
+        let base = parts();
+        let bytes = encode(&base.identity(), vec![(name(1), name(2))]);
+        for key in [
+            "LARP_LANGUAGE", "LARP_MENU_LANGUAGE", "LARP_D3D12_DRED",
+            "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_FG_ANY_RATE",
+            "LARP_DEFER_LISTS_FG_GATE", "LARP_PRESENT_OWN_QUEUE", "LARP_KEEP_EMPTY_HEAPS",
+            "LARP_PAUSE_SPILL", "LARP_FG_FLIGHT", "LARP_FAST_MATH", "LARP_COMMITTED_RT_PLACED_TEST",
+            "LARP_MENU_FILE", "LARP_MENU_RESTART_FILE", "LARP_CONTROLS_INI", "LARP_SAVES_PROFILE",
+            "LARP_MOUSE_CAMERA", "LARP_KEYBOARD_DRIVING", "LARP_VEHICLE_AUTO_CENTER", "LARP_FLIGHT_MOUSE",
+            "LARP_LIVE_FRAME_RESET",
+        ] {
+            assert!(RUNTIME_ONLY.contains(&key), "{key} is not listed");
+            assert!(affects_blobs(OsStr::new(&format!("{key}_EXTRA"))), "{key}_EXTRA");
+            for spelling in [key.to_owned(), key.to_ascii_lowercase()] {
+                assert!(!affects_blobs(OsStr::new(&spelling)), "{spelling}");
+                for value in ["0", "1", "ru", "hw", "direct", "D:\\my folder\\controls.ini"] {
+                    let mut changed = base.clone();
+                    changed.env.extend(blob_env([(OsString::from(&spelling), OsString::from(value))].into_iter()));
+                    assert_eq!(base.identity(), changed.identity(), "{spelling}={value}");
+                    assert_eq!(decode(&bytes, &changed.identity()).unwrap().get(&name(1)), Some(&name(2)));
+                }
+            }
+        }
+        // None of them is a name the translator reads.
+        for key in ["LARP_FAST_MATH", "LARP_LANGUAGE"] {
+            assert!(!larp_shader::SWITCHES.contains(&key), "{key} is a translation switch");
+        }
     }
 
     #[test]

@@ -487,6 +487,13 @@ fn release_held_flagged(all: bool, by: Releaser) {
 
 /// One pass over the waiting queues, [`RELEASING`] held by the caller.
 fn drain_held(all: bool) {
+    drain_held_of(all, None);
+}
+
+/// [`drain_held`]; with `only` (LinkoArts, `LARP_PRESENT_OWN_QUEUE=1`): the
+/// queue at that address alone runs past waits that are not met, every
+/// other queue as far as its waits are met, whatever `all` says.
+fn drain_held_of(all: bool, only: Option<usize>) {
     // Whether a queue is left standing at a memory value: the last pass
     // over the queues says (it moves nothing).
     let mut at_value;
@@ -495,6 +502,7 @@ fn drain_held(all: bool) {
         let queues = lock(&WAITING).clone();
         let mut moved = false;
         for q in queues {
+            let all = only.map_or(all, |presenting| presenting == q);
             // SAFETY: a live queue: one is freed and taken off the list
             // only with `RELEASING` held, which this pass holds
             // ([`release`]).
@@ -628,6 +636,78 @@ fn drain_held(all: bool) {
         }
     }
     stands_at_value(at_value);
+}
+
+/// LinkoArts (larp #6286), `LARP_PRESENT_OWN_QUEUE=1`, off by default: a
+/// present runs past unmet waits only what the presenting queue holds;
+/// another queue keeps its wait until its fence or memory value is there.
+///
+/// Off, a present runs on everything every queue holds, which this runtime
+/// does on purpose: a title thread that waits for a fence a queue holds a
+/// signal of, behind a wait nothing meets, is let go by the next present
+/// ([`held_report`]). On, such a queue stays where it stands, as on the
+/// console, and a compute queue that stands at a wait across frames is not
+/// run before what it waits for.
+pub(crate) fn present_own_queue() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = crate::guards::off_unless_on("LARP_PRESENT_OWN_QUEUE");
+        if on {
+            tracing::info!(
+                "queues: a present runs past unmet waits only what the presenting queue holds (LARP_PRESENT_OWN_QUEUE=1)"
+            );
+        }
+        on
+    })
+}
+
+/// At a present under [`present_own_queue`]: the pass that forces nothing
+/// (when `late`, as without the switch) and then the pass that lets the
+/// presenting queue past its unmet waits, under one hold of [`RELEASING`],
+/// so that a producer that is ready is sent before the presenting queue is
+/// forced past a wait for it.
+fn release_held_at_present_inner(presenting: This, late: bool, before_drain: impl FnOnce()) {
+    if WAITING_LEN.load(Ordering::Acquire) == 0 {
+        return;
+    }
+    if lock(&WAITING).is_empty() {
+        return;
+    }
+    let _zones = crate::submitzones::enter(crate::submitzones::Place::Release);
+    let one = releasing(Releaser::Present);
+    before_drain();
+    // `LARP_OPT_RELEASE_HELD`: cleared right before the passes, read after
+    // the lock is let go, as every holder does ([`RECHECK`]).
+    RECHECK.store(false, Ordering::SeqCst);
+    if late {
+        drain_held_of(false, None);
+    }
+    drain_held_of(true, Some(presenting as usize));
+    // Said once: a queue the present would have run on without the switch.
+    if WAITING_LEN.load(Ordering::Acquire) != 0 {
+        static ONCE: AtomicBool = AtomicBool::new(false);
+        if !ONCE.swap(true, Ordering::Relaxed) {
+            tracing::warn!(
+                "queues: a queue other than the presenting one was left at its wait at a present (said once; LARP_PRESENT_OWN_QUEUE=1, without it the present runs it on)"
+            );
+        }
+    }
+    drop(one);
+    if crate::renderopt::release_held() && RECHECK.load(Ordering::SeqCst) {
+        release_held(false, Releaser::Present);
+    }
+}
+
+/// See [`release_held_at_present_inner`].
+pub(crate) fn release_held_at_present(presenting: This, late: bool) {
+    release_held_at_present_inner(presenting, late, || {});
+}
+
+/// [`release_held_at_present`] with something done once [`RELEASING`] is
+/// held and before the passes (a fence that moves just then).
+#[cfg(test)]
+pub(crate) fn release_held_at_present_with(presenting: This, late: bool, before_drain: impl FnOnce()) {
+    release_held_at_present_inner(presenting, late, before_drain);
 }
 
 /// What each waiting queue holds, for the stall report (`crate::stall`):
@@ -1107,7 +1187,7 @@ pub(crate) fn presented() -> u64 {
 /// placement its parameters give; the sources expected in the common
 /// state.
 extern "system" fn present(
-    _: This,
+    this: This,
     planes: u32,
     plane_parameters: *const Plane,
     _parameters: *const u8,
@@ -1123,7 +1203,13 @@ extern "system" fn present(
     // The present is sent ahead too: what waits for a value a flight will
     // write runs behind that flight, and nothing is settled here; what a
     // queue holds runs in its own order before anything is forced.
-    if crate::host::late() {
+    //
+    // LinkoArts, `LARP_PRESENT_OWN_QUEUE=1` (off by default): only the
+    // presenting queue is run past its unmet waits.
+    let own_queue = present_own_queue();
+    if own_queue {
+        release_held_at_present(this, crate::host::late());
+    } else if crate::host::late() {
         release_held(false, Releaser::Present);
     }
     // shortcut: what a queue still holds at a present runs now, whatever
@@ -1144,7 +1230,9 @@ extern "system" fn present(
     // run's log shows when it happens: "a wait for a memory value was not
     // met at a present" (each wait passed so, the first 16) and "a queue
     // still held a submission at a present" (once).
-    release_held(true, Releaser::Present);
+    if !own_queue {
+        release_held(true, Releaser::Present);
+    }
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
     let total_draws = crate::draw::drawn();
     if frame.is_power_of_two() {
@@ -1323,6 +1411,129 @@ static NEWER_FUNCTIONS: Table<38> = Table(queue_table(true));
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// LinkoArts (larp #6286), `LARP_PRESENT_OWN_QUEUE=1`: a present lets the
+    /// presenting queue past a memory value that is not there, and no other
+    /// queue, however many presents go by.
+    #[test]
+    fn present_x_value_wait_override_is_scoped_to_presenting_queue() {
+        let _guard = QUEUE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        static PRESENTING_WORD: AtomicU64 = AtomicU64::new(0);
+        static OTHER_WORD: AtomicU64 = AtomicU64::new(0);
+        const EQUAL: u32 = 3;
+
+        let make_fence = || -> This {
+            let mut out: This = std::ptr::null();
+            assert_eq!(
+                crate::fence::create(std::ptr::null(), 0, 0, &crate::fence::FENCE_IIDS[0], &mut out),
+                S_OK
+            );
+            out
+        };
+        let make_queue = |kind: u32| -> This {
+            let desc = QueueDesc { kind, priority: 0, flags: 0, nodes: 0 };
+            let mut q: This = std::ptr::null();
+            assert_eq!(create(std::ptr::null(), &raw const desc, &QUEUE_IIDS[0], &mut q), S_OK);
+            q
+        };
+        let release_com = |obj: This| -> u32 {
+            // SAFETY: a live object of ours; slot 2 of its table is Release.
+            let rel: extern "system" fn(This) -> u32 = unsafe { std::mem::transmute(*(*obj).table().add(2)) };
+            rel(obj)
+        };
+        let queue_value_wait = |q: This, word: &'static AtomicU64| {
+            let wait = crate::list::ValueWait::for_test(word.as_ptr() as u64, EQUAL, 1, Some(u32::MAX));
+            lock(&queue(q).held).push_back(Held::Value(wait));
+            mark_waiting(q);
+        };
+
+        for (other_kind, case) in [(2u32, "cross-kind COMPUTE"), (0u32, "same-kind DIRECT")] {
+            PRESENTING_WORD.store(0, Ordering::Release);
+            OTHER_WORD.store(0, Ordering::Release);
+
+            let presenting = make_queue(0);
+            let other = make_queue(other_kind);
+            let presenting_done = make_fence();
+            let other_done = make_fence();
+
+            queue_value_wait(presenting, &PRESENTING_WORD);
+            assert_eq!(signal(presenting, presenting_done, 5), S_OK);
+            queue_value_wait(other, &OTHER_WORD);
+            assert_eq!(signal(other, other_done, 7), S_OK);
+
+            // The present's own path under the switch, many times over: the
+            // presenter passes its own value wait, the other queue stays.
+            for _ in 0..256 {
+                release_held_at_present(presenting, false);
+            }
+            let after_presents = (crate::fence::value(presenting_done), crate::fence::value(other_done));
+            assert_eq!(after_presents, (5, 0), "{case}");
+            assert!(!lock(&WAITING).contains(&(presenting as usize)));
+            assert!(lock(&WAITING).contains(&(other as usize)));
+            assert!(*lock(&STANDS_AT_VALUE.0));
+
+            // The value is stored: a pass that forces nothing runs the other
+            // queue on. (The watcher's own pass may get there first; taking
+            // `RELEASING` waits for it before the state is read.)
+            OTHER_WORD.store(1, Ordering::Release);
+            release_held(false, Releaser::Fence);
+            let sync = releasing(Releaser::Fence);
+            let after_publication = crate::fence::value(other_done);
+            assert_eq!(after_publication, 7, "{case}");
+            assert!(!lock(&WAITING).contains(&(other as usize)));
+            assert!(!*lock(&STANDS_AT_VALUE.0));
+            // The last Release of a queue takes `RELEASING` itself.
+            drop(sync);
+
+            println!("{case}: {after_presents:?} after 256 presents, {after_publication} after the value was stored");
+            assert_eq!(release_com(presenting), 0);
+            assert_eq!(release_com(other), 0);
+            assert_eq!(release_com(presenting_done), 0);
+            assert_eq!(release_com(other_done), 0);
+        }
+    }
+
+    /// Without the switch nothing changes: a pass that names no queue forces
+    /// by `all` alone, every queue alike, as before.
+    #[test]
+    fn a_pass_that_names_no_queue_forces_every_queue_as_before() {
+        let _guard = QUEUE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let make_fence = || -> This {
+            let mut out: This = std::ptr::null();
+            assert_eq!(
+                crate::fence::create(std::ptr::null(), 0, 0, &crate::fence::FENCE_IIDS[0], &mut out),
+                S_OK
+            );
+            out
+        };
+        let make_queue = |kind: u32| -> This {
+            let desc = QueueDesc { kind, priority: 0, flags: 0, nodes: 0 };
+            let mut q: This = std::ptr::null();
+            assert_eq!(create(std::ptr::null(), &raw const desc, &QUEUE_IIDS[0], &mut q), S_OK);
+            q
+        };
+        let release_com = |obj: This| -> u32 {
+            // SAFETY: a live object of ours; slot 2 of its table is Release.
+            let rel: extern "system" fn(This) -> u32 = unsafe { std::mem::transmute(*(*obj).table().add(2)) };
+            rel(obj)
+        };
+        let (a, b) = (make_queue(0), make_queue(2));
+        let (gate, a_done, b_done) = (make_fence(), make_fence(), make_fence());
+        assert_eq!(wait(a, gate, 1), S_OK);
+        assert_eq!(signal(a, a_done, 5), S_OK);
+        assert_eq!(wait(b, gate, 1), S_OK);
+        assert_eq!(signal(b, b_done, 7), S_OK);
+
+        release_held(false, Releaser::Present);
+        assert_eq!((crate::fence::value(a_done), crate::fence::value(b_done)), (0, 0));
+        release_held(true, Releaser::Present);
+        assert_eq!((crate::fence::value(a_done), crate::fence::value(b_done)), (5, 7));
+        assert!(!lock(&WAITING).contains(&(a as usize)) && !lock(&WAITING).contains(&(b as usize)));
+
+        for obj in [a, b, gate, a_done, b_done] {
+            assert_eq!(release_com(obj), 0);
+        }
+    }
 
     /// A held wait and a held signal keep a reference of their own to their
     /// fence (#3033): the title may release its last one first. Draining

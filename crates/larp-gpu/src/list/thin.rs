@@ -43,6 +43,15 @@
 //! title runs ([`adapt`]).
 //!
 //! Size translators against the frame CPU pool and yield to streaming bursts.
+//!
+//! LinkoArts, `LARP_DEFER_LISTS_FG_GATE=1` (off by default): with
+//! `LARP_DEFER_LISTS` unset, the lists are not written down in a run that
+//! starts with frame generation asked for, and the title's threads translate
+//! while frame generation is turned on later in the run ([`FgGate`]). In
+//! LinkoArts, with frame generation 2x on an RTX 4060, the title's frames
+//! fell from 34 to 18 with the lists written down (12 Dec 2026). What the
+//! values of `LARP_DEFER_LISTS` mean is not changed: one that is set (`1`,
+//! `auto`, `0`) is followed as without the gate.
 
 use super::*;
 use std::collections::VecDeque;
@@ -100,6 +109,18 @@ pub(crate) fn on() -> bool {
         if !enabled {
             return false;
         }
+        // LinkoArts: the frame-generation gate (`LARP_DEFER_LISTS_FG_GATE=1`, off by default).
+        let gate = fg_gate(
+            crate::guards::off_unless_on("LARP_DEFER_LISTS_FG_GATE"),
+            asked.as_deref(),
+            || crate::dlssfg::asked_count() > 0 || crate::xefg::asked_now(),
+        );
+        if gate == FgGate::OffForRun {
+            tracing::info!(
+                "deferred lists: off for this run, frame generation is asked for at the start (LARP_DEFER_LISTS_FG_GATE=1; LARP_DEFER_LISTS=1 keeps them)"
+            );
+            return false;
+        }
         // Asked for but no host device yet: said, so a tester does not take a run without it
         // for one with it (jfm1894 on #3863; every caller today comes after the device).
         if crate::host::host().is_none() {
@@ -109,6 +130,12 @@ pub(crate) fn on() -> bool {
         let _ = AUTO.set(auto);
         // LinkoArts: said in this run's file, for the next one (`crate::lastrun`).
         crate::lastrun::deferred_lists();
+        if gate == FgGate::Watch {
+            tracing::info!(
+                "deferred lists: on, frame generation is off at the start; the title's threads translate while it is turned on (LARP_DEFER_LISTS_FG_GATE=1)"
+            );
+            let _ = FG_GATE.set(true);
+        }
         start();
         true
     })
@@ -129,6 +156,84 @@ fn lists_are_written_down_unless_turned_off_or_unasked_after_a_bad_run_with_them
     assert!(!enabled(None, || true));
 }
 
+/// LinkoArts: what `LARP_DEFER_LISTS_FG_GATE` does to a run whose lists
+/// would be written down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FgGate {
+    /// The gate is off, or `LARP_DEFER_LISTS` is set to something: as
+    /// without the gate.
+    None,
+    /// Frame generation is asked for at the start: the lists are not
+    /// written down in this run.
+    OffForRun,
+    /// Frame generation is off at the start: written down, and the title's
+    /// threads translate while frame generation is on ([`frame`]).
+    Watch,
+}
+
+/// [`FgGate`] for a run: the switch (`gate`), `LARP_DEFER_LISTS` as [`on`]
+/// read it (`asked`: trimmed, lower case; not an off word here), and
+/// whether frame generation is asked for now (`fg`, asked only under the
+/// gate).
+fn fg_gate(gate: bool, asked: Option<&str>, fg: impl FnOnce() -> bool) -> FgGate {
+    if !gate || !matches!(asked, None | Some("")) {
+        return FgGate::None;
+    }
+    if fg() { FgGate::OffForRun } else { FgGate::Watch }
+}
+
+/// Under the gate: whether threads of ours translate, from the frames asked
+/// to be generated and those generated now.
+fn gate_ours(asked: u32, generated: u32) -> bool {
+    asked == 0 && generated == 0
+}
+
+/// [`FgGate::Watch`] holds in this run.
+static FG_GATE: OnceLock<bool> = OnceLock::new();
+
+#[cfg(test)]
+mod fg_gate_tests {
+    use super::{FgGate, fg_gate, gate_ours};
+
+    /// With the switch off nothing is asked of frame generation and nothing changes, whatever
+    /// `LARP_DEFER_LISTS` says.
+    #[test]
+    fn the_gate_is_off_unless_its_switch_is_on() {
+        for asked in [None, Some(""), Some("1"), Some("on"), Some("auto"), Some("yes")] {
+            assert_eq!(
+                fg_gate(false, asked, || panic!("frame generation is not asked about with the gate off")),
+                FgGate::None,
+                "{asked:?}"
+            );
+        }
+    }
+
+    /// The gate holds the default only: a value that is set is followed as without the gate.
+    #[test]
+    fn a_set_value_is_followed_as_without_the_gate() {
+        for asked in [Some("1"), Some("on"), Some("true"), Some("auto"), Some("anything")] {
+            assert_eq!(fg_gate(true, asked, || true), FgGate::None, "{asked:?}");
+            assert_eq!(fg_gate(true, asked, || false), FgGate::None, "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn frame_generation_at_the_start_turns_the_lists_off_for_the_run() {
+        for asked in [None, Some("")] {
+            assert_eq!(fg_gate(true, asked, || true), FgGate::OffForRun);
+            assert_eq!(fg_gate(true, asked, || false), FgGate::Watch);
+        }
+    }
+
+    #[test]
+    fn the_titles_threads_translate_while_frame_generation_is_asked_for_or_runs() {
+        assert!(gate_ours(0, 0));
+        assert!(!gate_ours(1, 0)); // asked in the menu, not yet generating
+        assert!(!gate_ours(0, 1)); // turned off in the menu, still generating
+        assert!(!gate_ours(3, 3));
+    }
+}
+
 mod adapt;
 mod trace;
 use trace::RecordingTrace;
@@ -147,6 +252,19 @@ fn deferring() -> bool {
 /// A frame the title presented (`crate::host`'s meter): with
 /// `LARP_DEFER_LISTS=auto`, tells [`adapt`], which may switch who translates.
 pub(crate) fn frame(now: std::time::Instant) {
+    // LinkoArts (`LARP_DEFER_LISTS_FG_GATE=1`, [`FgGate::Watch`]): the title's threads
+    // translate while frame generation is on.
+    if FG_GATE.get().copied().unwrap_or(false) {
+        let ours = gate_ours(crate::dlssfg::asked_count(), crate::dlssfg::generated_each());
+        if DEFERRING.swap(ours, Relaxed) != ours {
+            tracing::info!(
+                "deferred lists: {} (frame generation {}; LARP_DEFER_LISTS_FG_GATE=1)",
+                if ours { "threads of ours translate again" } else { "the title's threads translate" },
+                if ours { "off" } else { "on" }
+            );
+        }
+        return;
+    }
     if !AUTO.get().copied().unwrap_or(false) {
         return;
     }

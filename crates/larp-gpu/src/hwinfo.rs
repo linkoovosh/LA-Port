@@ -220,6 +220,19 @@ fn mode() -> Option<(u32, u32, u32)> {
     (mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0).then_some((mode.dmPelsWidth, mode.dmPelsHeight, hz))
 }
 
+/// LinkoArts: the primary display's refresh rate alone ([`mode`], no DXGI
+/// factory), for frame generation's fit to the display (`crate::dlssfg`);
+/// `None` when Windows does not say it.
+#[cfg(windows)]
+pub(crate) fn refresh_hz() -> Option<u32> {
+    mode().map(|(_, _, hz)| hz).filter(|&hz| hz > 1)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn refresh_hz() -> Option<u32> {
+    None
+}
+
 /// This PC. Cheap enough for a start (one DXGI factory), and never fails:
 /// what cannot be read is left at "not known".
 #[cfg(windows)]

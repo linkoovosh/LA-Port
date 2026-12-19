@@ -166,7 +166,12 @@ static VERSION: OnceLock<String> = OnceLock::new();
 /// 2 to 4; anything else: off).
 fn asked() -> u32 {
     static ASKED: OnceLock<u32> = OnceLock::new();
-    *ASKED.get_or_init(|| match std::env::var("LARP_XESS_FG") {
+    *ASKED.get_or_init(asked_as_of_now)
+}
+
+/// What [`asked`] takes at its first call, read anew.
+fn asked_as_of_now() -> u32 {
+    match std::env::var("LARP_XESS_FG") {
         Ok(v) if !v.trim().is_empty() => v
             .trim()
             .trim_end_matches(['x', 'X'])
@@ -175,7 +180,14 @@ fn asked() -> u32 {
             .filter(|n| (2..=4).contains(n))
             .unwrap_or(0),
         _ => crate::dlssfg::asked_xess_multiplier(),
-    })
+    }
+}
+
+/// LinkoArts: whether XeSS frame generation is asked for as things stand, without fixing
+/// [`asked`]'s answer for the run (`crate::list::thin`'s frame-generation gate may ask before
+/// the swap chain does).
+pub(crate) fn asked_now() -> bool {
+    asked_as_of_now() > 0
 }
 
 /// XeSS frame generation is asked for in this run (the upscaler dispatch then gathers its inputs).

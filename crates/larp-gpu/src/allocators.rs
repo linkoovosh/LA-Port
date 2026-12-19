@@ -184,7 +184,9 @@ fn free(pooled: Arc<Pooled>) {
     }
     // SAFETY: every list recorded from it since its reset gave its lease
     // back: none is recording, and none the card may still run.
-    if let Err(e) = unsafe { pooled.allocator.Reset() } {
+    // (LinkoArts: tried again where the host is out of memory, `crate::host::again_on_oom`;
+    // any other refusal ends the run at once, as before.)
+    if let Err(e) = crate::host::again_on_oom(|| unsafe { pooled.allocator.Reset() }) {
         crate::host::fail(format_args!("a command allocator did not reset ({e})"));
     }
     COUNTS[RESET].fetch_add(1, Relaxed);
@@ -277,7 +279,7 @@ thread_local! {
 /// gave.
 fn open_with<T>(
     kind: usize,
-    with: impl FnOnce(&ID3D12CommandAllocator) -> windows::core::Result<T>,
+    mut with: impl FnMut(&ID3D12CommandAllocator) -> windows::core::Result<T>,
 ) -> windows::core::Result<(Lease, T)> {
     let frame = crate::queue::presented();
     let pooled = TAKEN
@@ -306,7 +308,9 @@ fn open_with<T>(
         })?;
     let lease = Lease { pooled, recording: AtomicBool::new(true) };
     COUNTS[LISTS].fetch_add(1, Relaxed);
-    let made = with(&lease.pooled.allocator)?;
+    // LinkoArts (larp #5124): a list reset onto the allocator, or made on it, that the host
+    // refuses for lack of memory is tried again.
+    let made = crate::host::again_on_oom(|| with(&lease.pooled.allocator))?;
     Ok((lease, made))
 }
 
@@ -336,7 +340,8 @@ fn take(kind: usize, taken: bool) -> windows::core::Result<Arc<Pooled>> {
             };
             crate::made::at(if kind == COPY { "copy command allocator" } else { "command allocator" }, 0);
             // SAFETY: plain object creation.
-            let allocator: ID3D12CommandAllocator = unsafe { host.device.CreateCommandAllocator(KINDS[kind]) }?;
+            let allocator: ID3D12CommandAllocator =
+                crate::host::again_on_oom(|| unsafe { host.device.CreateCommandAllocator(KINDS[kind]) })?;
             COUNTS[ALIVE].fetch_add(1, Relaxed);
             Arc::new(Pooled {
                 allocator,
@@ -371,8 +376,21 @@ pub(crate) fn create(kind: usize, device: &ID3D12Device) -> windows::core::Resul
 /// A new list of `kind`, closed, on no allocator ([`open`] opens it).
 pub(crate) fn closed_list(kind: usize, device: &ID3D12Device) -> windows::core::Result<ID3D12GraphicsCommandList> {
     use windows::core::Interface;
+    let device = device.cast::<ID3D12Device4>()?;
     // SAFETY: plain object creation.
-    unsafe { device.cast::<ID3D12Device4>()?.CreateCommandList1(0, KINDS[kind], D3D12_COMMAND_LIST_FLAG_NONE) }
+    crate::host::again_on_oom(|| unsafe { device.CreateCommandList1(0, KINDS[kind], D3D12_COMMAND_LIST_FLAG_NONE) })
+}
+
+/// LinkoArts (larp #5124): the host is short of memory
+/// (`crate::host::relieve`): the allocators kept reset for reuse ([`FREE`])
+/// go, with the memory their recordings grew to (a reset keeps it). Only
+/// those: no list is on them and no thread holds them. How many went.
+/// ([`FREE`] is taken last wherever it is taken and never held across a
+/// call, so this may be called with any other lock held; the allocators are
+/// released after it is let go.)
+pub(crate) fn relieve() -> usize {
+    let kept = std::mem::take(&mut *FREE.lock().unwrap_or_else(|e| e.into_inner()));
+    kept.iter().map(Vec::len).sum()
 }
 
 const USED: usize = 0;
