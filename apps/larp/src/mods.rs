@@ -119,13 +119,19 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
 }
 
 /// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
-/// `mods` beside the executable.
+/// `mods` beside the executable's folder (LinkoArts: the build's package keeps
+/// `runner\` and `mods\` side by side, and Kerosene and Multi are in that
+/// `mods`), then `mods` beside the executable.
 fn mod_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
-        dirs.push(PathBuf::from(dir));
-    }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods"))) {
+    let given = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    mod_dirs_of(given, std::env::current_exe().ok().as_deref())
+}
+
+fn mod_dirs_of(given: Option<PathBuf>, exe: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = given.into_iter().collect();
+    let beside = exe.and_then(Path::parent);
+    let package = beside.and_then(Path::parent);
+    for dir in [package, beside].into_iter().flatten().map(|d| d.join("mods")) {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
@@ -239,8 +245,8 @@ pub fn load_mods() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModEvent, load_folders};
-    use std::path::PathBuf;
+    use super::{ModEvent, load_folders, mod_dirs_of};
+    use std::path::{Path, PathBuf};
 
     fn run(folders: Vec<Vec<&str>>, fail: &[&str]) -> Vec<ModEvent> {
         let folders = folders.into_iter().map(|f| f.into_iter().map(PathBuf::from).collect()).collect();
@@ -251,6 +257,22 @@ mod tests {
             |e| events.push(e),
         );
         events
+    }
+
+    /// LinkoArts' package: `runner\\LinkoArts-VI.exe` and `mods\\Kerosene.asi` side by side.
+    #[test]
+    fn the_packages_mods_folder_is_read_before_the_runners_own() {
+        let exe = Path::new("pkg").join("runner").join("LinkoArts-VI.exe");
+        assert_eq!(
+            mod_dirs_of(None, Some(&exe)),
+            vec![Path::new("pkg").join("mods"), Path::new("pkg").join("runner").join("mods")]
+        );
+        let given = Path::new("pkg").join("mods");
+        assert_eq!(
+            mod_dirs_of(Some(given.clone()), Some(&exe)),
+            vec![given, Path::new("pkg").join("runner").join("mods")]
+        );
+        assert!(mod_dirs_of(None, None).is_empty());
     }
 
     #[test]
