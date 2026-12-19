@@ -1,6 +1,8 @@
 //! `vodka saves`: list the saves, back them up, and move them between PC
 //! ports of the title, which all keep them in the layout this runtime writes
-//! (`<data>/7952987A/saves/<user>/<configuration>/<container>/v<N>/`).
+//! (`<data>/7952987A/saves/<user>/<configuration>/<container>/v<N>/`). A
+//! saves profile of the runtime (`runtime::saves_profile`, online play) is the
+//! same tree in `saves-<profile>` beside `saves`.
 //!
 //! Reading here follows the runtime's own rules (`layout::complete_manifest`,
 //! the highest complete version is the container) without its cleanup:
@@ -20,6 +22,7 @@ use std::path::{Path, PathBuf};
 use super::layout::{self, BLOB_COUNT, MANIFEST, QUOTA, container_dir, linked, version_number};
 use super::{Source, commit, valid_container, versioned_folder};
 use crate::modules::xuser;
+use crate::runtime;
 
 /// The title, as the folder of its data is named (`{:08X}`).
 pub const TITLE_ID: u32 = 0x7952_987A;
@@ -226,15 +229,19 @@ impl Scan {
 }
 
 /// `<data>/7952987A/saves`: where the runtime keeps the saves in its data
-/// directory (`runtime::Title::saves`).
-pub fn saves_in(data: &Path) -> PathBuf {
-    data.join(format!("{TITLE_ID:08X}")).join("saves")
+/// directory (`runtime::Title::saves`); with a saves profile,
+/// `saves-<profile>` there, by the runtime's own naming
+/// ([`runtime::saves_folder`]).
+pub fn saves_in(data: &Path, profile: Option<&str>) -> PathBuf {
+    data.join(format!("{TITLE_ID:08X}")).join(runtime::saves_folder(profile))
 }
 
 /// The existing saves folder `dir` names: a data folder (it holds
-/// `7952987A/saves`), the title's folder in one (it holds `saves`), or the
-/// saves folder itself (it holds `<user>/<configuration>`).
-pub fn locate(dir: &Path) -> Option<PathBuf> {
+/// `7952987A/saves`), the title's folder in one (it holds `saves`), or a
+/// saves folder itself (it holds `<user>/<configuration>`), whatever its
+/// name. In the first two, `profile` picks `saves-<profile>` instead.
+pub fn locate(dir: &Path, profile: Option<&str>) -> Option<PathBuf> {
+    let folder = runtime::saves_folder(profile);
     let title = |p: &Path| {
         p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(format!("{TITLE_ID:08X}")))
     };
@@ -244,14 +251,14 @@ pub fn locate(dir: &Path) -> Option<PathBuf> {
             inside.iter().any(|(name, _)| user(name))
         })
     };
-    let nested = saves_in(dir);
-    let inner = dir.join("saves");
+    let nested = saves_in(dir, profile);
+    let inner = dir.join(&folder);
     if nested.is_dir() {
         Some(nested)
     } else if inner.is_dir() && (title(dir) || users(&inner)) {
         Some(inner)
     } else if dir.is_dir()
-        && (users(dir) || (dir.ends_with("saves") && dir.parent().is_some_and(title)))
+        && (users(dir) || (dir.ends_with(&folder) && dir.parent().is_some_and(title)))
     {
         Some(dir.to_owned())
     } else {
@@ -261,8 +268,16 @@ pub fn locate(dir: &Path) -> Option<PathBuf> {
 
 /// Where saves written for `dir` go: its saves folder ([`locate`]), or the
 /// one of a data folder there that does not have one yet.
-pub fn destination(dir: &Path) -> PathBuf {
-    locate(dir).unwrap_or_else(|| saves_in(dir))
+pub fn destination(dir: &Path, profile: Option<&str>) -> PathBuf {
+    locate(dir, profile).unwrap_or_else(|| saves_in(dir, profile))
+}
+
+/// The profile a saves folder is named after: `saves-<profile>`, as the
+/// runtime names one. None for the usual saves and for any other folder.
+pub fn profile_of(saves: &Path) -> Option<&str> {
+    let name = saves.file_name()?.to_str()?;
+    let profile = name.strip_prefix(runtime::USUAL_SAVES)?.strip_prefix('-')?;
+    (runtime::saves_folder(Some(profile)) == name).then_some(profile)
 }
 
 /// The real folders in `dir` (no links), by name; none if `dir` is missing.
@@ -475,7 +490,8 @@ pub struct Copied {
 
 #[derive(Debug, Clone)]
 pub struct Backup {
-    /// A data folder of its own: `<folder>/7952987A/saves/…`.
+    /// A data folder of its own: `<folder>/7952987A/saves/…`, or
+    /// `saves-<profile>` there for a profile's saves.
     pub folder: PathBuf,
     pub copied: Vec<Copied>,
     /// What could not be read, and why.
@@ -503,8 +519,9 @@ fn partial(folder: &Path) -> PathBuf {
 /// unless given), and checks each copied file by size and content hash.
 /// Every container's live version is copied with its records; a container
 /// without a complete version and a folder in the old layout are copied as
-/// they are. An existing folder is never written to: a second backup in the
-/// same second gets `_2`.
+/// they are, and so are the files at the top of a profile's saves (the
+/// version of its base). An existing folder is never written to: a second
+/// backup in the same second gets `_2`.
 pub fn backup(saves: &Path, to: Option<&Path>) -> Result<Backup, Error> {
     let parent = match (to, saves.parent()) {
         (Some(dir), _) => dir.to_owned(),
@@ -541,7 +558,7 @@ fn backup_into(saves: &Path, folder: &Path) -> Result<Backup, Error> {
         fs::create_dir_all(parent).map_err(io_at("creating", parent))?;
     }
     fs::create_dir(&staged).map_err(io_at("creating", &staged))?;
-    let root = saves_in(&staged);
+    let root = saves_in(&staged, profile_of(saves));
     let mut done = Backup { folder: folder.to_owned(), copied: Vec::new(), left: Vec::new() };
     for entry in &found.entries {
         let base = root.join(&entry.user).join(&entry.config);
@@ -590,6 +607,13 @@ fn backup_into(saves: &Path, folder: &Path) -> Result<Backup, Error> {
         let (files, bytes) = copy_plain(old, &root.join(relative))?;
         let name = old.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let note = Some("old layout, copied as it is");
+        done.copied.push(Copied { name, version: None, files, bytes, note });
+    }
+    // What the runtime keeps beside the users' folders: a profile's base version.
+    let (files, bytes) = copy_plain(saves, &root)?;
+    if files != 0 {
+        let name = "(files beside the saves)".to_owned();
+        let note = Some("copied as they are");
         done.copied.push(Copied { name, version: None, files, bytes, note });
     }
     fs::rename(&staged, folder).map_err(io_at("finishing", folder))?;

@@ -150,7 +150,7 @@ fn dates_follow_the_calendar() {
 #[test]
 fn a_scan_shows_what_the_runtime_would_load_and_changes_nothing() {
     let fixture = Fixture::new();
-    let saves = saves_in(&fixture.0);
+    let saves = saves_in(&fixture.0, None);
     let first = put_story(&saves, "SARC0001", 1, b"one");
     // A newer version with a torn manifest: the older one is live.
     let second = put(&saves, "SARC0002", 1, "", &[(DATA_BLOB, b"old")]);
@@ -194,21 +194,21 @@ fn a_scan_shows_what_the_runtime_would_load_and_changes_nothing() {
     assert!(matches!(three.state, State::Incomplete));
     assert_eq!((three.highest, &three.incomplete[..], three.dir.as_path()), (1, &[1][..], third.as_path()));
 
-    assert_eq!(locate(&fixture.0), Some(saves.clone()));
-    assert_eq!(locate(&fixture.0.join("7952987A")), Some(saves.clone()));
-    assert_eq!(locate(&saves), Some(saves.clone()));
-    assert_eq!(locate(&provider(&saves)), None);
-    assert_eq!(locate(&fixture.0.join("nowhere")), None);
-    assert_eq!(destination(&fixture.0), saves);
+    assert_eq!(locate(&fixture.0, None), Some(saves.clone()));
+    assert_eq!(locate(&fixture.0.join("7952987A"), None), Some(saves.clone()));
+    assert_eq!(locate(&saves, None), Some(saves.clone()));
+    assert_eq!(locate(&provider(&saves), None), None);
+    assert_eq!(locate(&fixture.0.join("nowhere"), None), None);
+    assert_eq!(destination(&fixture.0, None), saves);
     let fresh = fixture.0.join("usb");
-    assert_eq!(destination(&fresh), fresh.join("7952987A").join("saves"));
-    assert!(scan(&destination(&fresh)).unwrap().is_empty() && !fresh.exists());
+    assert_eq!(destination(&fresh, None), fresh.join("7952987A").join("saves"));
+    assert!(scan(&destination(&fresh, None)).unwrap().is_empty() && !fresh.exists());
 }
 
 #[test]
 fn a_backup_is_a_verified_copy_and_is_never_overwritten() {
     let fixture = Fixture::new();
-    let saves = saves_in(&fixture.0);
+    let saves = saves_in(&fixture.0, None);
     let story = put_story(&saves, "SARC0001", 2, b"story");
     put(&saves, "Player", 1, "Profile", &[("profile", b"me")]);
     let torn = container_dir(&provider(&saves), "SARC0003");
@@ -225,8 +225,8 @@ fn a_backup_is_a_verified_copy_and_is_never_overwritten() {
     assert_eq!(done.folder.file_name().unwrap().len(), "2026-12-19_10-00-00".len());
     assert!(!partial(&done.folder).exists() && done.left.is_empty());
     // The backup is a data folder: the same tree, file for file.
-    let copy = locate(&done.folder).unwrap();
-    assert_eq!(copy, saves_in(&done.folder));
+    let copy = locate(&done.folder, None).unwrap();
+    assert_eq!(copy, saves_in(&done.folder, None));
     assert_eq!(snapshot(&copy), before);
     assert_eq!(done.files(), 4 + 3 + 2 + 1);
     let live: Vec<_> = done.copied.iter().map(|c| (c.name.as_str(), c.version, c.files)).collect();
@@ -256,7 +256,7 @@ fn a_backup_is_a_verified_copy_and_is_never_overwritten() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("save-backups-test");
     assert!(refusal(backup(&saves, Some(&repo))).contains("source tree"));
     assert!(!repo.exists());
-    let empty = saves_in(&fixture.0.join("empty"));
+    let empty = saves_in(&fixture.0.join("empty"), None);
     assert!(refusal(backup(&empty, None)).contains("no saves"));
     assert!(!fixture.0.join("empty").exists());
     assert_eq!(snapshot(&saves), before, "a backup only reads the saves");
@@ -289,8 +289,8 @@ fn a_copy_that_differs_is_no_copy() {
 #[test]
 fn an_import_adds_a_version_the_runtime_loads_and_keeps_the_old_ones() {
     let fixture = Fixture::new();
-    let ours = saves_in(&fixture.0.join("ours"));
-    let theirs = saves_in(&fixture.0.join("theirs"));
+    let ours = saves_in(&fixture.0.join("ours"), None);
+    let theirs = saves_in(&fixture.0.join("theirs"), None);
     put_story(&ours, "SARC0003", 3, b"older");
     let was = put_story(&ours, "SARC0003", 4, b"ours");
     put(&ours, "Player", 1, "", &[("profile", b"our profile")]);
@@ -333,8 +333,8 @@ fn an_import_adds_a_version_the_runtime_loads_and_keeps_the_old_ones() {
     // What was live is in the backup, beside the saves.
     let kept = done.backup.as_ref().unwrap();
     assert_eq!(kept.folder.parent().unwrap(), ours.parent().unwrap().join(BACKUPS));
-    assert_eq!(fs::read(copy_of(&saves_in(&kept.folder), "SARC0003", 4).join("0")).unwrap(), was);
-    assert_eq!(snapshot(&copy_of(&saves_in(&kept.folder), "Player", 1)), snapshot(&copy_of(&ours, "Player", 1)));
+    assert_eq!(fs::read(copy_of(&saves_in(&kept.folder, None), "SARC0003", 4).join("0")).unwrap(), was);
+    assert_eq!(snapshot(&copy_of(&saves_in(&kept.folder, None), "Player", 1)), snapshot(&copy_of(&ours, "Player", 1)));
 
     // The runtime's own provider and read path: the import is the save now.
     let read = runtime_read(&ours, "SARC0003");
@@ -348,8 +348,8 @@ fn an_import_adds_a_version_the_runtime_loads_and_keeps_the_old_ones() {
 #[test]
 fn a_console_save_is_refused_before_anything_is_written() {
     let fixture = Fixture::new();
-    let ours = saves_in(&fixture.0.join("ours"));
-    let theirs = saves_in(&fixture.0.join("theirs"));
+    let ours = saves_in(&fixture.0.join("ours"), None);
+    let theirs = saves_in(&fixture.0.join("theirs"), None);
     put_story(&ours, "SARC0001", 1, b"ours");
     put_story(&theirs, "SARC0001", 5, b"fine");
     let ps5 = story(1, "PS5", 1_766_000_000, 3.0, "SARC0002", b"sealed");
@@ -384,8 +384,8 @@ fn a_console_save_is_refused_before_anything_is_written() {
 #[test]
 fn a_dry_run_plans_and_writes_nothing_and_a_running_game_stops_a_real_one() {
     let fixture = Fixture::new();
-    let ours = saves_in(&fixture.0.join("ours"));
-    let theirs = saves_in(&fixture.0.join("theirs"));
+    let ours = saves_in(&fixture.0.join("ours"), None);
+    let theirs = saves_in(&fixture.0.join("theirs"), None);
     put_story(&ours, "SARC0015", 2, b"ours");
     put_story(&theirs, "SARC0015", 1, b"theirs");
     put_story(&theirs, "SARC0000", 1, b"new");
@@ -401,7 +401,7 @@ fn a_dry_run_plans_and_writes_nothing_and_a_running_game_stops_a_real_one() {
     assert_eq!((done.steps[1].version, done.steps[1].replaces), (3, Some(2)));
     assert_eq!(snapshot(&fixture.0), before);
     // Nor into a destination that is not there yet.
-    let fresh = destination(&fixture.0.join("fresh"));
+    let fresh = destination(&fixture.0.join("fresh"), None);
     assert_eq!(transfer(&plan(&theirs, &fresh, &selection)).unwrap().steps[1].version, 1);
     assert_eq!(snapshot(&fixture.0), before);
 
@@ -421,7 +421,7 @@ fn a_dry_run_plans_and_writes_nothing_and_a_running_game_stops_a_real_one() {
 #[test]
 fn an_export_and_an_import_round_trip_byte_for_byte() {
     let fixture = Fixture::new();
-    let ours = saves_in(&fixture.0.join("ours"));
+    let ours = saves_in(&fixture.0.join("ours"), None);
     // Names the folder encodes: `/` and `.` never reach a file name.
     let settings = "Profile/Settings.v2";
     let long = format!("SettingsProfileSettings_{}", "x".repeat(120));
@@ -432,7 +432,7 @@ fn an_export_and_an_import_round_trip_byte_for_byte() {
     let everything = Selection { with_profile: true, ..Selection::default() };
 
     let usb = fixture.0.join("usb");
-    let out = destination(&usb);
+    let out = destination(&usb, None);
     assert_eq!(out, usb.join("7952987A").join("saves"));
     let exported = transfer(&request(&ours, &out, &everything)).unwrap();
     assert_eq!(names(&exported.steps), ["Player", settings, "SARC0015", long.as_str()]);
@@ -447,8 +447,8 @@ fn an_export_and_an_import_round_trip_byte_for_byte() {
     assert_eq!(fs::read(copy_of(&out, "SARC0015", 1).join("0")).unwrap(), auto);
     assert_eq!(fs::read(copy_of(&out, "SARC0015", 1).join("1")).unwrap(), [7; 296]);
 
-    let theirs = saves_in(&fixture.0.join("theirs"));
-    let imported = transfer(&request(&locate(&usb).unwrap(), &theirs, &everything)).unwrap();
+    let theirs = saves_in(&fixture.0.join("theirs"), None);
+    let imported = transfer(&request(&locate(&usb, None).unwrap(), &theirs, &everything)).unwrap();
     assert_eq!(names(&imported.steps), names(&exported.steps));
     for name in ["SARC0015", "Player", settings, long.as_str()] {
         let original = runtime_read(&ours, name);
@@ -470,15 +470,15 @@ fn an_export_and_an_import_round_trip_byte_for_byte() {
 #[test]
 fn the_selection_keeps_the_profile_out_unless_asked() {
     let fixture = Fixture::new();
-    let from = saves_in(&fixture.0.join("from"));
-    let to = saves_in(&fixture.0.join("to"));
+    let from = saves_in(&fixture.0.join("from"), None);
+    let to = saves_in(&fixture.0.join("to"), None);
     put_story(&from, "SARC0001", 1, b"one");
     put_story(&from, "SARC0002", 1, b"two");
     put(&from, "Player", 1, "", &[("profile", b"me")]);
     let torn = container_dir(&provider(&from), "SARC0007");
     fs::create_dir_all(torn.join("v1")).unwrap();
     fs::write(torn.join("v1").join(MANIFEST), b"torn").unwrap();
-    let only_profile = saves_in(&fixture.0.join("profile"));
+    let only_profile = saves_in(&fixture.0.join("profile"), None);
     put(&only_profile, "Player", 1, "", &[("profile", b"me")]);
     let before = snapshot(&fixture.0);
     let pick = |slots: &[&str], all_story, with_profile| Selection {
@@ -504,7 +504,7 @@ fn the_selection_keeps_the_profile_out_unless_asked() {
     assert!(refusal(planned(&pick(&["SARC0007"], false, false))).contains("SARC0007: no complete version"));
     let selection = Selection::default();
     assert!(refusal(transfer(&plan(&from, &from, &selection))).contains("source and destination overlap"));
-    let nested = destination(&from.join("inside"));
+    let nested = destination(&from.join("inside"), None);
     assert!(refusal(transfer(&request(&from, &nested, &selection))).contains("overlap"));
     assert!(refusal(transfer(&request(&nested, &from, &selection))).contains("no saves folder"));
     assert!(refusal(transfer(&plan(&to, &from, &selection))).contains("no saves folder"));
@@ -513,7 +513,7 @@ fn the_selection_keeps_the_profile_out_unless_asked() {
 
     // Game-derived data never goes into a source tree.
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("saves-test");
-    assert!(refusal(transfer(&request(&from, &saves_in(&repo), &selection))).contains("source tree"));
+    assert!(refusal(transfer(&request(&from, &saves_in(&repo, None), &selection))).contains("source tree"));
     assert!(!repo.exists());
     // Past the title's quota it could not save any more.
     let full = container_dir(&provider(&to), "Player").join("v1");
@@ -527,4 +527,63 @@ fn the_selection_keeps_the_profile_out_unless_asked() {
     let mut rest = snapshot(&fixture.0);
     rest.retain(|path, _| !path.starts_with("to"));
     assert_eq!(rest, before);
+}
+
+/// A saves profile (`LARP_SAVES_PROFILE`, online play) is `saves-<name>`
+/// beside the usual saves, named by the runtime's own `saves_folder`.
+#[test]
+fn a_saves_profile_is_a_folder_of_its_own_beside_the_usual_saves() {
+    let fixture = Fixture::new();
+    let data = &fixture.0;
+    let usual = saves_in(data, None);
+    let online = saves_in(data, Some("online"));
+    assert_eq!(usual, data.join("7952987A").join(runtime::saves_folder(None)));
+    assert_eq!(online, data.join("7952987A").join("saves-online"));
+    assert_eq!(online, usual.with_file_name(runtime::saves_folder(Some("online"))));
+    // A name the runtime does not take is its `saves-other`, never the usual saves.
+    assert_eq!(saves_in(data, Some("../saves")), usual.with_file_name("saves-other"));
+    assert_eq!((profile_of(&usual), profile_of(&online)), (None, Some("online")));
+    assert_eq!(profile_of(&usual.with_file_name("saves-Online")), None);
+    assert_eq!(profile_of(&usual.with_file_name("save-backups")), None);
+
+    let single = put_story(&usual, "SARC0001", 1, b"single player");
+    assert_eq!(locate(data, None), Some(usual.clone()));
+    assert_eq!(locate(data, Some("online")), None, "no profile yet");
+    assert_eq!(destination(data, Some("online")), online);
+    let server = put_story(&online, "SARC0015", 3, b"online");
+    fs::write(online.join("base-version.txt"), "7\n").unwrap();
+    assert_eq!(locate(data, Some("online")), Some(online.clone()));
+    assert_eq!(locate(&data.join("7952987A"), Some("online")), Some(online.clone()));
+    // A saves folder named itself is taken as it is, whatever profile is asked for.
+    assert_eq!(locate(&online, None), Some(online.clone()));
+    assert_eq!(locate(&usual, Some("online")), Some(usual.clone()));
+    let listed = |saves: &Path| -> Vec<String> {
+        scan(saves).unwrap().entries.into_iter().map(|e| e.name).collect()
+    };
+    assert_eq!((listed(&usual), listed(&online)), (vec!["SARC0001".to_owned()], vec!["SARC0015".to_owned()]));
+
+    // A backup keeps the profile's name and the version of its base.
+    let kept = backup(&online, None).unwrap();
+    assert_eq!(kept.folder.parent().unwrap(), data.join("7952987A").join(BACKUPS));
+    assert_eq!(locate(&kept.folder, None), None);
+    let copy = locate(&kept.folder, Some("online")).unwrap();
+    assert_eq!(copy, saves_in(&kept.folder, Some("online")));
+    assert_eq!(snapshot(&copy), snapshot(&online));
+    assert_eq!(kept.copied.last().unwrap().files, 1);
+    assert_eq!(fs::read(copy.join("base-version.txt")).unwrap(), b"7\n");
+
+    // Moving into the profile leaves the usual saves alone, and the other way round.
+    let before = snapshot(&usual);
+    let selection = Selection::default();
+    let done = transfer(&request(&usual, &online, &selection)).unwrap();
+    assert_eq!((names(&done.steps), done.steps[0].version), (vec!["SARC0001"], 1));
+    assert_eq!(done.backup.unwrap().folder.parent(), kept.folder.parent());
+    assert_eq!(snapshot(&usual), before);
+    assert_eq!(fs::read(online.join("base-version.txt")).unwrap(), b"7\n");
+    assert_eq!(runtime_read(&online, "SARC0001")[0].1, single);
+    assert_eq!(runtime_read(&online, "SARC0015")[0].1, server);
+    let slot = Selection { slots: vec!["SARC0015".into()], ..Selection::default() };
+    transfer(&request(&online, &usual, &slot)).unwrap();
+    assert_eq!(runtime_read(&usual, "SARC0015")[0].1, server);
+    assert_eq!(listed(&usual), ["SARC0001", "SARC0015"]);
 }

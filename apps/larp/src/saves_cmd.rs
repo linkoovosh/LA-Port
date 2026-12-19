@@ -30,8 +30,8 @@ pub enum SavesCommand {
     /// Bring saves of another PC port into ours, each as a new version; the
     /// versions already there stay, and ours are backed up first.
     Import {
-        /// The other port's data folder (it holds `7952987A\saves`), or its
-        /// saves folder.
+        /// The other port's data folder (it holds `7952987A\saves`), or a
+        /// saves folder itself (a profile's `saves-<NAME>`, a backup's).
         #[arg(long, value_name = "DIR")]
         from: PathBuf,
         #[command(flatten)]
@@ -58,6 +58,12 @@ pub struct Ours {
     /// (`LARP_DATA_DIR`): one that holds `7952987A\saves`, or a saves folder.
     #[arg(long, value_name = "DIR")]
     data: Option<PathBuf>,
+    /// The saves profile to work on: `saves-<NAME>` beside the usual `saves`
+    /// (online play keeps its own). Default: `LARP_SAVES_PROFILE` as the game
+    /// reads it, else the usual saves; empty for the usual saves. Not used
+    /// when --data names a saves folder itself.
+    #[arg(long, value_name = "NAME")]
+    profile: Option<String>,
 }
 
 #[derive(Args, Default)]
@@ -85,11 +91,11 @@ pub fn run(command: SavesCommand) -> Result<()> {
         SavesCommand::List { ours } => list(&ours.source()?)?,
         SavesCommand::Backup { ours, to } => backup(&ours.source()?, to.as_deref())?,
         SavesCommand::Import { from, pick, ours } => {
-            let from = transfer::locate(&from).with_context(|| no_saves(&from))?;
+            let from = transfer::locate(&from, None).with_context(|| no_saves(&from, None))?;
             carry("import", &from, &ours.destination()?, &pick, &transfer::game_processes())?
         }
         SavesCommand::Export { to, pick, ours } => {
-            let to = transfer::destination(&to);
+            let to = transfer::destination(&to, None);
             carry("export", &ours.source()?, &to, &pick, &transfer::game_processes())?
         }
     };
@@ -99,27 +105,44 @@ pub fn run(command: SavesCommand) -> Result<()> {
     Ok(())
 }
 
-fn no_saves(dir: &Path) -> String {
-    format!("no saves in {}: it holds neither 7952987A\\saves nor <user>\\<configuration>", dir.display())
+fn no_saves(dir: &Path, profile: Option<&str>) -> String {
+    let folder = larp_hle::runtime::saves_folder(profile);
+    let dir = dir.display();
+    format!("no saves in {dir}: it holds neither 7952987A\\{folder} nor <user>\\<configuration>")
 }
 
 impl Ours {
+    /// The saves profile: the one asked for (an empty name is none), else the
+    /// one the runtime would take from the environment.
+    fn profile(&self) -> Option<String> {
+        match &self.profile {
+            Some(name) => Some(name.trim().to_owned()).filter(|name| !name.is_empty()),
+            None => larp_hle::runtime::saves_profile(),
+        }
+    }
+
     /// The saves folder the runtime uses for the title in the data directory.
-    fn install() -> Result<PathBuf> {
-        Ok(transfer::saves_in(&larp_core::Config::load()?.data_dir))
+    fn install(&self) -> Result<PathBuf> {
+        let data = larp_core::Config::load()?.data_dir;
+        Ok(transfer::saves_in(&data, self.profile().as_deref()))
     }
 
     /// Saves to read: they have to be there if a folder is named.
     fn source(&self) -> Result<PathBuf> {
+        let profile = self.profile();
         match &self.data {
-            Some(dir) => transfer::locate(dir).with_context(|| no_saves(dir)),
-            None => Self::install(),
+            Some(dir) => transfer::locate(dir, profile.as_deref())
+                .with_context(|| no_saves(dir, profile.as_deref())),
+            None => self.install(),
         }
     }
 
     /// Saves to write: a named data folder without saves gets them.
     fn destination(&self) -> Result<PathBuf> {
-        self.data.as_deref().map_or_else(Self::install, |dir| Ok(transfer::destination(dir)))
+        match &self.data {
+            Some(dir) => Ok(transfer::destination(dir, self.profile().as_deref())),
+            None => self.install(),
+        }
     }
 }
 
@@ -230,6 +253,13 @@ fn carry(verb: &str, from: &Path, to: &Path, pick: &Pick, running: &[String]) ->
     }
     for skipped in &done.skipped {
         lines.push(format!("  skipped {skipped}"));
+    }
+    // `seed_profile` of the runtime: a profile is the package's base, by its version.
+    if let Some(profile) = transfer::profile_of(to) {
+        lines.push(format!(
+            "note: {profile} is a saves profile; the game puts it back to the package's base \
+             when the base's version differs from its base-version.txt"
+        ));
     }
     if !done.written {
         if !running.is_empty() {
@@ -343,6 +373,7 @@ mod tests {
         ]);
         let SavesCommand::Import { from, pick, ours } = saves(import.unwrap()) else { panic!("not an import") };
         assert_eq!((from, ours.data), (PathBuf::from("other"), Some(PathBuf::from("mine"))));
+        assert_eq!(ours.profile, None);
         assert_eq!(pick.slot, ["SARC0003", "SARC0015"]);
         assert!(pick.with_profile && pick.dry_run && !pick.all_story && !pick.force);
 
@@ -351,10 +382,13 @@ mod tests {
         assert_eq!((to, ours.data), (PathBuf::from("usb"), None));
         assert!(pick.all_story && pick.force && pick.slot.is_empty());
 
+        let online = Cli::try_parse_from(["vodka", "saves", "list", "--profile", "online"]).unwrap();
+        let SavesCommand::List { ours } = saves(online) else { panic!("not a list") };
+        assert_eq!((ours.profile(), ours.data), (Some("online".to_owned()), None));
         let backup = Cli::try_parse_from(["vodka", "saves", "backup", "--to", "kept"]).unwrap();
-        assert!(matches!(saves(backup), SavesCommand::Backup { to: Some(_), ours: Ours { data: None } }));
+        assert!(matches!(saves(backup), SavesCommand::Backup { to: Some(_), ours: Ours { data: None, .. } }));
         let list = Cli::try_parse_from(["vodka", "saves", "list", "--data", "there"]).unwrap();
-        assert!(matches!(saves(list), SavesCommand::List { ours: Ours { data: Some(_) } }));
+        assert!(matches!(saves(list), SavesCommand::List { ours: Ours { data: Some(_), profile: None } }));
 
         for args in [
             &["vodka", "saves"][..],
@@ -382,8 +416,8 @@ mod tests {
         write_version(&theirs, "Player", 2, &[("profile", b"theirs")]);
         // A later write of theirs that was cut off: v6 is still their save.
         fs::create_dir(version_dir(&theirs, "SARC0003", 7)).unwrap();
-        let from = transfer::locate(&theirs).unwrap();
-        let to = transfer::destination(&ours);
+        let from = transfer::locate(&theirs, None).unwrap();
+        let to = transfer::destination(&ours, None);
         assert_eq!((&from, &to), (&theirs.join("7952987A/saves"), &ours.join("7952987A").join("saves")));
 
         let listed = list(&from).unwrap();
@@ -434,5 +468,41 @@ mod tests {
         let why = format!("{refused:#}");
         assert!(why.contains("SARC0004") && why.contains("console save") && why.contains("conversion"), "{why}");
         assert!(!version_dir(&ours, "SARC0003", 3).exists() && !version_dir(&ours, "SARC0004", 1).exists());
+    }
+
+    /// `--profile` is the runtime's `saves-<name>` beside the usual saves.
+    #[test]
+    fn a_profile_names_the_folder_the_runtime_would_use() {
+        let scratch = Scratch::new("profile");
+        let data = scratch.0.join("data");
+        let ours = |profile: &str| Ours { data: Some(data.clone()), profile: Some(profile.to_owned()) };
+        let title = data.join("7952987A");
+        assert_eq!(ours("").profile(), None, "an empty name is the usual saves");
+        assert_eq!(ours("").destination().unwrap(), title.join(larp_hle::runtime::saves_folder(None)));
+        assert_eq!(ours("online").destination().unwrap(), title.join("saves-online"));
+        assert_eq!(ours("online").destination().unwrap(), title.join(larp_hle::runtime::saves_folder(Some("online"))));
+        assert_eq!(ours("No Such").destination().unwrap(), title.join("saves-other"));
+        let missing = format!("{:#}", ours("online").source().unwrap_err());
+        assert!(missing.contains("7952987A\\saves-online"), "{missing}");
+
+        // Single player's save goes into the online profile and nowhere else.
+        let data_blob = story(2, "Solo", 50.0);
+        write_version(&data, "SARC0002", 1, &[("Save Game Data", &data_blob)]);
+        let usual = ours("").source().unwrap();
+        assert_eq!(usual, title.join("saves"));
+        let to = ours("online").destination().unwrap();
+        let done = carry("import", &usual, &to, &Pick::default(), &[]).unwrap();
+        assert!(done.iter().any(|l| l.starts_with("note: online is a saves profile")), "{done:?}");
+        assert_eq!(ours("online").source().unwrap(), to);
+        let listed = list(&to).unwrap();
+        assert!(listed[0].ends_with("saves-online") && listed[2].contains("SARC0002"), "{listed:?}");
+        let copy = title.join("saves-online").join(PROVIDER);
+        assert_eq!(fs::read_dir(copy).unwrap().count(), 1);
+        assert_eq!(list(&usual).unwrap().len(), 4, "the usual saves are as they were");
+        // A backup of the profile says which saves it holds.
+        let kept = backup(&to, None).unwrap();
+        let folder = PathBuf::from(kept[0].strip_prefix("backup: ").unwrap());
+        assert_eq!(folder.parent().unwrap(), title.join("save-backups"));
+        assert!(folder.join("7952987A").join("saves-online").is_dir() && !folder.join("7952987A/saves").exists());
     }
 }
