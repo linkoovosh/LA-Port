@@ -65,7 +65,10 @@ export function TutorialDialog() {
     const wanted = inTauri || new URLSearchParams(location.search).has("firstrun")
     if (wanted && accepted && dialog === null && !seen()) setAuto(true)
   }, [accepted, dialog])
-  const shown = auto || dialog?.kind === "tutorial"
+  // Shown by itself only while no other window is open: a new player's first-run screen opens a moment
+  // after the notice, and the tutorial over it hid its steps (MurCHAT's sign-in among them); it comes
+  // once that screen is closed.
+  const shown = (auto && dialog === null) || dialog?.kind === "tutorial"
   useEffect(() => {
     if (shown) setStep(0)
   }, [shown])

@@ -470,8 +470,12 @@ pub(crate) enum Action {
     /// online launcher is out (`solo.rs`).
     KeepOnline,
     /// The online launcher: the single-player launcher's save, taken as a checkpoint of its own
-    /// ("Single player <date>"), never over the saves it has. Returns the checkpoint's name.
-    ImportSpSaves,
+    /// ("Single player <when>", `when` the window's local time "2026-12-19 21-32-05"; UTC when
+    /// it gives none), never over the saves it has. Returns the checkpoint's name.
+    ImportSpSaves {
+        #[serde(default)]
+        when: Option<String>,
+    },
     /// Clears the old shader caches (`storage::clear_stale`): the drivers' files and the caches of
     /// builds no longer played, not written for two weeks. Returns the bytes freed.
     ClearStaleCaches,
@@ -1392,7 +1396,7 @@ impl App {
                 super::solo::keep()?;
                 Value::Null
             }
-            Action::ImportSpSaves => {
+            Action::ImportSpSaves { when } => {
                 refuse_while_job(self.job_running().0)?;
                 let source = linko::sp_save_folder().ok_or(msg_str!(
                     "The single-player launcher has no saves on this PC."
@@ -1401,11 +1405,19 @@ impl App {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                // "2026-12-19T21:05:07Z" -> "Single player 2026-12-19 21-05-07" (UTC).
-                let when = super::murchat::iso_time(secs)
-                    .trim_end_matches('Z')
-                    .replace('T', " ")
-                    .replace(':', "-");
+                // The window's local time, else "2026-12-19T21:05:07Z" -> "2026-12-19 21-05-07" (UTC).
+                let when = when
+                    .filter(|w| {
+                        (1..=19).contains(&w.len())
+                            && w.bytes()
+                                .all(|b| b.is_ascii_digit() || b == b'-' || b == b' ')
+                    })
+                    .unwrap_or_else(|| {
+                        super::murchat::iso_time(secs)
+                            .trim_end_matches('Z')
+                            .replace('T', " ")
+                            .replace(':', "-")
+                    });
                 let name = format!("Single player {when}");
                 let root = workspace().join("checkpoints");
                 saves::checkpoint(&root, &name, &source)

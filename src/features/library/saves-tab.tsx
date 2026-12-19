@@ -69,7 +69,11 @@ export function SavesTab({ project: p }: { project: Project }) {
     }
   }
   const importSp = async () => {
-    const name = await run<string>({ type: "import_sp_saves" })
+    // The checkpoint is named by the player's own clock ("2026-12-19 21-32-05").
+    const d = new Date()
+    const two = (n: number) => String(n).padStart(2, "0")
+    const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}`
+    const name = await run<string>({ type: "import_sp_saves", when })
     if (name) {
       toast.success(t("linko.saves.fromSp.imported", { name }))
       void load()

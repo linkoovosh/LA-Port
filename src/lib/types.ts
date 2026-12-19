@@ -929,7 +929,7 @@ export type Action =
   | { type: "clear_stale_caches" }
   | { type: "open_other_edition" }
   | { type: "keep_online" }
-  | { type: "import_sp_saves" }
+  | { type: "import_sp_saves"; when?: string }
   | { type: "set_cache_autoclean"; on: boolean }
   | { type: "forget_f10_import" }
   | { type: "portwatch_mods"; again: boolean }
