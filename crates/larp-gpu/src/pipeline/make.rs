@@ -2570,7 +2570,7 @@ fn progress_panel(text: ProgressText, made: u64, of: u64, pressure: Option<Press
             ],
         });
         panel.rows.push(Row {
-            band: Band::Meter { parts: vec![(filled, crate::overlay::accent_rgb())], mark: None, thick: 4 },
+            band: Band::Meter { parts: vec![(filled, crate::overlay::progress_rgb())], mark: None, thick: 4 },
             spans: Vec::new(),
         });
     }

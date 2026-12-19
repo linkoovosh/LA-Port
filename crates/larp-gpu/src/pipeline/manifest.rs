@@ -167,8 +167,14 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_NO_TEARING",
     "LARP_PERF_OVERLAY",
     "LARP_PANEL_SCALE",
-    // LinkoArts: the corner a painted panel sits in (`crate::overlay::panels`).
+    // LinkoArts: the corner the performance panel sits in, and its painted small size's
+    // shade, colour and parts (`crate::overlay::panels`); where a test writes the panels'
+    // pictures (`crate::overlay::pictures`).
     "LARP_PANEL_CORNER",
+    "LARP_PANEL_OPACITY",
+    "LARP_PANEL_COLOR",
+    "LARP_PANEL_SMALL_DETAIL",
+    "LARP_PANEL_PICTURES",
     "LARP_HDR_PAPER_WHITE",
     "LARP_HDR_MAX_NITS",
     "LARP_HDR_REFRESH",
@@ -1057,6 +1063,7 @@ mod tests {
         for key in [
             "LARP_LOADED_DETILE", "LARP_SDL", "LARP_HDR_PAPER_WHITE", "LARP_HDR_MAX_NITS", "LARP_HDR_REFRESH",
             "LARP_NO_TEARING", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_PANEL_CORNER", "LARP_OVERLAY_THEME",
+            "LARP_PANEL_OPACITY", "LARP_PANEL_COLOR", "LARP_PANEL_SMALL_DETAIL", "LARP_PANEL_PICTURES",
             "LARP_DLSS_PRESET",
             "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
             "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",

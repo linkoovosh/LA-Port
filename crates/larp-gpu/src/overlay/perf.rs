@@ -9,10 +9,18 @@
 //! process's and the card's memory (VRAM use, streaming target and DXGI
 //! budget), what of the card's memory each of the layer's
 //! pools holds (`crate::hostmem`), the host pipelines made and being
-//! made, and what limits the frame rate (`super::advisor`; in the simple
-//! panel only a memory problem). Toggled with F9 (`larp_hle`'s
-//! gameinput), shown from the start with `LARP_PERF_OVERLAY=1`. The
-//! settings menu, in the middle, shows beside it.
+//! made, and what limits the frame rate (`super::advisor`). F9
+//! (`larp_hle`'s gameinput) goes through its sizes: small, medium and off.
+//! Shown from the start with `LARP_PERF_OVERLAY` (`mini` or `small`, or `1`
+//! or `medium`). The settings menu, in the middle, shows beside it.
+//!
+//! LinkoArts: the small size ([`Size::Simple`]) is its build's own panel,
+//! one painted line ([`super::painted`]: the rate, with frame generation
+//! the rate shown, the frame time and the 1 % low) drawn from the same
+//! measurements; the medium one ([`Size::Full`]) is the panel of text
+//! described above, its labels in the language chosen where the catalogs
+//! have them and the panel widened to fit them. Both sit in the corner the
+//! settings choose (`super::panels`).
 //!
 //! Hidden, a present reads one atomic here. Shown, each of the title's
 //! frames at the host's present notes its time ([`frame`]), and four times a
@@ -21,7 +29,8 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// The panel's size: off, simple (FPS, frame time, 1% low), or full.
+/// The panel's size: off, simple (FPS, frame time, 1% low: LinkoArts'
+/// painted small panel), or full (its medium one, the panel of text).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
     Off = 0,
@@ -120,11 +129,19 @@ fn sized(next: u32, held: &mut Option<sampler::Sampler>) {
             sampler::clear();
             super::hide_corner();
         }
-        Size::Simple | Size::Full => {
+        size @ (Size::Simple | Size::Full) => {
             // Preserve collected frame history when switching Simple -> Full
             // and force an immediate redraw on the next frame.
             if let Some(s) = held.as_mut() {
                 s.switch_session(next);
+            }
+            // LinkoArts: the corner changes hands between the painted small
+            // panel and the panel of text. What the size left showed goes
+            // now, under the sampler's lock its worker shows a picture
+            // under; the first refresh at the new size shows it again.
+            match size {
+                Size::Full => super::hide_corner(),
+                _ => sampler::undraw(),
             }
         }
     }
@@ -410,14 +427,38 @@ mod sampler {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
+    use std::sync::atomic::AtomicU16;
+
     use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
+    use super::super::painted::Snapshot;
     use crate::hostmem::{Place, Pool};
     use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
+    use larp_core::i18n::{display_width, text};
 
-    /// The panel's width in characters. The graph has a bar for each three
-    /// pixels of it before scaling ([`GRAPH`] frames).
+    /// The panel's width in characters with English labels: its values are
+    /// laid against it, and [`fitted`] widens the panel when a translated
+    /// label needs more. The graph has a bar for each three pixels of the
+    /// width before scaling ([`GRAPH`] frames, [`graph`] in a widened panel).
     const COLUMNS: u16 = 30;
     const GRAPH: usize = COLUMNS as usize * 4;
+
+    /// The widest the panel was made since it was last off: it does not
+    /// narrow again as a row comes and goes or a figure loses a digit, which
+    /// would move every value at the refresh.
+    static WIDEST: AtomicU16 = AtomicU16::new(COLUMNS);
+
+    /// The frames the graph has bars for at the panel's width now.
+    fn graph() -> usize {
+        usize::from(WIDEST.load(Ordering::Relaxed)) * 4
+    }
+
+    /// `panel` widened to what its rows need in the language chosen, and
+    /// never narrower than it was made before.
+    fn fitted(panel: Panel) -> Panel {
+        let panel = panel.fit(WIDEST.load(Ordering::Relaxed));
+        WIDEST.store(panel.columns, Ordering::Relaxed);
+        panel
+    }
     /// How often the panel is made anew.
     const REFRESH: Duration = Duration::from_millis(250);
     /// The frames the rate and the time are of: the last second's.
@@ -547,6 +588,21 @@ mod sampler {
             std::mem::take(&mut *work)
         };
         drop(previous);
+        WIDEST.store(COLUMNS, Ordering::Relaxed);
+    }
+
+    /// LinkoArts: lets go of the panel of text drawn, as the small size
+    /// takes the corner: its picture is painted, not drawn here.
+    pub(super) fn undraw() {
+        let previous = WORK.lock().unwrap_or_else(|e| e.into_inner()).drawn.take();
+        drop(previous);
+    }
+
+    /// LinkoArts: the small size, painted from `figures`; none before the
+    /// first frame is timed. (Painted with no lock held: Windows draws the
+    /// letters, which takes its while the first time.)
+    fn small(figures: &Sampler) -> Option<super::super::painted::Small> {
+        figures.snapshot().map(|s| super::super::painted::small(&s))
     }
 
     fn stage(sampler: &Sampler) {
@@ -575,8 +631,22 @@ mod sampler {
                 (work.session, work.output, work.pending.take())
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if Size::of(session) == Size::Simple {
+                    // LinkoArts: the small size is a painted picture, which
+                    // the corner shows in place of a panel drawn here.
+                    if let Some(small) = figures.as_ref().and_then(small) {
+                        // Under the sampler's lock, which a change of size
+                        // takes: a picture painted as the panel is hidden
+                        // or changes its size is not shown after.
+                        let _held = lock();
+                        if TOGGLES.load(Ordering::Acquire) == session {
+                            small.show(session);
+                        }
+                    }
+                    return None;
+                }
                 if let Some(figures) = &figures {
-                    panel = Some((session, figures.panel()));
+                    panel = Some((session, fitted(figures.panel())));
                 }
                 let (made_for, panel) = panel.as_ref()?;
                 if *made_for != session {
@@ -627,7 +697,7 @@ mod sampler {
         if s.refreshed.is_some() {
             let ms = now.duration_since(s.last).as_secs_f32() * 1000.0;
             s.times.push_back(ms);
-            if s.times.len() > GRAPH {
+            while s.times.len() > graph() {
                 s.times.pop_front();
             }
             s.minute.push_back(ms);
@@ -647,8 +717,13 @@ mod sampler {
         }
         if start_worker() {
             stage(s);
+        } else if Size::of(t) == Size::Simple {
+            // (No worker: painted here, under the sampler's lock.)
+            if let Some(small) = small(s) {
+                small.show(t);
+            }
         } else {
-            super::super::show_in_corner(s.panel());
+            super::super::show_in_corner(fitted(s.panel()));
         }
     }
 
@@ -663,7 +738,7 @@ mod sampler {
     /// A span that ends at the panel's right edge.
     fn right(text: impl Into<String>, tone: Tone) -> Span {
         let text = text.into();
-        span(COLUMNS.saturating_sub(text.chars().count() as u16), text, tone)
+        span(COLUMNS.saturating_sub(display_width(&text) as u16), text, tone)
     }
 
     /// A row of a label at the left and its value at the right.
@@ -707,7 +782,11 @@ mod sampler {
     }
 
     /// A pool's colour, harmonized with the VODKA launcher theme palette.
+    /// LinkoArts: in its own look, the colours its build's panel had ([`own_colour`]).
     fn colour(pool: Pool) -> [u8; 3] {
+        if super::super::own_look() {
+            return own_colour(pool);
+        }
         match pool {
             Pool::Streamed => [0xf9, 0x73, 0x16],   // Ember orange
             Pool::Textures => [0xfb, 0xbf, 0x24],   // Warm amber
@@ -723,6 +802,28 @@ mod sampler {
             Pool::ReadBack => [0xd6, 0xb2, 0x8a],   // Sand
             Pool::Diagnostics => [0xa8, 0x9f, 0x96],// Warm stone
             Pool::AliasPool => [0xfd, 0xe0, 0x47],  // Bright gold
+        }
+    }
+
+    /// LinkoArts: a pool's colour in its build's panel, distinct from the
+    /// others' on the panel's dark ground (ray reconstruction's, a pool that
+    /// build had not, is the theme's).
+    fn own_colour(pool: Pool) -> [u8; 3] {
+        match pool {
+            Pool::Streamed => [86, 156, 255],
+            Pool::Textures => [255, 146, 72],
+            Pool::Copies => [96, 206, 124],
+            Pool::FedHeap => [236, 206, 76],
+            Pool::Geometry => [184, 124, 255],
+            Pool::RayTracing => [255, 98, 124],
+            Pool::Bind => [80, 214, 214],
+            Pool::FrameGen => [244, 124, 206],
+            Pool::Sharpen => [140, 232, 176],
+            Pool::RayReconstruction => [0x81, 0x8c, 0xf8],
+            Pool::Upload => [168, 196, 92],
+            Pool::ReadBack => [204, 164, 126],
+            Pool::Diagnostics => [164, 164, 196],
+            Pool::AliasPool => [226, 232, 120],
         }
     }
 
@@ -745,7 +846,7 @@ mod sampler {
         let mut parts: Vec<(&str, u64, [u8; 3])> =
             a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push(("heaps' free space", a.free[Place::Card as usize], free));
+            parts.push((text("perf.heaps_free"), a.free[Place::Card as usize], free));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
@@ -760,12 +861,12 @@ mod sampler {
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
             let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, ("named by no pool", unnamed, unnamed_c));
+            parts.insert(at, (text("perf.unnamed_vram"), unnamed, unnamed_c));
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
         if small > 0 {
-            parts.push(("the smaller ones", small, other));
+            parts.push((text("perf.smaller_pools"), small, other));
         }
         for (name, bytes, c) in parts {
             // The remainder's name in the panel's dim tone: its colour is
@@ -778,13 +879,12 @@ mod sampler {
     }
 
     impl Sampler {
-        fn panel(&self) -> Panel {
-            // The title's frames: the last second's rate, large, and its
-            // frame time; after the rate, in brackets, what the swap chain
-            // was given while frame generation runs.
+        /// The rate the swap chain was given frames at over the last
+        /// refreshes, while frame generation runs.
+        fn shown_rate(&self) -> Option<f64> {
             let each = crate::dlssfg::generated_each();
             let xess = crate::xefg::status().map(|(_, shown_each)| shown_each);
-            let shown = match (self.presents.front(), self.presents.back()) {
+            match (self.presents.front(), self.presents.back()) {
                 (Some(&(t0, c0)), Some(&(t1, c1))) if (each > 0 || xess.is_some()) && t1 > t0 => {
                     let rate = (c1 - c0) as f64 / t1.duration_since(t0).as_secs_f64();
                     Some(match xess {
@@ -793,7 +893,12 @@ mod sampler {
                     })
                 }
                 _ => None,
-            };
+            }
+        }
+
+        /// The title's frames of the last second: how many, and their times'
+        /// sum (ms).
+        fn last_second(&self) -> (u32, f32) {
             let (mut n, mut sum) = (0u32, 0.0f32);
             // At high frame rates the graph covers less than one second.
             for &ms in self.minute.iter().rev() {
@@ -802,6 +907,31 @@ mod sampler {
                 }
                 (n, sum) = (n + 1, sum + ms);
             }
+            (n, sum)
+        }
+
+        /// LinkoArts: what the painted small panel shows, from the figures
+        /// the panel of text has in its head and its `1% low` row; none
+        /// before the first frame is timed.
+        pub(super) fn snapshot(&self) -> Option<Snapshot> {
+            let (n, sum) = self.last_second();
+            if n == 0 || sum <= 0.0 {
+                return None;
+            }
+            Some(Snapshot {
+                fps: f64::from(n) * 1000.0 / f64::from(sum),
+                frame_ms: f64::from(sum) / f64::from(n),
+                low1_fps: super::frame_lows(self.minute.iter().copied()).map(|[one, _, _]| 1000.0 / f64::from(one.max(0.001))),
+                shown_fps: self.shown_rate(),
+            })
+        }
+
+        fn panel(&self) -> Panel {
+            // The title's frames: the last second's rate, large, and its
+            // frame time; after the rate, in brackets, what the swap chain
+            // was given while frame generation runs.
+            let shown = self.shown_rate();
+            let (n, sum) = self.last_second();
             let longest = self.times.iter().copied().fold(0.0f32, f32::max);
             let mut head = Vec::new();
             if n > 0 {
@@ -824,19 +954,9 @@ mod sampler {
             if let Some([rw, rh, ow, oh]) = crate::dlss::dispatch_sizes() {
                 rows.push(line("Render", format!("{rw}x{rh} > {ow}x{oh}"), Tone::Value));
             }
+            // (LinkoArts: the simple size is painted, `snapshot`: no panel of
+            // text is made for it.)
             let limiter = super::super::advisor::latest();
-            if Size::of(self.toggles) == Size::Simple {
-                if let Some([one, _, _]) = super::frame_lows(self.minute.iter().copied()) {
-                    rows.push(line("1% low", rate_and_time(one), Tone::Value));
-                } else {
-                    rows.push(line("1% low", "-", Tone::Dim));
-                }
-                // The simple panel stays small: only a memory problem.
-                if let Some(d) = limiter.filter(|d| d.is_memory()) {
-                    limiter_rows(&mut rows, &d);
-                }
-                return Panel { columns: COLUMNS, rows };
-            }
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
             // half again as long as the median is a hitch.
@@ -860,12 +980,12 @@ mod sampler {
             // slowest thousandth of them, each as the mean of those
             // frames' times (at least one frame), and the longest.
             if let Some([one, tenth, longest]) = super::frame_lows(self.minute.iter().copied()) {
-                rows.push(line("1% low", rate_and_time(one), Tone::Value));
-                rows.push(line("0.1% low", rate_and_time(tenth), Tone::Value));
-                rows.push(line("longest", rate_and_time(longest), Tone::Dim));
+                rows.push(line(text("perf.1pct_low"), rate_and_time(one), Tone::Value));
+                rows.push(line(text("perf.01pct_low"), rate_and_time(tenth), Tone::Value));
+                rows.push(line(text("perf.longest"), rate_and_time(longest), Tone::Dim));
             } else {
-                for label in ["1% low", "0.1% low", "longest"] {
-                    rows.push(line(label, "-", Tone::Dim));
+                for key in ["perf.1pct_low", "perf.01pct_low", "perf.longest"] {
+                    rows.push(line(text(key), "-", Tone::Dim));
                 }
             }
             if let Some(d) = limiter {
@@ -901,7 +1021,7 @@ mod sampler {
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     let tone = if g[1][1] > g[1][0] { Tone::Fixed } else { Tone::Value };
-                    rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), tone));
+                    rows.push(line(text("perf.shared"), format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), tone));
                 }
             }
             // Reflex 2 Frame Warp metrics (only shown in the expanded panel when enabled).
@@ -914,7 +1034,7 @@ mod sampler {
             // made, those being made now and those queued behind them (the
             // queue's count holds both).
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-            rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
+            rows.push(line(text("perf.pipelines"), format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
                 rows.push(pipeline_progress(making, waiting));
             }
@@ -922,16 +1042,19 @@ mod sampler {
         }
     }
 
+    /// LinkoArts: the label and the counts in the language chosen, as its
+    /// build had them ("compiling", "2 now, 40 queued"); counts too long for
+    /// the panel's own width are given shorter, as before.
     fn pipeline_progress(making: u64, waiting: u64) -> Row {
         let queued = waiting.saturating_sub(making);
-        let label = "in progress";
-        let room = usize::from(COLUMNS) - label.len() - 1;
-        let mut value = format!("{making} now, {queued} queued");
-        if value.len() > room {
-            value = format!("{making} + {queued} queued");
+        let label = text("perf.compiling");
+        let room = usize::from(COLUMNS).saturating_sub(display_width(label) + 1);
+        let mut value = larp_core::i18n::format("perf.compiling_detail", &[&making, &queued]);
+        if display_width(&value) > room {
+            value = format!("{making} + {queued}");
         }
-        if value.len() > room {
-            value = if waiting > 999_999_999 { "999M+ left".into() } else { format!("{waiting} left") };
+        if display_width(&value) > room {
+            value = if waiting > 999_999_999 { "999M+".into() } else { format!("{waiting}") };
         }
         line(label, value, Tone::Fixed)
     }
@@ -1004,7 +1127,7 @@ mod sampler {
 
         #[test]
         fn headline_uses_a_second_even_when_the_graph_holds_less() {
-            let mut s = Sampler::new(Size::Simple as u32, Instant::now());
+            let mut s = Sampler::new(Size::Full as u32, Instant::now());
             // A 100 ms outlier immediately before the window must stay out.
             s.minute.push_back(100.0);
             s.minute.extend([10.0; 40]);
@@ -1022,8 +1145,98 @@ mod sampler {
             assert_eq!(panel.rows[0].spans[0].text, "40");
         }
 
+        /// LinkoArts: the painted small panel shows the figures the panel of
+        /// text has: the last second's rate and frame time, and the 1 % low
+        /// once a hundred frames are counted.
         #[test]
-        fn limiter_rows_fit_columns_and_the_simple_panel_shows_only_memory() {
+        fn the_small_panel_is_given_the_figures_of_the_panel_of_text() {
+            let mut s = Sampler::new(Size::Simple as u32, Instant::now());
+            assert_eq!(s.snapshot(), None);
+            s.minute.push_back(100.0);
+            s.minute.extend([10.0; 40]);
+            s.minute.extend([5.0; 120]);
+            let shown = s.snapshot().expect("frames are timed");
+            assert_eq!(format!("{:.0} {:.1}", shown.fps, shown.frame_ms), "160 6.2");
+            let head = &s.panel().rows[0].spans;
+            assert_eq!(head[0].text, format!("{:.0}", shown.fps));
+            assert_eq!(head.last().unwrap().text, format!("{:.1} ms", shown.frame_ms));
+            // The slowest hundredth of 161 frames is two of them: 100 ms and 10 ms.
+            assert_eq!(shown.low1_fps.map(|low| low.round()), Some(18.0));
+            // (No frame generation runs in a test.)
+            assert_eq!(shown.shown_fps, None);
+            s.minute.truncate(99);
+            assert_eq!(s.snapshot().expect("frames are timed").low1_fps, None);
+        }
+
+        /// LinkoArts: a size leaves the corner to the other's kind of
+        /// picture: the medium one lets go of the painted small panel.
+        #[test]
+        fn the_medium_size_takes_the_corner_from_the_painted_panel() {
+            let _corner = super::super::CORNER_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+            let painted = || super::super::super::changed_painter(OverlayPlace::Corner, 0).is_some();
+            let mut held = None;
+            super::super::super::show_painted_in_corner(std::sync::Arc::new(|_, _| None));
+            assert!(painted());
+            super::super::sized(Size::Simple as u32, &mut held);
+            assert!(painted());
+            super::super::sized(Size::Full as u32, &mut held);
+            assert!(!painted());
+            super::super::super::show_painted_in_corner(std::sync::Arc::new(|_, _| None));
+            super::super::sized(Size::Off as u32, &mut held);
+            assert!(!painted());
+        }
+
+        /// The medium panel with sample figures, as the overlay draws it in
+        /// the corner (`super::super::super::pictures`).
+        #[test]
+        fn pictures() {
+            use super::super::super::pictures::{SCREENS, Screen, dir};
+            let Some(dir) = dir() else {
+                return;
+            };
+            let mut s = Sampler::new(Size::Full as u32, Instant::now());
+            // A minute at 30 to 36 frames a second, with a hitch now and then.
+            s.minute.extend((0..2000).map(|i| match i % 97 {
+                0 => 118.0,
+                n => 27.5 + (n % 7) as f32,
+            }));
+            s.times.extend(s.minute.iter().rev().take(GRAPH).rev());
+            let mut panel = s.panel();
+            // The card's memory, which a test has none of: the rows the panel
+            // makes for it, with a card's figures in place of the test's own.
+            let last = panel.rows.pop().expect("the pipelines' row");
+            if let Some(at) = panel.rows.iter().position(|r| r.spans.first().is_some_and(|s| s.text == "VRAM")) {
+                panel.rows.truncate(at);
+            }
+            let gib = |tenths: u64| (tenths << 30) / 10;
+            panel.rows.extend(vram_rows(gib(71), Some(gib(68)), gib(74)));
+            let pools = [
+                (Pool::Streamed, gib(31)),
+                (Pool::Textures, gib(17)),
+                (Pool::FedHeap, gib(9)),
+                (Pool::Geometry, gib(6)),
+                (Pool::RayTracing, gib(4)),
+            ];
+            let share = |bytes: u64| (u128::from(bytes) * u128::from(u16::MAX) / u128::from(gib(74))) as u16;
+            let stacked = pools.iter().map(|&(p, bytes)| (share(bytes), colour(p))).collect();
+            panel.rows.push(Row { band: Band::Meter { parts: stacked, mark: Some(share(gib(74))), thick: 4 }, spans: Vec::new() });
+            for (pool, bytes) in pools {
+                let spans = vec![span(0, pool.name(), Tone::Rgb(colour(pool))), right(size(bytes), Tone::Text)];
+                panel.rows.push(Row { band: Band::Plain, spans });
+                panel.rows.push(Row { band: Band::Meter { parts: vec![(share(bytes), colour(pool))], mark: None, thick: 2 }, spans: Vec::new() });
+            }
+            panel.rows.push(last);
+            panel.rows.push(pipeline_progress(2, 13));
+            let panel = panel.fit(COLUMNS);
+            for (w, h) in SCREENS {
+                let mut screen = Screen::game(w, h);
+                screen.corner(&panel);
+                screen.write(&dir, &format!("medium-game-{w}x{h}.png"));
+            }
+        }
+
+        #[test]
+        fn limiter_rows_fit_columns() {
             use super::super::super::advisor::{Diagnosis, GpuFix, Usage, VramFix};
             let cases = [
                 Diagnosis::Measuring,
@@ -1061,14 +1274,14 @@ mod sampler {
             for waiting in [42, 123_456, u64::MAX] {
                 let row = pipeline_progress(2, waiting);
                 let [label, value] = row.spans.as_slice() else { panic!("expected label and value") };
-                assert_eq!(label.text, "in progress");
+                assert_eq!(label.text, "compiling");
                 assert!(label.text.len() < usize::from(value.column));
                 assert_eq!(usize::from(value.column) + value.text.len(), usize::from(COLUMNS));
-                if waiting == 42 {
-                    assert_eq!(value.text, "2 now, 40 queued");
-                } else if waiting == 123_456 {
-                    assert_eq!(value.text, "2 + 123454 queued");
-                }
+                assert_eq!(value.text, match waiting {
+                    42 => "2 now, 40 queued",
+                    123_456 => "2 now, 123454 queued",
+                    _ => "999M+",
+                });
             }
         }
 
