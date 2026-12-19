@@ -79,6 +79,12 @@ pub(in crate::settings) fn pick_text(texts: &[String; 2]) -> &str {
     }
 }
 
+/// LinkoArts: the MP platform's folder beside its module (`mods\LinkoArts`, beside `LinkoArts.asi`):
+/// its screens for the build to draw (`ui.json`) and the player's actions back (`ui-in`).
+pub(in crate::settings) fn platform_dir() -> Option<PathBuf> {
+    Some(manifest_path()?.with_file_name("LinkoArts"))
+}
+
 /// Where the launcher writes the manifest: the package's `mods` folder, beside the runner's
 /// own folder or in it (as the runner looks for mods, `apps/larp/src/mods.rs`).
 fn manifest_path() -> Option<PathBuf> {
@@ -298,6 +304,12 @@ pub(in crate::settings) struct Lobby {
 /// life = alive             ; alive | downed
 /// life_left_s = 120        ; downed: until «В больницу»
 /// can_hospital = 0
+/// ui_style = stencil       ; the server's look of the RP windows (`[ui] style`): stencil | state
+/// here_id = atm_3          ; the place stood in with something to do (empty: none), its kind as
+/// here_kind = bank          ;   the map has it, its name, what is done there, the key
+/// here_name = Банкомат
+/// here_what = Деньги и счёт
+/// here_key = E
 /// medic_called = 0
 /// medic_price = 300
 /// hospital_price = 600
@@ -350,6 +362,12 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) downed: bool,
     pub(in crate::settings) life_left_s: u64,
     pub(in crate::settings) can_hospital: bool,
+    /// The server's look of the RP windows (`ui_style`), empty when it says none.
+    pub(in crate::settings) ui_style: String,
+    /// The place stood in (`here_*`): id, kind, name, what is done there.
+    pub(in crate::settings) here: [String; 4],
+    /// The player's start (RP start's `rpstart.rs`): the slots, the editor's steps, the arrival.
+    pub(in crate::settings) start: RpStart,
     pub(in crate::settings) medic_called: bool,
     pub(in crate::settings) medic_price: Option<i64>,
     pub(in crate::settings) hospital_price: Option<i64>,
@@ -1564,6 +1582,43 @@ pub(in crate::settings) struct RpLog {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpStart {
+    /// The account has two characters and none is picked (`slot_need`); the slots (`[rp_slots]`:
+    /// slot, name, role, used).
+    pub(in crate::settings) slot_need: bool,
+    pub(in crate::settings) slots: Vec<(String, String, String, bool)>,
+    pub(in crate::settings) char_slot: String,
+    pub(in crate::settings) char_role: String,
+    /// The editor's step (`sex`, `base`, `tattoo`, `clothes`, `save`; empty: not in the editor) and
+    /// what is picked at each; the mod's refusal in plain words.
+    pub(in crate::settings) step: String,
+    pub(in crate::settings) sex: String,
+    pub(in crate::settings) base: String,
+    pub(in crate::settings) tattoo: Vec<String>,
+    pub(in crate::settings) clothes: Vec<(String, String)>,
+    pub(in crate::settings) refused: String,
+    /// The base's model put on (`char_model`): `going`, `ok`, `error:<why>`.
+    pub(in crate::settings) model: String,
+    /// The arrival is to be picked (`spawn_need`), the one picked (`backstory`), and the choices
+    /// (`[rp_spawn]`: id, title, where, the story, icon).
+    pub(in crate::settings) spawn_need: bool,
+    pub(in crate::settings) backstory: String,
+    pub(in crate::settings) spawns: Vec<[String; 5]>,
+    /// The bases (`[rp_base]`: id, name, sex, a preset), the wardrobe (`[rp_wardrobe]`: id, name,
+    /// slot), the tattoos (`[rp_tattoo]`: id, name, zone).
+    pub(in crate::settings) bases: Vec<(String, String, String, bool)>,
+    pub(in crate::settings) wardrobe: Vec<[String; 3]>,
+    pub(in crate::settings) tattoos: Vec<[String; 3]>,
+}
+
+/// `a|b|c|key=value`: the parts in order, and a part `key=` by its key.
+fn parts(v: &str) -> (Vec<&str>, impl Fn(&str) -> String + '_) {
+    let list: Vec<&str> = v.split('|').collect();
+    let by_key = move |k: &str| v.split('|').find_map(|p| p.strip_prefix(k).and_then(|r| r.strip_prefix('='))).unwrap_or_default().to_owned();
+    (list, by_key)
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpNear {
     pub(in crate::settings) uid: String,
     pub(in crate::settings) name: String,
@@ -1978,6 +2033,17 @@ fn parse_lobby(text: &str) -> Lobby {
             "[rp_log]" => {
                 lobby.rp.get_or_insert_with(Rp::default).log.push(RpLog::default());
                 section = "rp_log";
+                continue;
+            }
+            "[rp_spawn]" | "[rp_slots]" | "[rp_base]" | "[rp_wardrobe]" | "[rp_tattoo]" => {
+                lobby.rp.get_or_insert_with(Rp::default);
+                section = match line {
+                    "[rp_spawn]" => "rp_spawn",
+                    "[rp_slots]" => "rp_slots",
+                    "[rp_base]" => "rp_base",
+                    "[rp_wardrobe]" => "rp_wardrobe",
+                    _ => "rp_tattoo",
+                };
                 continue;
             }
             "[rp_near]" => {
@@ -2431,6 +2497,25 @@ fn parse_lobby(text: &str) -> Lobby {
                 let whole = || raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
                 match k {
                     "need_char" => r.need_char = v == "1",
+                    "ui_style" => r.ui_style = v,
+                    "here_id" => r.here[0] = v,
+                    "here_kind" => r.here[1] = v,
+                    "here_name" => r.here[2] = v,
+                    "here_what" => r.here[3] = v,
+                    "slot_need" => r.start.slot_need = v == "1",
+                    "char_slot" => r.start.char_slot = v,
+                    "char_role" => r.start.char_role = v,
+                    "char_step" => r.start.step = v,
+                    "char_sex" => r.start.sex = v,
+                    "char_base" => r.start.base = v,
+                    "char_tattoo" => r.start.tattoo = v.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned).collect(),
+                    "char_clothes" => {
+                        r.start.clothes = v.split(',').filter_map(|p| p.split_once(':')).map(|(a, b)| (a.trim().to_owned(), b.trim().to_owned())).collect();
+                    }
+                    "char_refused" => r.start.refused = v,
+                    "char_model" => r.start.model = v,
+                    "spawn_need" => r.start.spawn_need = v == "1",
+                    "backstory" => r.start.backstory = v,
                     "first_name" => r.first_name = v,
                     "last_name" => r.last_name = v,
                     "born" => r.born = v,
@@ -3281,6 +3366,19 @@ fn parse_lobby(text: &str) -> Lobby {
                     "other" => l.other = v,
                     "other_name" => l.other_name = v,
                     _ => {}
+                }
+            }
+            ("rp_spawn" | "rp_slots" | "rp_base" | "rp_wardrobe" | "rp_tattoo", _) => {
+                let Some(r) = lobby.rp.as_mut() else { continue };
+                let (list, by) = parts(&v);
+                let at = |i: usize| list.get(i).copied().unwrap_or_default().to_owned();
+                let st = &mut r.start;
+                match section {
+                    "rp_spawn" => st.spawns.push([k.to_owned(), at(0), at(1), at(2), by("icon")]),
+                    "rp_slots" => st.slots.push((k.to_owned(), at(0), at(1), at(2) == "used")),
+                    "rp_base" => st.bases.push((k.to_owned(), at(0), by("sex"), by("preset") == "1")),
+                    "rp_wardrobe" => st.wardrobe.push([k.to_owned(), at(0), by("slot")]),
+                    _ => st.tattoos.push([k.to_owned(), at(0), at(1)]),
                 }
             }
             ("rp_near", _) => {
@@ -4230,6 +4328,30 @@ mod tests {
         assert!(!locks_menu(&Account::default()), "solo play, a host's own server");
         // The classic panel on such a server: no mod, no setting, only the line that says why.
         assert_eq!(lines(&[]), [Line::Nothing]);
+    }
+
+    #[test]
+    fn the_start_of_rp_start_is_read_its_slots_steps_and_lists() {
+        let text = "[rp]\nslot_need=1\nchar_slot=2\nchar_role=state\nchar_step=clothes\nchar_sex=f\nchar_base=mandy\n\
+            char_model=error:нужен новый Kerosene\nchar_tattoo=arm_anchor,neck_star\nchar_clothes=top:top_tee,legs:legs_jeans\nchar_refused=Не по порядку\n\
+            spawn_need=1\nbackstory=\n\
+            [rp_spawn]\nvisa=Рабочая виза|Аэропорт Вайс-Сити|Госслужащий в командировке|icon=crest\n\
+            [rp_slots]\n1=Иван Петров|crime|used\n2=|state|free\n\
+            [rp_base]\nmandy=Мэнди|sex=f|preset=1\nkate=Кейт|sex=f\n\
+            [rp_wardrobe]\ntop_tee=Футболка|slot=top\n\
+            [rp_tattoo]\narm_anchor=Якорь|arm\n";
+        let st = parse_lobby(text).rp.expect("an RP server").start;
+        assert!(st.slot_need && st.spawn_need);
+        assert_eq!((st.char_slot.as_str(), st.char_role.as_str(), st.step.as_str(), st.sex.as_str(), st.base.as_str()), ("2", "state", "clothes", "f", "mandy"));
+        assert_eq!(st.tattoo, vec!["arm_anchor".to_owned(), "neck_star".to_owned()]);
+        assert_eq!(st.clothes, vec![("top".to_owned(), "top_tee".to_owned()), ("legs".to_owned(), "legs_jeans".to_owned())]);
+        assert_eq!(st.refused, "Не по порядку");
+        assert_eq!(st.model, "error:нужен новый Kerosene");
+        assert_eq!(st.spawns, vec![["visa", "Рабочая виза", "Аэропорт Вайс-Сити", "Госслужащий в командировке", "crest"].map(str::to_owned)]);
+        assert_eq!(st.slots, vec![("1".into(), "Иван Петров".into(), "crime".into(), true), ("2".into(), String::new(), "state".into(), false)]);
+        assert_eq!(st.bases, vec![("mandy".into(), "Мэнди".into(), "f".into(), true), ("kate".into(), "Кейт".into(), "f".into(), false)]);
+        assert_eq!(st.wardrobe, vec![["top_tee", "Футболка", "top"].map(str::to_owned)]);
+        assert_eq!(st.tattoos, vec![["arm_anchor", "Якорь", "arm"].map(str::to_owned)]);
     }
 
     #[test]

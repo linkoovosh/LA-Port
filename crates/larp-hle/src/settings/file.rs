@@ -226,6 +226,7 @@ fn start_reason_key(why: &str) -> Option<&'static str> {
             "setting.start_reason.no_upscaler_or_reset"
         }
         "untested, given with others" => "setting.start_reason.untested_batch",
+        why if why == super::RESET_AT_START => "setting.start_reason.reset_in_play",
         _ => return None,
     };
     Some(key)
@@ -499,6 +500,19 @@ mod tests {
                 larp_core::i18n::lookup(key).is_some(),
                 "locale key {key} for start reason {why} is missing from the catalogues"
             );
+            let expected = larp_core::i18n::format("menu.effect.start", &[&larp_core::i18n::text(key)]);
+            assert_eq!(when_localized(When::Start(why)), expected, "{why}");
+        }
+    }
+
+    /// The two reasons no row of the table carries (an option's `when` gives them: a title
+    /// setting applied by a frame reset, an untested one given with others) are said in the
+    /// player's language too, not as the code's English.
+    #[test]
+    fn the_reasons_an_option_adds_have_a_localised_sentence() {
+        for why in [super::super::RESET_AT_START, super::super::UNTESTED_IN_BATCH] {
+            let key = start_reason_key(why).unwrap_or_else(|| panic!("no locale key for start reason: {why}"));
+            assert!(larp_core::i18n::lookup(key).is_some(), "locale key {key} is missing from the catalogues");
             let expected = larp_core::i18n::format("menu.effect.start", &[&larp_core::i18n::text(key)]);
             assert_eq!(when_localized(When::Start(why)), expected, "{why}");
         }

@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use super::super::menu::linkomods::{self, Chat, Lobby};
 use super::greet::tokens_text;
 use super::*;
+use super::brand::pal;
 
 /// How long a notice stays: a refusal longer.
 const NOTICE_FOR: Duration = Duration::from_secs(4);
@@ -114,9 +115,11 @@ impl Kind {
         }
     }
 
+    /// Its stripe and sign: an ordinary notice takes the accent of the palette being painted
+    /// with ([`pal`]), the rest say what they are in any palette.
     fn colour(self) -> Rgb {
         match self {
-            Kind::Info => ACCENT,
+            Kind::Info => pal().accent,
             Kind::Ok => OK,
             Kind::Warn => WARN,
             Kind::Bad => BAD,
@@ -145,6 +148,8 @@ struct Toast {
 /// What the HUD keeps.
 #[derive(Debug, Default)]
 pub(in crate::settings) struct Hud {
+    /// LinkoArts RP's look of the server (`None`: not an RP server).
+    style: Option<super::brand::Style>,
     /// The chat's field is open (T): the keys are its.
     pub(in crate::settings) chat_open: bool,
     input: String,
@@ -264,6 +269,7 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
     }
     h.chat = lobby.chat.clone();
     h.rp = lobby.rp.is_some();
+    h.style = lobby.rp.as_ref().map(|r| super::brand::style(Some(&r.ui_style)));
     if h.chat.is_none() {
         h.chat_open = false;
     }
@@ -449,6 +455,7 @@ struct RightView {
     money_change: Option<i64>,
     admin: bool,
     text: f32,
+    style: Option<super::brand::Style>,
 }
 
 /// One chat line as shown: its tag, the name and its tone, the text (italic for an RP action),
@@ -522,6 +529,7 @@ struct LeftView {
     rp: Option<String>,
     hints: Vec<(String, String)>,
     text: f32,
+    style: Option<super::brand::Style>,
 }
 
 fn right_view(s: &State, now: Instant) -> RightView {
@@ -548,6 +556,7 @@ fn right_view(s: &State, now: Instant) -> RightView {
         change: change.map(|(d, _)| d),
         admin: h.admin == Some(true),
         text: text_size(s).2,
+        style: h.style,
     }
 }
 
@@ -613,7 +622,7 @@ fn left_view(s: &State, now_unix: u64) -> Option<LeftView> {
     };
     let rp = h.rp.then(|| rp_where(&h.input));
     let hints = if h.rp && open { rp_hints(&h.input) } else { Vec::new() };
-    Some(LeftView { open, lines: shown, input: h.input.clone(), near: h.near, muted, rp, hints, text: text_size(s).2 })
+    Some(LeftView { open, lines: shown, input: h.input.clone(), near: h.near, muted, rp, hints, text: text_size(s).2, style: h.style })
 }
 
 /// Paints again what changed.
@@ -667,6 +676,7 @@ fn clear_where_unpainted(c: &mut Canvas) -> Vec<[u8; 4]> {
 
 /// The top right: the capsules, then the notices, 420 wide.
 fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+    super::brand::set_pal(v.style);
     let k = h as f32 / 1080.0;
     let geo = Geo { k, ox: 0.0, oy: 0.0, text: v.text };
     let title = (HEAD_FACE, geo.px(20.0), 600);
@@ -688,9 +698,9 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let font = (HEAD_FACE, geo.px(22.0), 600);
         let text = n.to_string();
         let w = c.width(&text, font) + geo.s(58.0);
-        c.capsule(x - w, 0.0, w, cap, GLASS);
-        c.text(x - w + geo.s(18.0), cap / 2.0, "◆", (BODY_FACE, geo.px(18.0), 400), ACCENT_FG);
-        c.text(x - w + geo.s(40.0), cap / 2.0, &text, font, FG);
+        c.capsule(x - w, 0.0, w, cap, pal().glass);
+        c.text(x - w + geo.s(18.0), cap / 2.0, "◆", (BODY_FACE, geo.px(18.0), 400), pal().accent_fg);
+        c.text(x - w + geo.s(40.0), cap / 2.0, &text, font, pal().fg);
         x -= w + geo.s(10.0);
         if let Some(d) = v.change {
             let text = if d < 0 { format!("−{}", -d) } else { format!("+{d}") };
@@ -703,8 +713,8 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let font = (HEAD_FACE, geo.px(22.0), 600);
         let text = format!("$ {}", super::player::grouped(n));
         let w = c.width(&text, font) + geo.s(36.0);
-        c.capsule(x - w, 0.0, w, cap, GLASS);
-        c.text(x - w + geo.s(18.0), cap / 2.0, &text, font, FG);
+        c.capsule(x - w, 0.0, w, cap, pal().glass);
+        c.text(x - w + geo.s(18.0), cap / 2.0, &text, font, pal().fg);
         x -= w + geo.s(10.0);
         if let Some(d) = v.money_change {
             let text = if d < 0 { super::player::grouped(d) } else { format!("+{}", super::player::grouped(d)) };
@@ -725,7 +735,7 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     for (i, ((kind, head, _, times, when, left), lines)) in v.toasts.iter().zip(&wrapped).enumerate() {
         let th = tall[i];
         let col = kind.colour();
-        c.round_rect(0.0, y, width, y + th, geo.s(16.0), GLASS, 0.96);
+        c.round_rect(0.0, y, width, y + th, geo.s(16.0), pal().glass, 0.96);
         c.rect(0.0, y + geo.s(8.0), geo.s(5.0), y + th - geo.s(8.0), col, 1.0, true);
         // The tile with the sign.
         let (tx, ty) = (geo.s(20.0), y + geo.s(18.0));
@@ -736,11 +746,11 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let room = width - geo.s(70.0) - geo.s(70.0);
         let head = if *times > 1 { format!("{head} ×{times}") } else { head.clone() };
         let head = c.fitted(&head, title, room);
-        c.text(geo.s(70.0), y + geo.s(30.0), &head, title, FG);
+        c.text(geo.s(70.0), y + geo.s(30.0), &head, title, pal().fg);
         for (j, line) in lines.iter().enumerate() {
             c.text(geo.s(70.0), y + geo.s(56.0) + geo.s(22.0) * j as f32, line, body, (0xC3, 0xC2, 0xC6));
         }
-        c.text_right(width - geo.s(18.0), y + geo.s(26.0), when, small, FG4);
+        c.text_right(width - geo.s(18.0), y + geo.s(26.0), when, small, pal().fg4);
         // The newest: the time it has left.
         if i == 0 {
             c.rect(geo.s(8.0), y + th - geo.s(3.0), geo.s(8.0) + (width - geo.s(16.0)) * left, y + th - geo.s(1.0), col, 0.8, true);
@@ -752,6 +762,7 @@ fn paint_right(v: &RightView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
 
 /// The left: the chat, 600 wide and 400 high, its lines at the foot.
 fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+    super::brand::set_pal(v.style);
     let k = h as f32 / 1080.0;
     let geo = Geo { k, ox: 0.0, oy: 0.0, text: v.text };
     let (pw, ph) = (geo.s(600.0).ceil() as u32, geo.s(400.0).ceil() as u32);
@@ -771,19 +782,19 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
                 let a = 0.35 + 0.37 * (y as f32 - y0) / (y1 - y0);
                 for x in 0..pw as usize {
                     let i = (y * pw as usize + x) * 4;
-                    px[i..i + 4].copy_from_slice(&[GROUND.2, GROUND.1, GROUND.0, (a * 255.0) as u8]);
+                    px[i..i + 4].copy_from_slice(&[pal().ground.2, pal().ground.1, pal().ground.0, (a * 255.0) as u8]);
                 }
             }
         }
         let (fy0, fy1) = (y1 - geo.s(70.0), y1 - geo.s(14.0));
         c.round_rect(pad, fy0, w - pad, fy1, geo.s(12.0), (0x1A, 0x18, 0x22), 1.0);
-        c.round_outline(pad, fy0, w - pad, fy1, geo.s(12.0), geo.s(2.0), FOCUS, 0.75);
+        c.round_outline(pad, fy0, w - pad, fy1, geo.s(12.0), geo.s(2.0), pal().focus, 0.75);
         // «Всем | Рядом»; in the RP chat where the message goes.
         let mut x = pad + geo.s(10.0);
         let seg_font = (HEAD_FACE, geo.px(17.0), 600);
         if let Some(rp) = &v.rp {
             let lw = c.width(rp, seg_font) + geo.s(24.0);
-            c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), ACCENT, 1.0);
+            c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), pal().accent, 1.0);
             c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, rp, seg_font, WHITE);
             x += lw + geo.s(4.0);
         } else {
@@ -791,21 +802,21 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
                 let label = t(key);
                 let lw = c.width(label, seg_font) + geo.s(24.0);
                 if v.near == near {
-                    c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), ACCENT, 1.0);
+                    c.round_rect(x, fy0 + geo.s(10.0), x + lw, fy1 - geo.s(10.0), geo.s(8.0), pal().accent, 1.0);
                 }
-                c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, label, seg_font, if v.near == near { WHITE } else { DIM });
+                c.text(x + geo.s(12.0), (fy0 + fy1) / 2.0, label, seg_font, if v.near == near { WHITE } else { pal().dim });
                 x += lw + geo.s(4.0);
             }
         }
         let count = format!("{}/{}", v.input.chars().count(), CHAT_MOST);
         let small = (BODY_FACE, geo.px(14.0), 400);
         let cw = c.width(&count, small);
-        c.text(w - pad - geo.s(12.0) - cw, (fy0 + fy1) / 2.0, &count, small, FG4);
+        c.text(w - pad - geo.s(12.0) - cw, (fy0 + fy1) / 2.0, &count, small, pal().fg4);
         let room = w - pad - geo.s(24.0) - cw - x - geo.s(8.0);
         let (shown, tone) = match (&v.muted, v.input.is_empty()) {
             (Some(m), _) => (m.clone(), WARN),
-            (None, true) => (t(if v.rp.is_some() { "chat.rp.placeholder" } else { "chat.placeholder" }).to_owned(), FG4),
-            (None, false) => (format!("{}▏", v.input), FG),
+            (None, true) => (t(if v.rp.is_some() { "chat.rp.placeholder" } else { "chat.placeholder" }).to_owned(), pal().fg4),
+            (None, false) => (format!("{}▏", v.input), pal().fg),
         };
         // The end of a long text, so what is typed shows.
         let mut shown = shown;
@@ -815,7 +826,7 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         c.text(x + geo.s(6.0), (fy0 + fy1) / 2.0, &shown, font, tone);
         // The keys under the field.
         let keys = t(if v.rp.is_some() { "chat.rp.keys" } else { "chat.keys" });
-        c.text(pad, y1 + geo.s(22.0), keys, (BODY_FACE, geo.px(15.0), 400), DIM);
+        c.text(pad, y1 + geo.s(22.0), keys, (BODY_FACE, geo.px(15.0), 400), pal().dim);
         fy0 - geo.s(12.0)
     } else {
         hh - geo.s(8.0)
@@ -896,11 +907,11 @@ fn paint_left(v: &LeftView, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         for (i, (cmd, what)) in v.hints.iter().enumerate() {
             let mid = y0 + geo.s(8.0) + row_h * i as f32 + row_h / 2.0;
             if i == 0 {
-                c.round_rect(pad + geo.s(6.0), mid - row_h / 2.0 + geo.s(2.0), x1 - geo.s(6.0), mid + row_h / 2.0 - geo.s(2.0), geo.s(8.0), ACCENT, 0.35);
+                c.round_rect(pad + geo.s(6.0), mid - row_h / 2.0 + geo.s(2.0), x1 - geo.s(6.0), mid + row_h / 2.0 - geo.s(2.0), geo.s(8.0), pal().accent, 0.35);
             }
-            c.text(pad + geo.s(16.0), mid, cmd, cmd_font, ACCENT_FG);
+            c.text(pad + geo.s(16.0), mid, cmd, cmd_font, pal().accent_fg);
             let what = c.fitted(what, what_font, x1 - pad - geo.s(110.0));
-            c.text(pad + geo.s(90.0), mid, &what, what_font, FG);
+            c.text(pad + geo.s(90.0), mid, &what, what_font, pal().fg);
         }
     }
     let mut px = clear_where_unpainted(&mut c);
@@ -952,6 +963,15 @@ mod tests {
             }),
             ..Lobby::default()
         }
+    }
+
+    #[test]
+    fn an_ordinary_notice_takes_the_palettes_accent() {
+        use super::super::brand::{ORANGE, Style, set_pal};
+        set_pal(Some(Style::Stencil));
+        assert_eq!((Kind::Info.colour(), Kind::Bad.colour()), (ORANGE, BAD));
+        set_pal(None);
+        assert_eq!((Kind::Info.colour(), Kind::Warn.colour()), (ACCENT, WARN));
     }
 
     #[test]

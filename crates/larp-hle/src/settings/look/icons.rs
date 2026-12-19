@@ -46,7 +46,7 @@ fn source(name: &str) -> (&'static [&'static str], &'static [(f32, f32, f32)], &
 }
 
 /// The polylines of a path (in the 24 × 24 box).
-fn polylines(d: &str) -> Vec<Vec<(f32, f32)>> {
+pub(super) fn polylines(d: &str) -> Vec<Vec<(f32, f32)>> {
     // Tokens: commands and numbers (".5.5" is two numbers, "-1" starts one).
     let mut toks: Vec<Result<char, f32>> = Vec::new();
     let b = d.as_bytes();

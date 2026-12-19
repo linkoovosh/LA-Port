@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use super::super::menu::linkomods::{self, Account, Lobby};
 use super::super::welcome;
 use super::*;
+use super::brand::pal;
 
 /// Which face of the window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -210,6 +211,8 @@ pub(in crate::settings) fn counted(key: &str, n: i64) -> String {
 /// What the picture shows.
 #[derive(Clone)]
 struct GView {
+    /// LinkoArts RP's look of the server (`None`: not an RP server).
+    style: Option<super::brand::Style>,
     step: Step,
     server: String,
     motd: String,
@@ -249,6 +252,7 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
     let g = &s.menu.look.greet;
     let list = buttons(g.step, a);
     GView {
+        style: lobby.rp.as_ref().map(|r| super::brand::style(Some(&r.ui_style))),
         step: g.step,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
         motd: a.motd.clone(),
@@ -325,13 +329,14 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     if w < 64 || h < 36 {
         return None;
     }
+    super::brand::set_pal(v.style);
     let mut c = Canvas::new(w, h, false)?;
     // The 16:9 area in the middle, as the menu keeps it.
     let k = (w as f32 / 1920.0).min(h as f32 / 1080.0);
     let geo = Geo { k, ox: (w as f32 - 1920.0 * k) / 2.0, oy: (h as f32 - 1080.0 * k) / 2.0, text: v.text };
     // The game under the window, darkened by 55 %.
     for p in c.px().chunks_exact_mut(4) {
-        p.copy_from_slice(&[GROUND.2, GROUND.1, GROUND.0, 148]);
+        p.copy_from_slice(&[pal().ground.2, pal().ground.1, pal().ground.0, 148]);
     }
     let (ww, wh) = match v.step {
         Step::Hello => (960.0, if v.f5_locked { 660.0 } else { 620.0 }),
@@ -340,7 +345,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     };
     let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
     let (x1, y1) = (x0 + geo.s(ww), y0 + geo.s(wh));
-    c.round_rect(x0, y0, x1, y1, geo.s(24.0), GLASS, 1.0);
+    c.round_rect(x0, y0, x1, y1, geo.s(24.0), pal().glass, 1.0);
     c.round_outline(x0, y0, x1, y1, geo.s(24.0), geo.s(1.5).max(1.0), (0x3A, 0x38, 0x42), 1.0);
     let pad = geo.s(56.0);
     let (left, right) = (x0 + pad, x1 - pad);
@@ -355,12 +360,12 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     if v.step == Step::Hello {
         // The brand, and how many play.
         let by0 = y0 + geo.s(57.0);
-        c.round_rect(left, by0 - geo.s(17.0), left + geo.s(34.0), by0 + geo.s(17.0), geo.s(9.0), ACCENT, 1.0);
+        c.round_rect(left, by0 - geo.s(17.0), left + geo.s(34.0), by0 + geo.s(17.0), geo.s(9.0), pal().accent, 1.0);
         let lf = (HEAD_FACE, geo.px(19.0), 700);
         let lw = c.width("L", lf);
         c.text(left + (geo.s(34.0) - lw) / 2.0, by0, "L", lf, WHITE);
         let brand = (BODY_FACE, geo.px(18.0), 400);
-        c.text(left + geo.s(46.0), by0, "LinkoArts Online", brand, DIM);
+        c.text(left + geo.s(46.0), by0, "LinkoArts Online", brand, pal().dim);
         let bx = left + geo.s(46.0) + c.width("LinkoArts Online", brand) + geo.s(14.0);
         let online = counted("greet.online", i64::from(v.players));
         let of = (HEAD_FACE, geo.px(15.0), 600);
@@ -369,12 +374,12 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         c.disc(bx + geo.s(15.0), by0, geo.s(4.0), OK);
         c.text(bx + geo.s(26.0), by0, &online, of, OK);
         let sw = c.width(step, caption);
-        c.text(right - geo.s(100.0) - sw, by0, step, caption, DIM);
+        c.text(right - geo.s(100.0) - sw, by0, step, caption, pal().dim);
     } else {
-        c.text(left, y0 + geo.s(56.0), step, caption, DIM);
+        c.text(left, y0 + geo.s(56.0), step, caption, pal().dim);
     }
     if !matches!(v.step, Step::Keep | Step::Forbidden) {
-        let bar = |c: &mut Canvas, x: f32, on: bool| c.capsule(x, y0 + geo.s(54.0), geo.s(40.0), geo.s(6.0), if on { ACCENT } else { FILL3 });
+        let bar = |c: &mut Canvas, x: f32, on: bool| c.capsule(x, y0 + geo.s(54.0), geo.s(40.0), geo.s(6.0), if on { pal().accent } else { pal().fill3 });
         bar(&mut c, right - geo.s(88.0), true);
         bar(&mut c, right - geo.s(40.0), v.step == Step::Look);
     }
@@ -394,10 +399,10 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
     for (i, b, label, x, bw) in placed.iter().cloned() {
         let main = i + 1 == v.buttons.len();
         let focused = i == v.focus;
-        let fill = if main { if focused { ACCENT_HOVER } else { ACCENT } } else if focused { (0x45, 0x43, 0x4C) } else { FILL3 };
+        let fill = if main { if focused { pal().accent_hover } else { pal().accent } } else if focused { (0x45, 0x43, 0x4C) } else { pal().fill3 };
         c.round_rect(x, by, x + bw, by + bh, geo.s(12.0), fill, if main && v.waiting { 0.5 } else { 1.0 });
         if focused {
-            c.round_outline(x - geo.s(1.0), by - geo.s(1.0), x + bw + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), FOCUS, 0.75);
+            c.round_outline(x - geo.s(1.0), by - geo.s(1.0), x + bw + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), pal().focus, 0.75);
         }
         let font = (HEAD_FACE, geo.px(24.0), 600);
         let lw = c.width(&label, font);
@@ -413,7 +418,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             c.round_rect(kx, by + bh / 2.0 - geo.s(12.0), kx + kw, by + bh / 2.0 + geo.s(12.0), geo.s(6.0), WHITE, 0.2);
             c.text(kx + geo.s(8.0), by + bh / 2.0, "Enter", kf, WHITE);
         } else {
-            c.text(x + (bw - lw) / 2.0, by + bh / 2.0, &label, font, if b == Button::Cancel && !focused { FG } else { WHITE });
+            c.text(x + (bw - lw) / 2.0, by + bh / 2.0, &label, font, if b == Button::Cancel && !focused { pal().fg } else { WHITE });
         }
         hits.push(([x, by, x + bw, by + bh], i));
     }
@@ -423,7 +428,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             let title = larp_core::i18n::format("greet.title", &[&v.server]);
             let title_font = (TITLE_FACE, geo.px(40.0), 600);
             let title = c.fitted(&title, title_font, right - left);
-            c.text(left, y0 + geo.s(124.0), &title, title_font, FG);
+            c.text(left, y0 + geo.s(124.0), &title, title_font, pal().fg);
             let motd_font = (BODY_FACE, geo.px(21.0), 400);
             let mut y = y0 + geo.s(172.0);
             for line in c.wrap(&v.motd, motd_font, right - left).into_iter().take(3) {
@@ -446,22 +451,22 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             let head = (HEAD_FACE, geo.px(15.0), 700);
             let item = (BODY_FACE, geo.px(19.0), 400);
             let pad = geo.s(22.0);
-            c.text(ax0 + pad, cy0 + geo.s(30.0), &t("greet.rules").to_uppercase(), head, DIM);
+            c.text(ax0 + pad, cy0 + geo.s(30.0), &t("greet.rules").to_uppercase(), head, pal().dim);
             let mut ry = cy0 + geo.s(66.0);
             for (n, r) in v.rules.iter().enumerate() {
                 let sq = geo.s(26.0);
-                c.round_rect(ax0 + pad, ry - sq / 2.0, ax0 + pad + sq, ry + sq / 2.0, geo.s(7.0), (0x2C, 0x26, 0x48), 1.0);
+                c.round_rect(ax0 + pad, ry - sq / 2.0, ax0 + pad + sq, ry + sq / 2.0, geo.s(7.0), pal().soft, 1.0);
                 let nf = (HEAD_FACE, geo.px(14.0), 700);
                 let num = (n + 1).to_string();
                 let nw = c.width(&num, nf);
-                c.text(ax0 + pad + (sq - nw) / 2.0, ry, &num, nf, ACCENT_FG);
+                c.text(ax0 + pad + (sq - nw) / 2.0, ry, &num, nf, pal().accent_fg);
                 let line = c.fitted(r, item, ax1 - ax0 - pad * 2.0 - sq - geo.s(12.0));
-                c.text(ax0 + pad + sq + geo.s(12.0), ry, &line, item, FG);
+                c.text(ax0 + pad + sq + geo.s(12.0), ry, &line, item, pal().fg);
                 ry += geo.s(38.0);
             }
             let link = c.fitted(t("greet.rules_more"), (BODY_FACE, geo.px(16.0), 400), ax1 - ax0 - pad * 2.0);
-            c.text(ax0 + pad, cy1 - geo.s(30.0), &link, (BODY_FACE, geo.px(16.0), 400), ACCENT_FG);
-            c.text(bx0 + pad, cy0 + geo.s(30.0), &t("greet.how").to_uppercase(), head, DIM);
+            c.text(ax0 + pad, cy1 - geo.s(30.0), &link, (BODY_FACE, geo.px(16.0), 400), pal().accent_fg);
+            c.text(bx0 + pad, cy0 + geo.s(30.0), &t("greet.how").to_uppercase(), head, pal().dim);
             let key_font = (HEAD_FACE, geo.px(15.0), 700);
             let row_h = (cy1 - cy0 - geo.s(56.0)) / keys.len() as f32;
             for (j, (key, what)) in keys.iter().enumerate() {
@@ -469,7 +474,7 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 let kw = geo.s(62.0);
                 c.round_rect(bx0 + pad, mid - geo.s(15.0), bx0 + pad + kw, mid + geo.s(15.0), geo.s(7.0), (0x3A, 0x38, 0x42), 1.0);
                 let tw = c.width(key, key_font);
-                c.text(bx0 + pad + (kw - tw) / 2.0, mid, key, key_font, FG);
+                c.text(bx0 + pad + (kw - tw) / 2.0, mid, key, key_font, pal().fg);
                 let what = c.fitted(what, item, bx1 - bx0 - pad * 2.0 - kw - geo.s(14.0));
                 c.text(bx0 + pad + kw + geo.s(14.0), mid, &what, item, (0xC3, 0xC2, 0xC6));
             }
@@ -477,32 +482,32 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             let mid = by + bh / 2.0;
             if let Some(note) = &v.note {
                 let line = c.fitted(note, small, leftmost - left - geo.s(30.0));
-                c.text(left, mid, &line, small, ACCENT_FG);
+                c.text(left, mid, &line, small, pal().accent_fg);
             } else if v.name.is_empty() {
                 let line = c.fitted(t("greet.not_signed"), small, leftmost - left - geo.s(30.0));
                 c.text(left, mid, &line, small, WARN);
             } else {
-                c.ring(left + geo.s(24.0), mid, geo.s(26.0), geo.s(2.0), (0x6B, 0x5A, 0xB8));
-                c.disc(left + geo.s(24.0), mid, geo.s(24.0), ACCENT);
+                c.ring(left + geo.s(24.0), mid, geo.s(26.0), geo.s(2.0), pal().ring);
+                c.disc(left + geo.s(24.0), mid, geo.s(24.0), pal().accent);
                 let ini = super::player::initials(&v.name);
                 let ini_font = (HEAD_FACE, geo.px(18.0), 700);
                 let iw = c.width(&ini, ini_font);
-                c.text(left + geo.s(24.0) - iw / 2.0, mid, &ini, ini_font, WHITE);
+                c.text(left + geo.s(24.0) - iw / 2.0, mid, &ini, ini_font, pal().on_accent);
                 let room = leftmost - left - geo.s(90.0);
                 let who = c.fitted(&v.name, (HEAD_FACE, geo.px(19.0), 600), room);
-                c.text(left + geo.s(62.0), mid - geo.s(11.0), &who, (HEAD_FACE, geo.px(19.0), 600), FG);
+                c.text(left + geo.s(62.0), mid - geo.s(11.0), &who, (HEAD_FACE, geo.px(19.0), 600), pal().fg);
                 let signed = format!("{} · ", t("greet.signed_short"));
                 let sf = (BODY_FACE, geo.px(16.0), 400);
-                c.text(left + geo.s(62.0), mid + geo.s(13.0), &signed, sf, DIM);
+                c.text(left + geo.s(62.0), mid + geo.s(13.0), &signed, sf, pal().dim);
                 if let Some(n) = v.tokens {
                     let sx = left + geo.s(62.0) + c.width(&signed, sf);
-                    super::icons::draw(&mut c, "gem", sx + geo.s(7.0), mid + geo.s(13.0), geo.s(14.0), ACCENT_FG);
-                    c.text(sx + geo.s(20.0), mid + geo.s(13.0), &tokens_text(n), sf, DIM);
+                    super::icons::draw(&mut c, "gem", sx + geo.s(7.0), mid + geo.s(13.0), geo.s(14.0), pal().accent_fg);
+                    c.text(sx + geo.s(20.0), mid + geo.s(13.0), &tokens_text(n), sf, pal().dim);
                 }
             }
         }
         Step::Forbidden => {
-            c.text(left, y0 + geo.s(110.0), t("greet.forbidden.title"), (TITLE_FACE, geo.px(36.0), 600), FG);
+            c.text(left, y0 + geo.s(110.0), t("greet.forbidden.title"), (TITLE_FACE, geo.px(36.0), 600), pal().fg);
             // The server's words in a red card, large: which files.
             let (cy0, cy1) = (y0 + geo.s(150.0), y0 + geo.s(330.0));
             c.round_rect(left, cy0, right, cy1, geo.s(16.0), BAD, 0.14);
@@ -525,19 +530,19 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
                 _ if v.preview => (t("greet.keep.title"), t("greet.keep.text")),
                 _ => (t("greet.keep.over"), ""),
             };
-            c.text(left, y0 + geo.s(110.0), title, (TITLE_FACE, geo.px(34.0), 600), FG);
+            c.text(left, y0 + geo.s(110.0), title, (TITLE_FACE, geo.px(34.0), 600), pal().fg);
             let mut y = y0 + geo.s(160.0);
             for line in c.wrap(text, small, right - left).into_iter().take(2) {
                 c.text(left, y, &line, small, (0xC3, 0xC2, 0xC6));
                 y += geo.s(30.0);
             }
-            // What the look costs.
-            if v.step == Step::Look || v.preview {
+            // What the look costs; a note (two lines above the buttons) stands in its place.
+            if (v.step == Step::Look || v.preview) && v.note.is_none() {
                 let (plate, tone) = match v.edit.as_str() {
                     "paid" => (larp_core::i18n::format("greet.look.paid", &[&tokens_text(v.price)]), WARN),
                     "bought" => (t("greet.look.bought").to_owned(), OK),
                     "free" => (t("greet.look.free").to_owned(), OK),
-                    _ => (t("greet.look.local").to_owned(), DIM),
+                    _ => (t("greet.look.local").to_owned(), pal().dim),
                 };
                 let pf = (HEAD_FACE, geo.px(22.0), 600);
                 let pw = c.width(&plate, pf).min(right - left - geo.s(40.0)) + geo.s(36.0);
@@ -548,12 +553,12 @@ fn paint_with_hits(v: &GView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
             }
             if v.step == Step::Look {
                 let hint = c.fitted(t("greet.look.hint"), caption, leftmost - left - geo.s(16.0));
-                c.text(left, by + bh / 2.0, &hint, caption, DIM);
+                c.text(left, by + bh / 2.0, &hint, caption, pal().dim);
             }
             // What came of the last step (a refusal, the server's answer), above the buttons.
             if let Some(note) = &v.note {
                 for (j, line) in c.wrap(note, small, right - left).into_iter().take(2).rev().enumerate() {
-                    c.text(left, by - geo.s(26.0) - geo.s(28.0) * j as f32, &line, small, ACCENT_FG);
+                    c.text(left, by - geo.s(26.0) - geo.s(28.0) * j as f32, &line, small, pal().accent_fg);
                 }
             }
         }
@@ -689,6 +694,7 @@ mod tests {
             let a = Account { preview, ..a.clone() };
             let list = buttons(step, &a);
             let v = GView {
+                style: None,
                 step,
                 server: a.server.clone(),
                 motd: a.motd.clone(),
@@ -731,6 +737,7 @@ mod tests {
             let a = Account { preview, edit: edit.into(), ..l.account.clone().unwrap() };
             let list = buttons(step, &a);
             let v = GView {
+                style: None,
                 step,
                 server: a.server.clone(),
                 motd: a.motd.clone(),

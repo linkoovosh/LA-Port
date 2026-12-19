@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 
 use super::super::menu::linkomods::{self, Account, Lobby, Perk, Perks, Rp};
 use super::super::welcome;
+use super::brand::{self, pal};
 use super::greet::tokens_text;
 use super::*;
 
@@ -5134,6 +5135,8 @@ pub(in crate::settings) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
 /// What the picture shows.
 #[derive(Clone)]
 struct PView {
+    /// LinkoArts RP's look of the server (`None`: not an RP server, the menu stays violet).
+    style: Option<brand::Style>,
     name: String,
     server: String,
     players: u32,
@@ -5182,6 +5185,7 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
         _ => None,
     };
     PView {
+        style: lobby.rp.as_ref().map(|r| brand::style(Some(&r.ui_style))),
         name,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
         players: lobby.players.max(1),
@@ -5256,6 +5260,8 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     if w < 64 || h < 36 {
         return None;
     }
+    // On an RP server in its own look (`brand`); violet elsewhere.
+    brand::set_pal(v.style);
     let mut c = Canvas::new(w, h, false)?;
     let k = h as f32 / 1080.0;
     let geo = Geo { k, ox: 0.0, oy: 0.0, text: v.text };
@@ -5264,7 +5270,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     {
         let (fh, x1) = ((h.max(2) - 1) as f32, panel_x1.ceil() as usize);
         let px = c.px();
-        let (top, mid, low) = ((0x1F, 0x1B, 0x2C), (0x12, 0x10, 0x1A), GROUND);
+        let (top, mid, low) = (pal().panel_top, pal().panel_mid, pal().ground);
         for y in 0..h as usize {
             let t = y as f32 / fh;
             let col = if t < 0.5 { mix_rgb(top, mid, t * 2.0) } else { mix_rgb(mid, low, (t - 0.5) * 2.0) };
@@ -5274,30 +5280,30 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             }
         }
     }
-    c.gradient(panel_x1 - geo.s(2.0), 0.0, panel_x1, h as f32, ACCENT_HOVER, ACCENT_HOVER);
+    c.gradient(panel_x1 - geo.s(2.0), 0.0, panel_x1, h as f32, pal().accent_hover, pal().accent_hover);
     let left = geo.x(40.0);
     let right = panel_x1 - geo.s(40.0);
     let mut hits: Vec<([f32; 4], Spot)> = Vec::new();
     // The player: initials in a ringed disc, the name, the server with a green dot.
     let (ax, ay, ar) = (left + geo.s(44.0), geo.y(84.0), geo.s(44.0));
-    c.ring(ax, ay, ar + geo.s(3.0), geo.s(2.0), (0x6B, 0x5A, 0xB8));
-    c.disc(ax, ay, ar, ACCENT);
-    c.gradient(ax - ar * 0.7, ay - ar * 0.7, ax + ar * 0.7, ay + ar * 0.7, ACCENT_HOVER, ACCENT);
-    c.disc(ax, ay, ar * 0.72, ACCENT_HOVER);
-    c.disc(ax, ay, ar, ACCENT);
+    c.ring(ax, ay, ar + geo.s(3.0), geo.s(2.0), pal().ring);
+    c.disc(ax, ay, ar, pal().accent);
+    c.gradient(ax - ar * 0.7, ay - ar * 0.7, ax + ar * 0.7, ay + ar * 0.7, pal().accent_hover, pal().accent);
+    c.disc(ax, ay, ar * 0.72, pal().accent_hover);
+    c.disc(ax, ay, ar, pal().accent);
     let ini = initials(&v.name);
     let ini_font = (HEAD_FACE, geo.px(32.0), 600);
     let iw = c.width(&ini, ini_font);
-    c.text(ax - iw / 2.0, ay, &ini, ini_font, WHITE);
+    c.text(ax - iw / 2.0, ay, &ini, ini_font, pal().on_accent);
     let name_x = ax + ar + geo.s(20.0);
-    let name_font = (TITLE_FACE, geo.px(32.0), 600);
+    let name_font = (pal().title_face, geo.px(32.0), 600);
     let shown_name = c.fitted(&v.name, name_font, right - name_x);
-    c.text(name_x, geo.y(70.0), &shown_name, name_font, FG);
+    c.text(name_x, geo.y(70.0), &shown_name, name_font, pal().fg);
     let sub_font = (BODY_FACE, geo.px(18.0), 400);
     c.disc(name_x + geo.s(4.5), geo.y(104.0), geo.s(4.5), OK);
     let sub = larp_core::i18n::format("player.server_line", &[&v.server, &v.players]);
     let sub = c.fitted(&sub, sub_font, right - name_x - geo.s(16.0));
-    c.text(name_x + geo.s(16.0), geo.y(104.0), &sub, sub_font, DIM);
+    c.text(name_x + geo.s(16.0), geo.y(104.0), &sub, sub_font, pal().dim);
     // The chips: Mur tokens and money, and the admin mode while it is on.
     let chip_font = (HEAD_FACE, geo.px(19.0), 600);
     let mut x = left;
@@ -5306,11 +5312,11 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             Some(n) => tokens_text(n),
             None => larp_core::i18n::format("player.chip.tokens", &[&"—"]),
         },
-        ACCENT,
+        pal().accent,
         true,
     )];
     if let Some(money) = v.money {
-        tops.push((larp_core::i18n::format("player.chip.money", &[&grouped(money)]), FILL3, false));
+        tops.push((larp_core::i18n::format("player.chip.money", &[&grouped(money)]), pal().fill3, false));
     }
     if v.admin_on {
         tops.push((t("player.chip.admin").to_owned(), WARN, false));
@@ -5324,19 +5330,20 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         c.capsule(x, cy0, cw, ch, *ground);
         let mut tx = x + geo.s(17.0);
         if *gem {
-            super::icons::draw(&mut c, "gem", tx + geo.s(8.0), cy0 + ch / 2.0, geo.s(17.0), WHITE);
+            super::icons::draw(&mut c, "gem", tx + geo.s(8.0), cy0 + ch / 2.0, geo.s(17.0), pal().on_accent);
             tx += geo.s(24.0);
         }
-        c.text(tx, cy0 + ch / 2.0, chip, chip_font, if *ground == WARN { GROUND } else { WHITE });
+        let ink = if *ground == WARN { pal().ground } else if *ground == pal().accent { pal().on_accent } else { WHITE };
+        c.text(tx, cy0 + ch / 2.0, chip, chip_font, ink);
         x += cw + geo.s(10.0);
     }
     let body = (BODY_FACE, geo.px(22.0), 400);
     // The page's title, with «‹» back, on any page but the first (which has its groups instead).
     let mut y = geo.y(222.0);
     if v.page != Page::Main {
-        let head_font = (HEAD_FACE, geo.px(30.0), 600);
-        c.chevron(left + geo.s(6.0), geo.y(241.0), geo.s(20.0), false, DIM);
-        c.text(left + geo.s(26.0), geo.y(241.0), &v.page_title, head_font, FG);
+        let head_font = (pal().title_face, geo.px(30.0), 600);
+        c.chevron(left + geo.s(6.0), geo.y(241.0), geo.s(20.0), false, pal().dim);
+        c.text(left + geo.s(26.0), geo.y(241.0), &v.page_title, head_font, pal().fg);
         hits.push(([left - geo.s(12.0), geo.y(215.0), left + geo.s(300.0), geo.y(267.0)], Spot::Back));
         y = geo.y(272.0);
     }
@@ -5344,16 +5351,16 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     if matches!(v.page, Page::Transport | Page::Teleport | Page::Write) {
         let (sy0, sy1) = (y, y + geo.s(52.0));
         c.round_rect(left, sy0, right, sy1, geo.s(10.0), WHITE, 0.07);
-        c.round_outline(left, sy0, right, sy1, geo.s(10.0), geo.s(2.0), FOCUS, if v.search.is_empty() { 0.3 } else { 0.75 });
+        c.round_outline(left, sy0, right, sy1, geo.s(10.0), geo.s(2.0), pal().focus, if v.search.is_empty() { 0.3 } else { 0.75 });
         let mid = (sy0 + sy1) / 2.0;
-        super::icons::draw(&mut c, "search", left + geo.s(26.0), mid, geo.s(18.0), DIM);
+        super::icons::draw(&mut c, "search", left + geo.s(26.0), mid, geo.s(18.0), pal().dim);
         let hint = if v.page == Page::Write { t("rp.write.hint") } else { t("player.search") };
         // A long text shows its end, where the typing is.
         let tail: String = {
             let n = v.search.chars().count();
             v.search.chars().skip(n.saturating_sub(80)).collect()
         };
-        let (shown, tone) = if v.search.is_empty() { (hint.to_owned(), DIM) } else { (format!("{tail}▏"), FG) };
+        let (shown, tone) = if v.search.is_empty() { (hint.to_owned(), pal().dim) } else { (format!("{tail}▏"), pal().fg) };
         let room = right - left - geo.s(if v.search.is_empty() { 60.0 } else { 170.0 });
         let shown = c.fitted(&shown, body, room);
         c.text(left + geo.s(46.0), mid, &shown, body, tone);
@@ -5361,10 +5368,10 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             let key_font = (HEAD_FACE, geo.px(14.0), 600);
             let clear = t("player.search.clear");
             let cw = c.width(clear, (BODY_FACE, geo.px(16.0), 400));
-            c.text(right - geo.s(14.0) - cw, mid, clear, (BODY_FACE, geo.px(16.0), 400), FG4);
+            c.text(right - geo.s(14.0) - cw, mid, clear, (BODY_FACE, geo.px(16.0), 400), pal().fg4);
             let kx = right - geo.s(24.0) - cw - geo.s(34.0);
-            c.round_rect(kx, mid - geo.s(11.0), kx + geo.s(34.0), mid + geo.s(11.0), geo.s(5.0), FILL3, 1.0);
-            c.text(kx + geo.s(6.0), mid, "Esc", key_font, FG);
+            c.round_rect(kx, mid - geo.s(11.0), kx + geo.s(34.0), mid + geo.s(11.0), geo.s(5.0), pal().fill3, 1.0);
+            c.text(kx + geo.s(6.0), mid, "Esc", key_font, pal().fg);
         }
         y = sy1 + geo.s(14.0);
         if v.page == Page::Transport {
@@ -5375,7 +5382,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
                 let (x0, x1) = (left + half * i as f32 + geo.s(4.0), left + half * (i + 1) as f32 - geo.s(4.0));
                 let on = v.air == air;
                 if on {
-                    c.round_rect(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(9.0), GLASS, 1.0);
+                    c.round_rect(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(9.0), pal().glass, 1.0);
                     c.round_outline(x0, gy0 + geo.s(4.0), x1, gy1 - geo.s(4.0), geo.s(9.0), geo.s(1.0), WHITE, 0.13);
                 }
                 let label = t(key);
@@ -5387,15 +5394,15 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
                 let total = geo.s(26.0) + lw + if pw > 0.0 { geo.s(10.0) + pw } else { 0.0 };
                 let mut cx = (x0 + x1 - total) / 2.0;
                 let midg = (gy0 + gy1) / 2.0;
-                let tone = if on { FG } else { DIM };
+                let tone = if on { pal().fg } else { pal().dim };
                 super::icons::draw(&mut c, icon, cx + geo.s(9.0), midg, geo.s(18.0), tone);
                 cx += geo.s(26.0);
                 c.text(cx, midg, label, lf, tone);
                 cx += lw + geo.s(10.0);
                 if let Some(p) = ptext {
-                    c.capsule(cx, midg - geo.s(12.0), pw, geo.s(24.0), SOFT);
-                    super::icons::draw(&mut c, "gem", cx + geo.s(12.0), midg, geo.s(12.0), ACCENT_FG);
-                    c.text(cx + geo.s(22.0), midg, &p, pf, ACCENT_FG);
+                    c.capsule(cx, midg - geo.s(12.0), pw, geo.s(24.0), pal().soft);
+                    super::icons::draw(&mut c, "gem", cx + geo.s(12.0), midg, geo.s(12.0), pal().accent_fg);
+                    c.text(cx + geo.s(22.0), midg, &p, pf, pal().accent_fg);
                 }
                 hits.push(([x0, gy0, x1, gy1], Spot::Kind(air)));
             }
@@ -5418,14 +5425,14 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
                 }
                 let on = i == v.chip;
                 let empty = *n == 0 && i > 0;
-                c.capsule(x0, y, widths[i], chh, if on { SOFT } else { (0x22, 0x20, 0x2A) });
+                c.capsule(x0, y, widths[i], chh, if on { pal().soft } else { pal().chip });
                 if on {
-                    c.round_outline(x0, y, x1, y + chh, chh / 2.0, geo.s(1.5), ACCENT, 0.9);
+                    c.round_outline(x0, y, x1, y + chh, chh / 2.0, geo.s(1.5), pal().accent, 0.9);
                 }
                 let label = format!("{g} ");
                 let lw = c.width(&label, cf);
-                c.text(x0 + geo.s(13.0), y + chh / 2.0, &label, cf, if on { ACCENT_FG } else if empty { FG4 } else { FG });
-                c.text(x0 + geo.s(13.0) + lw, y + chh / 2.0, &n.to_string(), cf, if on { ACCENT_FG } else { FG4 });
+                c.text(x0 + geo.s(13.0), y + chh / 2.0, &label, cf, if on { pal().accent_fg } else if empty { pal().fg4 } else { pal().fg });
+                c.text(x0 + geo.s(13.0) + lw, y + chh / 2.0, &n.to_string(), cf, if on { pal().accent_fg } else { pal().fg4 });
                 hits.push(([x0.max(left), y, x1.min(right), y + chh], Spot::Chip(i)));
             }
             y += chh + geo.s(14.0);
@@ -5440,14 +5447,14 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         let big = (TITLE_FACE, geo.px(44.0), 600);
         for (i, (key, n)) in [("rp.money.cash", rp.cash), ("rp.money.bank", rp.bank)].into_iter().enumerate() {
             let x = left + half * i as f32;
-            c.text(x, y + geo.s(14.0), &t(key).to_uppercase(), label, FG4);
+            c.text(x, y + geo.s(14.0), &t(key).to_uppercase(), label, pal().fg4);
             let text = n.map_or_else(|| "—".to_owned(), |n| format!("$ {}", grouped(n)));
             let text = c.fitted(&text, big, half - geo.s(16.0));
-            c.text(x, y + geo.s(58.0), &text, big, FG);
+            c.text(x, y + geo.s(58.0), &text, big, pal().fg);
         }
         if !rp.passport.is_empty() {
             let line = tf("rp.money.account", &[&super::rp::passport_text(&rp.passport)]);
-            c.text(left, y + geo.s(104.0), &line, (BODY_FACE, geo.px(18.0), 400), DIM);
+            c.text(left, y + geo.s(104.0), &line, (BODY_FACE, geo.px(18.0), 400), pal().dim);
         }
         y += geo.s(132.0);
     }
@@ -5465,11 +5472,11 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     // The balance, large.
     if v.page == Page::Balance {
         let big = (TITLE_FACE, geo.px(56.0), 600);
-        c.text(left, y + geo.s(40.0), &v.tokens.map_or_else(|| "— ◆".to_owned(), |n| format!("{n} ◆")), big, FG);
+        c.text(left, y + geo.s(40.0), &v.tokens.map_or_else(|| "— ◆".to_owned(), |n| format!("{n} ◆")), big, pal().fg);
         if let Some(money) = money_line(v.money, v.money_game) {
             let font = (BODY_FACE, geo.px(30.0), 400);
             let money = c.fitted(&money, font, right - left);
-            c.text(left, y + geo.s(98.0), &money, font, DIM);
+            c.text(left, y + geo.s(98.0), &money, font, pal().dim);
         }
         y += geo.s(132.0);
     }
@@ -5522,7 +5529,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         }
         let mut ry = y;
         if let Some(head) = &r.head {
-            c.text(left, ry + geo.s(18.0), head, head_font, FG4);
+            c.text(left, ry + geo.s(18.0), head, head_font, pal().fg4);
             ry += geo.s(36.0);
         } else if r.rule_above {
             c.rect(left, ry + geo.s(10.0), right, ry + geo.s(10.0) + geo.s(1.5).max(1.0), WHITE, 0.08, true);
@@ -5532,25 +5539,25 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         let mid = ry + rh / 2.0;
         let picked = i == v.picked && v.dialog.is_none();
         if picked {
-            c.round_rect(left - geo.s(12.0), ry + geo.s(3.0), right + geo.s(12.0), ry + rh + geo.s(5.0), geo.s(14.0), (0x2A, 0x1E, 0x66), 0.6);
-            c.round_rect(left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh, geo.s(14.0), ACCENT, 1.0);
-            c.gradient(left - geo.s(4.0), ry + geo.s(3.0), left + geo.s(200.0), ry + rh - geo.s(3.0), ACCENT_HOVER, ACCENT);
+            c.round_rect(left - geo.s(12.0), ry + geo.s(3.0), right + geo.s(12.0), ry + rh + geo.s(5.0), geo.s(14.0), pal().pick_row, 0.6);
+            c.round_rect(left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh, geo.s(14.0), pal().accent, 1.0);
+            c.gradient(left - geo.s(4.0), ry + geo.s(3.0), left + geo.s(200.0), ry + rh - geo.s(3.0), pal().accent_hover, pal().accent);
         }
         let leave = r.kind == Kind::Leave;
         let tone = if picked {
-            WHITE
+            pal().on_accent
         } else if leave {
             BAD
         } else if r.dim {
-            FG4
+            pal().fg4
         } else {
-            FG
+            pal().fg
         };
-        let second = if picked { (0xE6, 0xE1, 0xFF) } else { DIM };
+        let second = if picked { pal().pick_text } else { pal().dim };
         // The number (the first page), then the tile with the icon.
         let mut lx = left + geo.s(4.0);
         if v.page == Page::Main && !leave {
-            c.text(left + geo.s(4.0), mid, &(i + 1).to_string(), (BODY_FACE, geo.px(15.0), 400), if picked { (0xD6, 0xCF, 0xFF) } else { FG4 });
+            c.text(left + geo.s(4.0), mid, &(i + 1).to_string(), (BODY_FACE, geo.px(15.0), 400), if picked { pal().pick_num } else { pal().fg4 });
             lx = left + geo.s(32.0);
         } else if leave {
             lx = left + geo.s(32.0);
@@ -5559,11 +5566,11 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             let big = !r.sub.is_empty() || matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint | Kind::SpawnPoint);
             let ts = geo.s(if big && v.page == Page::Main { 40.0 } else if big { 36.0 } else { 34.0 });
             let (tile, ink) = if picked {
-                (mix_rgb(ACCENT, WHITE, 0.2), WHITE)
+                (mix_rgb(pal().accent, WHITE, 0.2), pal().on_accent)
             } else if leave {
                 ((0x4A, 0x22, 0x2A), BAD)
             } else if big {
-                (SOFT, ACCENT_FG)
+                (pal().soft, pal().accent_fg)
             } else {
                 ((0x26, 0x24, 0x2E), (0xC3, 0xC2, 0xC6))
             };
@@ -5580,9 +5587,9 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             let (ground, fg) = if short {
                 ((0x4A, 0x22, 0x2A), BAD)
             } else if picked {
-                (mix_rgb(ACCENT, WHITE, 0.2), WHITE)
+                (mix_rgb(pal().accent, WHITE, 0.2), pal().on_accent)
             } else {
-                (SOFT, ACCENT_FG)
+                (pal().soft, pal().accent_fg)
             };
             c.capsule(rx - cw, mid - geo.s(15.0), cw, geo.s(30.0), ground);
             super::icons::draw(&mut c, "gem", rx - cw + geo.s(15.0), mid, geo.s(13.0), fg);
@@ -5602,13 +5609,13 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         if r.kind == Kind::Settings {
             let kf = (HEAD_FACE, geo.px(14.0), 600);
             let kw = c.width(&r.value, kf) + geo.s(14.0);
-            c.round_rect(rx - kw, mid - geo.s(12.0), rx, mid + geo.s(12.0), geo.s(5.0), FILL3, 1.0);
-            c.text(rx - kw + geo.s(7.0), mid, &r.value, kf, FG);
+            c.round_rect(rx - kw, mid - geo.s(12.0), rx, mid + geo.s(12.0), geo.s(5.0), pal().fill3, 1.0);
+            c.text(rx - kw + geo.s(7.0), mid, &r.value, kf, pal().fg);
             rx -= kw + geo.s(12.0);
         }
         let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_) | Kind::GiveTo(..) | Kind::Transfer | Kind::Deposit | Kind::Withdraw);
         if go {
-            c.chevron(rx - geo.s(6.0), mid, geo.s(16.0), true, if picked { WHITE } else { FG4 });
+            c.chevron(rx - geo.s(6.0), mid, geo.s(16.0), true, if picked { pal().on_accent } else { pal().fg4 });
             rx -= geo.s(26.0);
         }
         if !r.value.is_empty() && r.kind != Kind::Settings && !(matches!(r.kind, Kind::Welcome(_))) {
@@ -5616,7 +5623,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             let gem = value.ends_with(" ◆");
             let shown = value.trim_end_matches(" ◆").to_owned();
             if gem {
-                super::icons::draw(&mut c, "gem", rx - geo.s(7.0), mid, geo.s(14.0), if picked { WHITE } else { ACCENT_FG });
+                super::icons::draw(&mut c, "gem", rx - geo.s(7.0), mid, geo.s(14.0), if picked { pal().on_accent } else { pal().accent_fg });
                 rx -= geo.s(20.0);
             }
             c.text_right(rx, mid, &shown, value_font, if picked { second } else { r.value_tone.unwrap_or(second) });
@@ -5625,7 +5632,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         let room = rx - lx;
         let font = if r.kind == Kind::Info { body } else if v.page == Page::Main && r.sub.is_empty() { server_font } else { label_font };
         let under = match (&r.reason, matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) {
-            (Some(why), _) => Some((why.clone(), if picked { WHITE } else { BAD })),
+            (Some(why), _) => Some((why.clone(), if picked { pal().on_accent } else { BAD })),
             (None, true) => Some((r.value.clone(), second)),
             (None, false) if !r.sub.is_empty() => Some((r.sub.clone(), second)),
             _ => None,
@@ -5639,7 +5646,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             c.round_rect(lx, by - geo.s(3.0), lx + bw, by + geo.s(3.0), geo.s(3.0), WHITE, if picked { 0.3 } else { 0.1 });
             let fw = bw * share.clamp(0.0, 1.0);
             if fw > geo.s(1.0) {
-                c.round_rect(lx, by - geo.s(3.0), lx + fw, by + geo.s(3.0), geo.s(3.0), if picked { WHITE } else { ACCENT_FG }, 1.0);
+                c.round_rect(lx, by - geo.s(3.0), lx + fw, by + geo.s(3.0), geo.s(3.0), if picked { pal().on_accent } else { pal().accent_fg }, 1.0);
             }
             if !r.sub.is_empty() {
                 let text = c.fitted(&r.sub, sub_font, room - bw - geo.s(12.0));
@@ -5659,7 +5666,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             c.text(lx, mid, &label, font, tone);
         }
         if r.pending {
-            c.disc(right + geo.s(4.0), mid, geo.s(4.0), ACCENT_FG);
+            c.disc(right + geo.s(4.0), mid, geo.s(4.0), pal().accent_fg);
         }
         if r.kind != Kind::Info {
             hits.push(([left - geo.s(12.0), ry, right + geo.s(12.0), ry + rh], Spot::Row(i)));
@@ -5669,10 +5676,10 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     // What came of the last step, else what this page's purchases do; and the keys.
     let note_font = (BODY_FACE, geo.px(18.0), 400);
     let (note, tone) = match (&v.note, &v.page_note) {
-        (Some(note), _) => (Some(note.clone()), ACCENT_FG),
-        (None, Some(note)) => (Some(note.clone()), ACCENT_FG),
-        (None, None) if v.page == Page::Main => (Some(t("player.note.digits").to_owned()), FG4),
-        _ => (None, DIM),
+        (Some(note), _) => (Some(note.clone()), pal().accent_fg),
+        (None, Some(note)) => (Some(note.clone()), pal().accent_fg),
+        (None, None) if v.page == Page::Main => (Some(t("player.note.digits").to_owned()), pal().fg4),
+        _ => (None, pal().dim),
     };
     if let Some(note) = note {
         super::icons::draw(&mut c, "info", left + geo.s(9.0), geo.y(980.0), geo.s(18.0), tone);
@@ -5683,7 +5690,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     paint_keys(&mut c, geo, &v.foot, left, geo.y(1034.0), panel_x1 - geo.s(20.0));
     // A dialog over the panel.
     if let Some(d) = &v.dialog {
-        c.rect(0.0, 0.0, panel_x1 - geo.s(2.0), h as f32, GROUND, 0.6, true);
+        c.rect(0.0, 0.0, panel_x1 - geo.s(2.0), h as f32, pal().ground, 0.6, true);
         paint_dialog(&mut c, geo, d, v, left, right, &mut hits);
     }
     // Beside the panel: nothing (the game shows through).
@@ -5719,11 +5726,11 @@ fn paint_keys(c: &mut Canvas, geo: Geo, foot: &str, x0: f32, mid: f32, room_righ
         if x + cw + geo.s(8.0) + ww > room_right {
             break;
         }
-        c.round_rect(x, mid - geo.s(14.0), x + cw, mid + geo.s(14.0), geo.s(6.0), (0x2C, 0x2A, 0x34), 1.0);
+        c.round_rect(x, mid - geo.s(14.0), x + cw, mid + geo.s(14.0), geo.s(6.0), pal().key_box, 1.0);
         c.round_outline(x, mid - geo.s(14.0), x + cw, mid + geo.s(14.0), geo.s(6.0), geo.s(1.0), WHITE, 0.13);
-        c.text(x + geo.s(8.0), mid, keys, cap_font, FG);
+        c.text(x + geo.s(8.0), mid, keys, cap_font, pal().fg);
         x += cw + geo.s(8.0);
-        c.text(x, mid, words, word_font, DIM);
+        c.text(x, mid, words, word_font, pal().dim);
         x += ww + geo.s(20.0);
     }
 }
@@ -5771,10 +5778,10 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
     let (x0, x1) = (left, right);
     let inner = (x0 + geo.s(32.0), x1 - geo.s(32.0));
     let (title, lines): (String, Vec<(String, Rgb)>) = match d {
-        Dialog::Buy(b) => (t("player.dialog.confirm").to_owned(), vec![(b.title.clone(), FG), (b.detail.clone(), DIM)]),
-        Dialog::Leave => (t("player.dialog.leave_title").to_owned(), vec![(t("player.dialog.leave_text").to_owned(), DIM)]),
-        Dialog::Admin => (t("player.dialog.admin_title").to_owned(), vec![(t("player.dialog.admin_text").to_owned(), DIM)]),
-        Dialog::AdminDo(o) => (format!("{}?", o.title), vec![(t("admin.ask.text").to_owned(), DIM)]),
+        Dialog::Buy(b) => (t("player.dialog.confirm").to_owned(), vec![(b.title.clone(), pal().fg), (b.detail.clone(), pal().dim)]),
+        Dialog::Leave => (t("player.dialog.leave_title").to_owned(), vec![(t("player.dialog.leave_text").to_owned(), pal().dim)]),
+        Dialog::Admin => (t("player.dialog.admin_title").to_owned(), vec![(t("player.dialog.admin_text").to_owned(), pal().dim)]),
+        Dialog::AdminDo(o) => (format!("{}?", o.title), vec![(t("admin.ask.text").to_owned(), pal().dim)]),
         Dialog::Money(_) => (String::new(), Vec::new()),
     };
     // The text broken into lines first, so the window is as tall as it needs.
@@ -5806,9 +5813,9 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
         + geo.s(24.0 + 56.0 + 32.0);
     let y0 = (geo.y(540.0) - height / 2.0).max(geo.y(240.0));
     let y1 = y0 + height;
-    c.round_rect(x0, y0, x1, y1, geo.s(24.0), DIALOG, 1.0);
+    c.round_rect(x0, y0, x1, y1, geo.s(24.0), pal().dialog, 1.0);
     c.round_outline(x0, y0, x1, y1, geo.s(24.0), geo.s(1.5).max(1.0), WHITE, 0.13);
-    c.text(inner.0, y0 + geo.s(48.0), &title, title_font, FG);
+    c.text(inner.0, y0 + geo.s(48.0), &title, title_font, pal().fg);
     let mut y = y0 + geo.s(92.0);
     for (line, tone, font) in &wrapped {
         c.text(inner.0, y, line, *font, *tone);
@@ -5819,15 +5826,15 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
     {
         c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
         y += geo.s(32.0);
-        c.text(inner.0, y, t("player.dialog.price"), lead, DIM);
-        c.text_right(inner.1, y, &format!("{} ◆", b.price), (HEAD_FACE, geo.px(26.0), 600), FG);
+        c.text(inner.0, y, t("player.dialog.price"), lead, pal().dim);
+        c.text_right(inner.1, y, &format!("{} ◆", b.price), (HEAD_FACE, geo.px(26.0), 600), pal().fg);
         y += geo.s(38.0);
-        c.text(inner.0, y, t("player.dialog.after"), lead, DIM);
+        c.text(inner.0, y, t("player.dialog.after"), lead, pal().dim);
         let after = match v.tokens {
             Some(n) => format!("{n} → {} ◆", n - b.price),
             None => "—".to_owned(),
         };
-        c.text_right(inner.1, y, &after, lead, FG);
+        c.text_right(inner.1, y, &after, lead, pal().fg);
         y += geo.s(30.0);
         c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
         y += geo.s(18.0);
@@ -5839,13 +5846,13 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
     if check {
         let mid = y + geo.s(30.0);
         let (bx0, by0) = (inner.0, mid - geo.s(12.0));
-        c.round_outline(bx0, by0, bx0 + geo.s(24.0), by0 + geo.s(24.0), geo.s(6.0), geo.s(2.0), if v.no_ask { ACCENT_FG } else { DIM }, 1.0);
+        c.round_outline(bx0, by0, bx0 + geo.s(24.0), by0 + geo.s(24.0), geo.s(6.0), geo.s(2.0), if v.no_ask { pal().accent_fg } else { pal().dim }, 1.0);
         if v.no_ask {
-            c.round_rect(bx0 + geo.s(5.0), by0 + geo.s(5.0), bx0 + geo.s(19.0), by0 + geo.s(19.0), geo.s(3.0), ACCENT_FG, 1.0);
+            c.round_rect(bx0 + geo.s(5.0), by0 + geo.s(5.0), bx0 + geo.s(19.0), by0 + geo.s(19.0), geo.s(3.0), pal().accent_fg, 1.0);
         }
         let text = larp_core::i18n::format("player.dialog.no_ask", &[&NO_ASK_UP_TO]);
         let text = c.fitted(&text, body, inner.1 - inner.0 - geo.s(40.0));
-        c.text(bx0 + geo.s(36.0), mid, &text, body, FG);
+        c.text(bx0 + geo.s(36.0), mid, &text, body, pal().fg);
         hits.push(([bx0, by0 - geo.s(6.0), inner.1, by0 + geo.s(30.0)], Spot::NoAsk));
     }
     // The buttons, the main one last at the right.
@@ -5872,18 +5879,19 @@ fn paint_dialog(c: &mut Canvas, geo: Geo, d: &Dialog, v: &PView, left: f32, righ
         } else if main && *b == DButton::Yes && matches!(d, Dialog::Leave) {
             (BAD, 1.0)
         } else if main {
-            (if focused { ACCENT_HOVER } else { ACCENT }, if waiting { 0.5 } else { 1.0 })
+            (if focused { pal().accent_hover } else { pal().accent }, if waiting { 0.5 } else { 1.0 })
         } else {
-            (FILL3, 1.0)
+            (pal().fill3, 1.0)
         };
         c.round_rect(bx0, by, bx1, by + bh, geo.s(12.0), ground, a);
         if focused && !waiting && !done {
-            c.round_outline(bx0 - geo.s(1.0), by - geo.s(1.0), bx1 + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), FOCUS, 0.75);
+            c.round_outline(bx0 - geo.s(1.0), by - geo.s(1.0), bx1 + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), pal().focus, 0.75);
         }
         let label = dialog_label(*b, d);
         let label = c.fitted(&label, font, bx1 - bx0 - geo.s(16.0));
         let lw = c.width(&label, font);
-        c.text((bx0 + bx1 - lw) / 2.0, by + bh / 2.0, &label, font, if main && done { OK } else { WHITE });
+        let ink = if main && done { OK } else if ground == pal().accent || ground == pal().accent_hover { pal().on_accent } else { WHITE };
+        c.text((bx0 + bx1 - lw) / 2.0, by + bh / 2.0, &label, font, ink);
         hits.push(([bx0, by, bx1, by + bh], Spot::Button(i)));
     }
 }
@@ -5918,9 +5926,9 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         + geo.s(24.0 + 56.0 + 32.0);
     let y0 = (geo.y(540.0) - height / 2.0).max(geo.y(240.0));
     let y1 = y0 + height;
-    c.round_rect(left, y0, right, y1, geo.s(24.0), DIALOG, 1.0);
+    c.round_rect(left, y0, right, y1, geo.s(24.0), pal().dialog, 1.0);
     c.round_outline(left, y0, right, y1, geo.s(24.0), geo.s(1.5).max(1.0), WHITE, 0.13);
-    c.text(inner.0, y0 + geo.s(48.0), title, title_font, FG);
+    c.text(inner.0, y0 + geo.s(48.0), title, title_font, pal().fg);
     let mut y = y0 + geo.s(92.0);
     // To whom.
     let to = match &m.kind {
@@ -5931,19 +5939,19 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         Move::Withdraw => t("rp.withdraw.text").to_owned(),
     };
     let to = c.fitted(&to, lead, inner.1 - inner.0);
-    c.text(inner.0, y, &to, lead, DIM);
+    c.text(inner.0, y, &to, lead, pal().dim);
     y += geo.s(36.0);
     if typing {
         let field = |c: &mut Canvas, y: &mut f32, on: bool, label: &str, shown: String, empty: bool| {
-            c.text(inner.0, *y + geo.s(4.0), &label.to_uppercase(), label_font, DIM);
+            c.text(inner.0, *y + geo.s(4.0), &label.to_uppercase(), label_font, pal().dim);
             let (fy0, fy1) = (*y + geo.s(20.0), *y + geo.s(80.0));
-            c.round_rect(inner.0, fy0, inner.1, fy1, geo.s(12.0), (0x0F, 0x0E, 0x14), 1.0);
-            c.round_outline(inner.0, fy0, inner.1, fy1, geo.s(12.0), geo.s(if on { 2.0 } else { 1.0 }), if on { FOCUS } else { WHITE }, if on { 0.9 } else { 0.12 });
+            c.round_rect(inner.0, fy0, inner.1, fy1, geo.s(12.0), pal().deep, 1.0);
+            c.round_outline(inner.0, fy0, inner.1, fy1, geo.s(12.0), geo.s(if on { 2.0 } else { 1.0 }), if on { pal().focus } else { WHITE }, if on { 0.9 } else { 0.12 });
             let mid = (fy0 + fy1) / 2.0;
-            c.text(inner.0 + geo.s(18.0), mid, &shown, field_font, if empty { FG4 } else { FG });
+            c.text(inner.0 + geo.s(18.0), mid, &shown, field_font, if empty { pal().fg4 } else { pal().fg });
             if on {
                 let cx = inner.0 + geo.s(18.0) + if empty { 0.0 } else { c.width(&shown, field_font) } + geo.s(3.0);
-                c.rect(cx, mid - geo.s(16.0), cx + geo.s(2.0), mid + geo.s(16.0), FOCUS, 1.0, true);
+                c.rect(cx, mid - geo.s(16.0), cx + geo.s(2.0), mid + geo.s(16.0), pal().focus, 1.0, true);
             }
             *y += geo.s(96.0);
         };
@@ -5960,20 +5968,20 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
             _ => String::new(),
         };
         let room = c.fitted(&room, (BODY_FACE, geo.px(18.0), 400), inner.1 - inner.0);
-        c.text(inner.0, y + geo.s(2.0), &room, (BODY_FACE, geo.px(18.0), 400), FG4);
+        c.text(inner.0, y + geo.s(2.0), &room, (BODY_FACE, geo.px(18.0), 400), pal().fg4);
         y += geo.s(30.0);
     } else {
         // The sum, and what is left after it.
         c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
         y += geo.s(32.0);
-        c.text(inner.0, y, t("rp.dialog.amount"), lead, DIM);
-        c.text_right(inner.1, y, &format!("$ {}", grouped(amount)), (HEAD_FACE, geo.px(26.0), 600), FG);
+        c.text(inner.0, y, t("rp.dialog.amount"), lead, pal().dim);
+        c.text_right(inner.1, y, &format!("$ {}", grouped(amount)), (HEAD_FACE, geo.px(26.0), 600), pal().fg);
         y += geo.s(40.0);
-        c.text(inner.0, y, t(if m.kind.out_of_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, DIM);
+        c.text(inner.0, y, t(if m.kind.out_of_cash() { "rp.money.cash" } else { "rp.money.bank" }), lead, pal().dim);
         // Once sent, what there was then (the status already says what is left).
         let had = if matches!(m.state, MoneyState::Ask) { have } else { m.before.or(have) };
         let after = had.map_or_else(|| "—".to_owned(), |h| format!("{} → {}", grouped(h), grouped(h - amount)));
-        c.text_right(inner.1, y, &after, lead, FG);
+        c.text_right(inner.1, y, &after, lead, pal().fg);
         y += geo.s(30.0);
         c.rect(inner.0, y, inner.1, y + geo.s(1.5).max(1.0), WHITE, 0.08, true);
         y += geo.s(28.0);
@@ -5997,18 +6005,19 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
         let (ground, a) = if main && done {
             ((0x24, 0x5E, 0x4A), 1.0)
         } else if main {
-            (if focused { ACCENT_HOVER } else { ACCENT }, if waiting { 0.5 } else { 1.0 })
+            (if focused { pal().accent_hover } else { pal().accent }, if waiting { 0.5 } else { 1.0 })
         } else {
-            (FILL3, if waiting || done { 0.5 } else { 1.0 })
+            (pal().fill3, if waiting || done { 0.5 } else { 1.0 })
         };
         c.round_rect(bx0, by, bx1, by + bh, geo.s(12.0), ground, a);
         if focused && !waiting && !done {
-            c.round_outline(bx0 - geo.s(1.0), by - geo.s(1.0), bx1 + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), FOCUS, 0.75);
+            c.round_outline(bx0 - geo.s(1.0), by - geo.s(1.0), bx1 + geo.s(1.0), by + bh + geo.s(1.0), geo.s(13.0), geo.s(2.0), pal().focus, 0.75);
         }
         let label = dialog_label(*b, d);
         let label = c.fitted(&label, font, bx1 - bx0 - geo.s(16.0));
         let lw = c.width(&label, font);
-        c.text((bx0 + bx1 - lw) / 2.0, by + bh / 2.0, &label, font, if main && done { OK } else { WHITE });
+        let ink = if main && done { OK } else if ground == pal().accent || ground == pal().accent_hover { pal().on_accent } else { WHITE };
+        c.text((bx0 + bx1 - lw) / 2.0, by + bh / 2.0, &label, font, ink);
         hits.push(([bx0, by, bx1, by + bh], Spot::Button(i)));
     }
 }
@@ -6019,7 +6028,8 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
 /// lobby about once a second.
 pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>) {
     let m = &mut s.menu.look.player;
-    let want = if !available(lobby) || crate::settings::menu_open() {
+    // Not over the game's map either (the F10 session's run, 19.12).
+    let want = if !available(lobby) || crate::settings::menu_open() || crate::mapmouse::is_map_active() {
         String::new()
     } else {
         let a = lobby.and_then(|l| l.account.as_ref());
@@ -6049,7 +6059,7 @@ fn paint_hint(text: &str, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let tw = Canvas::new(8, 8, false)?.width(text, font);
     let (pw, ph) = ((tw + 36.0 * k).ceil() as u32, ((44.0 * k).ceil() as u32).max(14));
     let mut c = Canvas::new(pw, ph, false)?;
-    c.capsule(0.0, 0.0, pw as f32, ph as f32, (0x17, 0x14, 0x24));
+    c.capsule(0.0, 0.0, pw as f32, ph as f32, pal().hint);
     c.text(18.0 * k, ph as f32 / 2.0, text, font, WHITE);
     let px = c.px().chunks_exact(4).map(|p| [p[2], p[1], p[0], if p[3] == 0 && (p[0] | p[1] | p[2]) == 0 { 0 } else if p[3] == 0 { 255 } else { (f32::from(p[3]) * 0.85) as u8 }]).collect();
     Some((pw, ph, px))

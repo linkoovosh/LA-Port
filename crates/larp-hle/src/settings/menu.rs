@@ -51,6 +51,8 @@ static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 /// LinkoArts: the key of the player menu on a LinkoArts server (Home).
 const HOME_VK: u8 = 0x24;
+/// LinkoArts RP: «Взаимодействие» with the player near (Y).
+const NEAR_VK: u8 = 0x59;
 
 /// LinkoArts: the key of a LinkoArts server's chat (T: free in the game's and Kerosene's keys).
 const CHAT_VK: u8 = 0x54;
@@ -648,17 +650,20 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                 return true;
             }
             // A place's menu (a bank, the licences, a dealer): the player menu at its page, unless
-            // another window of F10's is open.
-            super::welcome::Poll::Page(page) if !open || s.menu.look.player.open => {
-                super::look::player::open_at(s, page);
-                if open {
-                    show(s);
-                } else {
-                    open_ours(s, held);
+            // another window of F10's is open; «Взаимодействие», when the page is its own place's
+            // act answered, makes way for it.
+            super::welcome::Poll::Page(page) => {
+                let made_way = super::look::rp::made_way(s);
+                if !open || made_way || s.menu.look.player.open {
+                    super::look::player::open_at(s, page);
+                    if open {
+                        show(s);
+                    } else {
+                        open_ours(s, held);
+                    }
+                    return true;
                 }
-                return true;
             }
-            super::welcome::Poll::Page(_) => {}
             super::welcome::Poll::Repaint => show(s),
             super::welcome::Poll::Nothing => {}
         }
@@ -744,6 +749,43 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
     }
 
+    // LinkoArts: a screen of the MP platform's scripts (`super::look::platform`) opens by itself
+    // when the script opens it, under the RP server's own windows, and takes every key while open.
+    if !classic(s) {
+        if super::look::platform::tick(s, now) && s.menu.open && s.menu.look.platform.open {
+            show(s);
+        }
+        // The script shut it: the menu it was shuts too.
+        if std::mem::take(&mut s.menu.look.platform.shut_self) && s.menu.open && !s.menu.look.player.open && !s.menu.look.greet.open && !s.menu.look.hud.chat_open {
+            close(s);
+        }
+        if s.menu.look.platform.due && !s.menu.look.hud.chat_open && !s.menu.look.heap.open && !s.menu.look.greet.open {
+            s.menu.look.player.open = false;
+            s.menu.look.typing = None;
+            super::look::platform::open(s);
+            open_ours(s, held);
+            return true;
+        }
+        if s.menu.look.platform.open && !s.menu.look.hud.chat_open {
+            let fresh: Vec<u8> = raw_vks.iter().copied().filter(|vk| !before.contains(vk)).collect();
+            let shift = raw_vks.iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
+            s.menu.held = held;
+            let mut changed = !fresh.is_empty() && super::look::platform::keys(s, &fresh, shift);
+            for ev in super::look::take_mouse() {
+                changed |= super::look::platform::mouse(s, ev);
+                if !s.menu.look.platform.open {
+                    break;
+                }
+            }
+            if !s.menu.look.platform.open {
+                close(s);
+            } else if changed {
+                show(s);
+            }
+            return true;
+        }
+    }
+
     // LinkoArts: the chat's field takes every key while it is open; T opens it.
     super::look::hud::tick(s, now);
     if s.menu.look.hud.chat_open {
@@ -761,6 +803,13 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         s.menu.swallow = None;
         s.menu.held = held;
         // The T that opened it is not typed into it.
+        return true;
+    }
+
+    // LinkoArts RP: Y near another player opens «Взаимодействие» (`super::look::rp`, its own face of
+    // the RP window, which takes the keys from then on).
+    if raw_vks.contains(&NEAR_VK) && !before.contains(&NEAR_VK) && !s.menu.open && !classic(s) && super::look::rp::open_near(s, now) {
+        open_ours(s, held);
         return true;
     }
 
@@ -909,6 +958,7 @@ pub(super) fn close(s: &mut State) {
     s.menu.look.greet.open = false;
     s.menu.look.heap.open = false;
     s.menu.look.rp.open = false;
+    s.menu.look.platform.open = false;
     if s.menu.look.hud.chat_open {
         super::look::hud::close_chat(s);
     }
@@ -1806,6 +1856,9 @@ fn show(s: &mut State) {
         return;
     }
     if s.menu.look.rp.open && super::look::rp::show(s) {
+        return;
+    }
+    if s.menu.look.platform.open && super::look::platform::show(s) {
         return;
     }
     if s.menu.look.greet.open && super::look::greet::show(s) {

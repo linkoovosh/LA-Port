@@ -395,15 +395,15 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta {
         key: "dpad_left",
         aliases: &["dpadleft"],
-        label: "D-pad Left",
-        about: "D-pad Left: context action / menu left.",
+        label: "D-pad Left / left indicator",
+        about: "D-pad Left: context action / menu left. At the wheel of a ground or water vehicle: a short press switches the left indicator, holding it opens the game's radio and vehicle panel.",
         default_text: "Left",
     },
     ControlMeta {
         key: "dpad_right",
         aliases: &["dpadright"],
-        label: "D-pad Right",
-        about: "D-pad Right: interact / menu right.",
+        label: "D-pad Right / right indicator",
+        about: "D-pad Right: interact / menu right. At the wheel of a ground or water vehicle: a short press switches the right indicator, holding it opens the character swap.",
         default_text: "Right",
     },
     ControlMeta {
@@ -486,8 +486,8 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta {
         key: "radio_wheel",
         aliases: &[],
-        label: "Left indicator / character swap (at the wheel)",
-        about: "At the wheel (keyboard_driving): D-pad Left. The game's own control scheme names it the left indicator of a ground or water vehicle; it is also what swaps Jason and Lucia there (on foot and from a passenger's seat it is the radio, and the key keeps its own action). Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
+        label: "Left indicator / radio (at the wheel)",
+        about: "At the wheel (keyboard_driving): D-pad Left. A short press switches the left indicator of a ground or water vehicle on and off (the same press on D-pad Right, the Right arrow, is the right one and cancels the left); holding it opens the game's radio and vehicle panel. On foot and from a passenger's seat the key keeps its own action. Not while the weapon wheel key is held (Tab + Q switches its panel). Unbound by default.",
         default_text: "none",
     },
     ControlMeta {
@@ -2046,7 +2046,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
     ("handbrake", "SPACE"),
     ("right_stick_mouse", "ALT"),
     ("horn", "G"),
-    // Q at the wheel -> D-pad Left, the character swap there (the radio on foot and as a passenger).
+    // Q at the wheel -> D-pad Left: the left indicator on a short press, the radio panel while held.
     ("radio_wheel", "Q"),
     ("headlights", "H"),
     ("vehicle_melee", "B"),
@@ -3972,7 +3972,7 @@ fn eval_buttons_held(
         if any_bound_vk_held(keys, mb, &cfg.horn_vks) || any_bound_vk_held(keys, mb, &cfg.nitrous_vks) {
             buttons |= LEFT_STICK;
         }
-        // D-pad Left is the character swap at the wheel (the radio on foot and as a passenger).
+        // D-pad Left at the wheel: the left indicator on a short press, the radio panel while held.
         if any_bound_vk_held(keys, mb, &cfg.radio_vks) {
             buttons |= LEFT;
         }

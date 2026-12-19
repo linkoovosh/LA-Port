@@ -38,8 +38,14 @@ pub(super) mod heap;
 /// LinkoArts Online's line icons.
 mod icons;
 
+/// LinkoArts RP's own look: the banner's orange and black, its stencil icons, two styles.
+pub(super) mod brand;
+
 /// LinkoArts: an RP server's windows (the new character, knocked out, cash offered) and its jail band.
 pub(super) mod rp;
+
+/// LinkoArts: the screens the MP platform's scripts describe.
+pub(super) mod platform;
 
 /// Where the cursor is in the new look.
 #[derive(Default)]
@@ -74,6 +80,8 @@ pub(super) struct Place {
     pub(super) heap: heap::Heap,
     /// LinkoArts: an RP server's windows ([`rp`]).
     pub(super) rp: rp::Win,
+    /// LinkoArts: the MP platform's screens ([`platform`]).
+    pub(super) platform: platform::Ui,
 }
 
 /// A row of a tab: an option (an index into the state's) or the menu's style.
@@ -2299,15 +2307,15 @@ pub(super) fn key_label(key: &str) -> &'static str {
         "view" => ("Камера / вид (Back)", "Camera / View (Back)"),
         "dpad_up" => ("Крестовина вверх (телефон)", "D-pad Up (Phone)"),
         "dpad_down" => ("Крестовина вниз", "D-pad Down"),
-        "dpad_left" => ("Крестовина влево", "D-pad Left"),
-        "dpad_right" => ("Крестовина вправо", "D-pad Right"),
+        "dpad_left" => ("Крестовина влево / левый поворотник", "D-pad Left / left indicator"),
+        "dpad_right" => ("Крестовина вправо / правый поворотник", "D-pad Right / right indicator"),
         "shoot_key" => ("Выстрел, запасная (RT)", "Shoot fallback (RT)"),
         "aim_key" => ("Прицел, запасная (LT)", "Aim fallback (LT)"),
         "handbrake" => ("Ручной тормоз (A)", "Driving handbrake (A)"),
         "right_stick_mouse" => ("Мышь -> правый стик", "Mouse -> Right stick"),
         "walk" => ("Шагом (держать)", "Walk (hold)"),
         "horn" => ("Гудок (в машине)", "Horn (in vehicle)"),
-        "radio_wheel" => ("Левый поворотник / смена персонажа (за рулём)", "Left indicator / character swap (at the wheel)"),
+        "radio_wheel" => ("Левый поворотник / радио (за рулём)", "Left indicator / radio (at the wheel)"),
         "headlights" => ("Фары (в машине)", "Headlights (in vehicle)"),
         "vehicle_melee" => ("Ближний бой в авто", "Vehicle melee (in vehicle)"),
         "nitrous" => ("Нитро (в машине, с газом)", "Nitrous (in vehicle, with the throttle)"),
@@ -2366,9 +2374,20 @@ enum Spot {
 
 static HITS: Mutex<Hits> = Mutex::new(Vec::new());
 static MOUSE: Mutex<Vec<MouseEvent>> = Mutex::new(Vec::new());
+/// Where the last move put the pointer (the bits of its `x` and `y`).
+static POINTER: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 
 /// Queues what the mouse did for the menu's next poll.
 pub fn push_mouse(ev: MouseEvent) {
+    // Windows sends a move for a mouse at rest too, when a window under it is shown or changes:
+    // only a move to another place is one, so a resting mouse does not take the cursor back from
+    // the keys.
+    if let MouseEvent::Move { x, y } = ev
+        && let Ok(mut pointer) = POINTER.lock()
+        && pointer.replace((x.to_bits(), y.to_bits())) == Some((x.to_bits(), y.to_bits()))
+    {
+        return;
+    }
     if let Ok(mut q) = MOUSE.lock() {
         // Moves only matter where they end.
         if matches!(ev, MouseEvent::Move { .. })
@@ -2419,6 +2438,9 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
     }
     if s.menu.look.rp.open {
         return rp::mouse(s, ev);
+    }
+    if s.menu.look.platform.open {
+        return platform::mouse(s, ev);
     }
     if s.menu.look.greet.open {
         return greet::mouse(s, ev);
@@ -3976,6 +3998,12 @@ pub(super) mod tests {
         push_mouse(MouseEvent::Move { x: 0.2, y: 0.2 });
         push_mouse(MouseEvent::Click { x: 0.2, y: 0.2 });
         assert_eq!(take_mouse(), [MouseEvent::Move { x: 0.2, y: 0.2 }, MouseEvent::Click { x: 0.2, y: 0.2 }]);
+        // A move to where the pointer already is (Windows sends one when a window under a mouse
+        // at rest changes) is none; a click there is still a click.
+        push_mouse(MouseEvent::Move { x: 0.2, y: 0.2 });
+        push_mouse(MouseEvent::Click { x: 0.2, y: 0.2 });
+        push_mouse(MouseEvent::Move { x: 0.2, y: 0.3 });
+        assert_eq!(take_mouse(), [MouseEvent::Click { x: 0.2, y: 0.2 }, MouseEvent::Move { x: 0.2, y: 0.3 }]);
     }
 
     #[test]

@@ -113,6 +113,8 @@ pub(super) fn account() -> Option<Account> {
 /// Looks at the status file at most once a second: the answer to an order, a change to show,
 /// or the page to open. `open`: whether the menu is shown now.
 pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
+    // Every frame: the multiplayer mod hides its own drawings under larp's windows and the map.
+    crate::cover::set(open, crate::mapmouse::is_map_active());
     if s.menu.look.welcome.at.is_some_and(|at| now < at + EVERY) {
         return Poll::Nothing;
     }

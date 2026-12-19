@@ -31,7 +31,9 @@ macro_rules! eprintln {
     };
 }
 
+mod achievements;
 pub mod actionnames;
+pub mod cover;
 pub mod firstperson;
 mod host;
 pub mod inputnames;
