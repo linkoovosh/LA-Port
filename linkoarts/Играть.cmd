@@ -22,6 +22,7 @@ if not exist "%GAME%\game_scarlett_master.exe" (
 for %%F in (cache data logs) do if not exist "%ROOT%\%%F" mkdir "%ROOT%\%%F"
 set "LARP_CACHE_DIR=%ROOT%\cache"
 set "LARP_DATA_DIR=%ROOT%\data"
+set "LARP_LOG_FILE=%ROOT%\logs\game.log"
 if exist "%ROOT%\dlss" set "LARP_DLSS_PATH=%ROOT%\dlss"
 set "LARP_CONTROLS=mnk"
 set "LARP_PROMPTS=keys"
@@ -32,8 +33,12 @@ set "LARP_FLIGHT_MOUSE=1"
 set "LARP_DISPLAY_MODE=borderless"
 set "LARP_PRELOAD_THREADS=high"
 echo LinkoArts build: F10 - настройки, F9 - панель, F7 - вид от первого лица, Alt+Enter - окно.
-echo При первом запуске игра ждёт, пока соберутся шейдеры (полоса вверху экрана).
 pushd "%ROOT%"
+if not exist "%ROOT%\cache\shaders" (
+    echo Первый запуск: перевод шейдеров игры, 10-15 минут. Окно не закрывайте.
+    "%ROOT%\runner\LinkoArts-VI.exe" prepare-shaders "%GAME%" --prepare-mode fast
+)
+echo После перевода игра ещё собирает шейдеры на экране запуска (счётчик вверху): в первый раз до получаса.
 "%ROOT%\runner\LinkoArts-VI.exe" run "%GAME%\game_scarlett_master.exe" --console series-s --execute
 set "RC=%ERRORLEVEL%"
 popd

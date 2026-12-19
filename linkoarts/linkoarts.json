@@ -9,7 +9,7 @@
     "series-s",
     "--execute"
   ],
-  "cache": "cache-larp-030",
+  "cache": "cache-vodka-077",
   "data": "data-coolfox",
   "nvidia": "nvidia-sdk/Streamline/bin/x64",
   "steps": [
