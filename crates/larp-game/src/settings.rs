@@ -559,6 +559,36 @@ pub const RENAMED_KEYS: &[(&str, &str)] = &[
     ("hdr_peak_nits", "hdr_peak_brightness"),
 ];
 
+/// LinkoArts: keys of LinkoArts 0.48 (on larp) whose option this base does not have. A
+/// settings.ini kept from 0.48 still names them; they are passed over without a warning.
+pub const RETIRED_KEYS: &[(&str, &str)] = &[
+    ("antilag2", "AMD Anti-Lag 2 is not in this base"),
+    ("nvapi_cvv", "NVAPI CPU-visible VRAM is not in this base"),
+    ("weather_fix", "this base has no switch for it"),
+    ("exposure", "this base has no switch for it"),
+    ("film_grain", "this base has no switch for it"),
+    ("lens_flares", "this base has no switch for it"),
+    ("hud_placement", "not in this build yet"),
+    ("hud_scale", "not in this build yet"),
+    ("fov_first_on_foot", "not in this build yet"),
+    ("fov_first_vehicle", "not in this build yet"),
+    ("fov_third_on_foot", "not in this build yet"),
+    ("fov_third_vehicle", "not in this build yet"),
+];
+
+/// LinkoArts: a value LinkoArts 0.48 wrote that this base reads as another: larp's own frame
+/// generation (`mvfg`, `ditto`) and upscaler (`dittosr`) are not in this base, which picks its
+/// own (`default`); 5x and 6x are past its most, 4x.
+pub fn legacy_value(key: &str, value: &str) -> Option<&'static str> {
+    let value = value.trim();
+    match key {
+        "frame_generator" if ["mvfg", "ditto"].iter().any(|v| value.eq_ignore_ascii_case(v)) => Some("default"),
+        "upscaler" if value.eq_ignore_ascii_case("dittosr") => Some("default"),
+        "frame_generation" if ["5x", "6x"].iter().any(|v| value.eq_ignore_ascii_case(v)) => Some("4x"),
+        _ => None,
+    }
+}
+
 /// The current key of a renamed option's old key; none for any other key.
 pub fn renamed_key(key: &str) -> Option<&'static str> {
     RENAMED_KEYS.iter().find(|(old, _)| *old == key).map(|&(_, new)| new)
@@ -1212,6 +1242,28 @@ pub const SETTINGS: &[Setting] = &[
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn values_and_keys_of_linkoarts_0_48_are_read_as_this_base_has_them() {
+        use super::{RETIRED_KEYS, SETTINGS, legacy_value};
+        assert_eq!(legacy_value("frame_generator", "mvfg"), Some("default"));
+        assert_eq!(legacy_value("frame_generator", " Ditto "), Some("default"));
+        assert_eq!(legacy_value("upscaler", "dittosr"), Some("default"));
+        assert_eq!(legacy_value("frame_generation", "6x"), Some("4x"));
+        assert_eq!(legacy_value("frame_generation", "5X"), Some("4x"));
+        assert_eq!(legacy_value("frame_generation", "3x"), None);
+        assert_eq!(legacy_value("frame_generator", "dlss"), None);
+        // What a legacy value is read as is a value of the option.
+        for (key, value) in [("frame_generator", "mvfg"), ("upscaler", "dittosr"), ("frame_generation", "6x")] {
+            let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
+            let now = legacy_value(key, value).unwrap();
+            assert!(now == "default" || def.choices.iter().any(|c| c.text == now), "{key}: {now}");
+        }
+        // A retired key is no option of this base.
+        for (key, _) in RETIRED_KEYS {
+            assert!(SETTINGS.iter().all(|s| s.key != *key), "{key} is an option");
+        }
+    }
+
     use super::*;
 
     fn lines(text: &str, width: usize) -> usize {

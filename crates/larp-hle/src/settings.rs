@@ -1001,6 +1001,11 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             continue;
         }
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
+            // LinkoArts: a key of 0.48 this base does not have, from a kept settings.ini.
+            if let Some((_, why)) = larp_game::settings::RETIRED_KEYS.iter().find(|(k, _)| *k == e.key) {
+                tracing::info!("settings: {} line {}: `{}` of LinkoArts 0.48 passed over: {why}", path.display(), e.line, e.key);
+                continue;
+            }
             tracing::warn!(
                 "settings: {} line {}: unknown key `{}`, ignored",
                 path.display(),
@@ -1022,7 +1027,15 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             }
             continue;
         }
-        match parse(o.def, e.value) {
+        // LinkoArts: a value of 0.48 this base reads as another ([`larp_game::settings::legacy_value`]).
+        let value = match larp_game::settings::legacy_value(e.key, e.value) {
+            Some(now) => {
+                tracing::info!("settings: {} line {}: {} = {} of LinkoArts 0.48 read as {now}", path.display(), e.line, e.key, e.value);
+                now
+            }
+            None => e.value,
+        };
+        match parse(o.def, value) {
             Some(pick) => o.wanted = pick,
             None => tracing::warn!(
                 "settings: {} line {}: `{}` is not a value of {} ({}), ignored",
