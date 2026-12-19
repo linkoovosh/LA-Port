@@ -36,8 +36,7 @@ use windows::core::Interface;
 pub(crate) fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let blackwell = crate::vendor::policy().family == crate::vendor::GpuFamily::NvidiaBlackwell
-            && !crate::host::on_wine();
+        let blackwell = crate::vendor::blackwell_gpu() && !crate::host::on_wine();
         let (on, why) = decide(asked(std::env::var("LARP_COMMITTED_RT_PLACED_TEST").ok().as_deref()), blackwell);
         tracing::info!(
             on,

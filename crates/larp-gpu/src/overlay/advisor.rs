@@ -1720,7 +1720,9 @@ mod tests {
             let d = Diagnosis::FrameCap { cap };
             assert!(!d.summary().contains("raise") && !d.tip().unwrap().contains("raise"), "{}", d.summary());
         }
-        assert_eq!(Diagnosis::FrameCap { cap: 60 }.summary(), "Capped at 60 FPS (F10 -> Frame-rate cap)");
+        // VODKA 0.8 offers 120: at 60 raising helps, at 120 the cap is the top.
+        assert_eq!(Diagnosis::FrameCap { cap: 60 }.summary(), "FPS cap (60 FPS) - raise cap in F10");
+        assert_eq!(Diagnosis::FrameCap { cap: 120 }.summary(), "Capped at 120 FPS (F10 -> Frame-rate cap)");
         assert_eq!(
             Diagnosis::CpuBound { busy: 54.0, frame_generation: false }.summary(),
             "CPU (GPU 54% busy) - enable Frame Gen (lower graphics won't help)"

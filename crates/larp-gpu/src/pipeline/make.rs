@@ -2691,7 +2691,7 @@ fn progress_panel(
             super::MemoryLimit::Ram => "free RAM",
         };
         let workers = if slots == 1 { "worker" } else { "workers" };
-        rows.push(plain(format!("Low {resource} - up to {slots} {workers}"), Tone::Value));
+        rows.push(plain(format!("Low on {resource}, up to {slots} {workers}"), Tone::Value));
     }
     Panel { columns: COLUMNS, rows }.fit(COLUMNS)
 }
@@ -4513,14 +4513,15 @@ mod tests {
             assert_eq!(panel.rows.len(), 4);
             let [title, count] = panel.rows[0].spans.as_slice() else { panic!("expected the count beside the headline") };
             // (Without the dots, as LinkoArts' title was.)
-            assert_eq!((title.text.as_str(), title.tone), ("Loading shaders from cache", Tone::Text));
+            assert_eq!((title.text.as_str(), title.tone), ("Loading shaders from the cache", Tone::Text));
             assert_eq!(count.tone, Tone::Value);
             // Two columns clear of the headline, and against the right edge.
             assert!(title.text.len() + 2 <= usize::from(count.column));
             assert_eq!(usize::from(count.column) + count.text.len(), usize::from(panel.columns));
             if of == 654_321 {
                 assert_eq!(count.text, "123456 / 654321");
-                assert_eq!(panel.columns, 43);
+                // VODKA 0.8's headline, "Loading shaders from the cache": 30 + 2 + 15 columns.
+                assert_eq!(panel.columns, 47);
             }
             assert_eq!(panel.rows[1].spans[0].text, "Compiling missing shaders");
             assert_eq!(panel.rows[2].spans[0].text, "Loaded 120000  Skipped 3400  New 56");
@@ -4546,10 +4547,10 @@ mod tests {
         let Some(dir) = dir() else {
             return;
         };
-        let loading = ProgressText { headline: "Loading shaders from cache...", detail: None, meter: true };
+        let loading = ProgressText { headline: "Loading shaders from the cache...", detail: None, meter: true };
         let preparing = ProgressText { headline: "Preparing pipelines...", detail: None, meter: true };
         let compiling = ProgressText {
-            headline: "Loading shaders from cache...",
+            headline: "Loading shaders from the cache...",
             detail: Some("Compiling missing shaders..."),
             meter: true,
         };

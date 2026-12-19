@@ -1273,6 +1273,10 @@ mod tests {
             ("hwinfo.rs", "pub const fn on_wine(self) -> bool {"),
             ("hwinfo.rs", "if crate::host::on_wine() {"),
             ("nvprofile.rs", "if crate::host::on_wine() {"),
+            // LinkoArts: `larp recommend` reads no driver profile under Wine.
+            ("nvprofile.rs", "if cfg!(test) || crate::host::on_wine() {"),
+            // LinkoArts: RTX 50 render targets in a heap of their own, native Windows only.
+            ("placedrt.rs", "let blackwell = crate::vendor::blackwell_gpu() && !crate::host::on_wine();"),
             ("pipeline/blobs.rs", "if !crate::host::on_wine() {"),
             (
                 "pipeline/blobs.rs",
