@@ -298,6 +298,7 @@ pub(super) fn default_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use larp_game::settings::SETTINGS;
 
     #[test]
     fn an_old_key_is_read_and_saved_as_the_current_one() {

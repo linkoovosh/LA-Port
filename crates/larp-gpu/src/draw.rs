@@ -15038,7 +15038,7 @@ mod tests {
         assert_ne!(zeros, tables);
         let mut state = Box::<State>::default();
         let bound = |state: &State, param: usize| {
-            let had = &state.sent.had[0][param];
+            let had = &state.sent.slots[0][param];
             (had.kind, had.value)
         };
         assert!(root_at(&mut state.sent, &list, Arg::Cbv, None, 1, false));

@@ -2561,7 +2561,7 @@ mod table_row_tests {
         }
         // What the start gives the layer from the saved file is that language.
         larp_core::i18n::set_language(Some("en"));
-        crate::settings::ours(Target::Language, s.opts[i].written());
+        crate::settings::ours(s.opts[i].def, s.opts[i].written());
         assert_eq!(larp_core::i18n::language(), "pt-BR");
         // The environment's `auto` is a number that is no choice's: no tag.
         assert_eq!(larp_game::settings::language_tag(-1.0), None);
@@ -2584,7 +2584,7 @@ mod table_row_tests {
             let opt = &s.opts[index];
             assert!(is_a_row(&s, index));
             assert_eq!(opt.when(false), When::Now);
-            crate::settings::ours(opt.def.target, opt.written());
+            crate::settings::ours(opt.def, opt.written());
         }
         assert!(!nr::asked());
         assert_eq!(nr::scale(), 0.75);

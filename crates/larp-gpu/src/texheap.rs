@@ -558,9 +558,10 @@ mod empty_tests {
     /// The pools' heaps and, of them, the empty ones.
     fn heaps_and_empty(allocator: *mut c_void) -> [u64; 2] {
         let (mut count, mut bytes, mut empty, mut empty_bytes) = (0u64, 0u64, 0u64, 0u64);
+        let mut pools = [0u64; 2];
         // SAFETY: the allocator is live; the out pointers are ours.
         unsafe {
-            larp_d3d12ma_blocks(allocator, &mut count, &mut bytes);
+            larp_d3d12ma_blocks(allocator, &mut count, &mut bytes, &mut pools);
             larp_d3d12ma_empty(allocator, &mut empty, &mut empty_bytes);
         }
         assert_eq!(empty_bytes, empty * TEST_BLOCK);

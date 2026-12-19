@@ -624,7 +624,8 @@ mod tests {
             assert!(matches!(cli.command, Command::Nvprofile { mb: None, status: false, .. }), "{name}");
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
-            assert!(help.to_string().contains("VODKA"), "{help}");
+            // LinkoArts keeps its own wording of the command (VODKA 0.8 says "for VODKA").
+            assert!(help.to_string().contains("shader heap"), "{help}");
         }
         assert!(Cli::try_parse_from(["vodka", "nv_profile"]).is_err());
     }
