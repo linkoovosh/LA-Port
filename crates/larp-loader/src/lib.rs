@@ -43,7 +43,7 @@ mod tls_watch;
 mod windows;
 
 pub use crash::{
-    locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
+    locate, log_crash, log_crashes_to, note_title_output, on_unhandled, report_crashes, report_unhandled,
     report_unhandled_crashes, PsoContext, PsoPhase, PsoKind, PsoStage, with_pso_context,
 };
 pub use parachute_guard::enable_parachute_guard;

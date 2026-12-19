@@ -514,6 +514,18 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
     EXCEPTION_CONTINUE_SEARCH
 }
 
+/// LinkoArts: told of an unhandled exception after it is reported ([`on_unhandled`]).
+static ON_UNHANDLED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// LinkoArts: `f` is called on the faulting thread once an unhandled exception that ends the
+/// process has been reported (`larp_gpu::lastrun::crashed`: the next run knows it crashed). It
+/// must not wait for a lock, open a file or take memory from a heap, as nothing in the report
+/// does. The first call stands. Not called for a damaged heap ([`HEAP_CORRUPTION`]), whose
+/// report is the last thing done.
+pub fn on_unhandled(f: fn()) {
+    let _ = ON_UNHANDLED.set(f);
+}
+
 /// For an unhandled-exception filter: reports the exception that is about
 /// to end the process, and appends it to the crash log.
 ///
@@ -522,6 +534,11 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
 pub unsafe fn report_unhandled(info: *const EXCEPTION_POINTERS) {
     // SAFETY: forwarded from the caller.
     unsafe { report("unhandled exception", info, true) };
+    if !heap_report::started()
+        && let Some(f) = ON_UNHANDLED.get()
+    {
+        f();
+    }
 }
 
 /// Diagnostic pointers may be stale. Let Windows check the source range and
