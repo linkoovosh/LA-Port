@@ -883,6 +883,7 @@ async function act(a: Action): Promise<unknown> {
         // ?playing: the game runs while the file is imported.
         later: ["resolution", "directional_shadow_quality", "menu.prompts"],
         table: ["upscaler"],
+        yours: ["frame_generation"],
         // ?profile: the file is a whole profile (a ZIP).
         ...(params.has("profile") ? { profile: { has: { settings: true, keys: true, saves: true }, take: { settings: true, keys: true, saves: true }, title: true, checkpoint: null } } : {}),
         playing: params.has("playing"),

@@ -25,6 +25,7 @@ it("counts what an import leaves out", () => {
     fixed: [],
     later: [],
     table: [],
+    yours: [],
     playing: false,
     untested_now: [],
     frames: [null, null],

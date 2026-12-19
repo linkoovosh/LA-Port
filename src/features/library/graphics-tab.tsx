@@ -490,6 +490,7 @@ function F10File({ mode }: { mode: LinkoMode }) {
             {out.unknown > 0 && <p className="text-fg-3">{t("linko.mode.file.unknown", { count: out.unknown })}</p>}
             {out.kept > 0 && <p className="text-fg-3">{t("linko.mode.file.kept", { count: out.kept, keys: plan.kept.join(", ") })}</p>}
             {plan.table.length > 0 && <p className="text-fg-3">{t("linko.mode.file.table", { count: plan.table.length, keys: plan.table.join(", ") })}</p>}
+            {plan.yours.length > 0 && <p className="text-fg-3">{t("linko.mode.file.yours", { count: plan.yours.length, keys: plan.yours.join(", ") })}</p>}
             {plan.fixed.length > 0 && <p className="text-warn">{t("linko.mode.file.fixed", { keys: plan.fixed.join(", ") })}</p>}
             {plan.playing && (
               <p className="text-warn">

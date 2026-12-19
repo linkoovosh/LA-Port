@@ -78,6 +78,7 @@ export default {
       profileTitle: "The game's own settings (its pause menu's graphics) are replaced in single player, online and RP; yours are kept beside them as settings.before-import-….xml.",
       profileSaves: "The save comes in as the checkpoint «{name}» on the Saves tab: your saves are not written over. Make it the active save there to play from it.",
       checkpoint: "The save is the checkpoint «{name}» on the Saves tab.",
+      yours: {"one":"{count} frame generation setting is \"default\" in the file and stays as you have it in F10: {keys}.","other":"{count} frame generation settings are \"default\" in the file and stay as you have them in F10: {keys}."},
       table: {"one":"{count} setting is \"default\" in the file and stays the launcher's own (the Mode tab: DLSS, frame generation, textures), as after an import in F10: {keys}.","other":"{count} settings are \"default\" in the file and stay the launcher's own (the Mode tab: DLSS, frame generation, textures), as after an import in F10: {keys}."},
       importTitle: "Import F10 settings",
       from: "From «{file}»",

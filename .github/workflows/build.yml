@@ -4,7 +4,7 @@ on:
   push:
     # (`launcher-next`: a trial of changes before they go to `launcher`; nothing is released from it.)
     branches: [launcher, launcher-next]
-    tags: ["launcher-v*"]
+    tags: ["launcher-v*", "launcher-sp-v*"]
   pull_request:
   workflow_dispatch:
 
@@ -17,6 +17,10 @@ concurrency:
 
 # The launcher is the `launcher` branch of the build's repository, and its releases are the tags
 # `launcher-v<version>` (the build's own are `v<number>`).
+# Two editions come from this one code (src-tauri/src/brand.rs): the RP/MP launcher, released by a
+# tag `launcher-v<version>` as LinkoArts-Launcher.exe, and the single-player one (`--features sp`),
+# released by a tag `launcher-sp-v<version>` as LinkoArts-Launcher-SP.exe. Each edition's updater
+# reads only its own series, so a release of one never reaches the other. Every run checks both.
 # Only Windows is built: LinkoArts build is a Windows program. (VILauncher, which this is a
 # fork of, also builds for Linux and macOS; those jobs were left out with CHANGES.md saying so.)
 jobs:
@@ -57,10 +61,10 @@ jobs:
 
       # A release's tag must name the version the program is built with: the updater compares them.
       - name: Check the tag against the version
-        if: startsWith(github.ref, 'refs/tags/launcher-v')
+        if: startsWith(github.ref, 'refs/tags/launcher-')
         run: |
           built=$(node -p "require('./package.json').version")
-          test "launcher-v$built" = "$GITHUB_REF_NAME" || { echo "the tag $GITHUB_REF_NAME does not match version $built"; exit 1; }
+          test "launcher-v$built" = "$GITHUB_REF_NAME" || test "launcher-sp-v$built" = "$GITHUB_REF_NAME" || { echo "the tag $GITHUB_REF_NAME does not match version $built"; exit 1; }
           grep -q "^version = \"$built\"" src-tauri/Cargo.toml
           test "$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$built"
 
@@ -92,23 +96,41 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
+      # The single-player edition is the same code with other names, folders and no online.
+      - name: Lint the single-player edition
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked --features sp -- -D warnings
+
+      - name: Test the single-player edition
+        working-directory: src-tauri
+        run: cargo test --locked --features sp
+
       # The portable exe only. It is not code-signed: the release page carries its SHA-256.
+      # A tag of the single-player series builds that edition, under its own file name.
       - name: Build the launcher
-        run: pnpm tauri build --no-bundle
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/launcher-sp-v* ]]; then
+            pnpm tauri build --no-bundle --features sp
+            mv src-tauri/target/release/LinkoArts-Launcher.exe src-tauri/target/release/LinkoArts-Launcher-SP.exe
+            echo "exe=LinkoArts-Launcher-SP.exe" >> "$GITHUB_ENV"
+          else
+            pnpm tauri build --no-bundle
+            echo "exe=LinkoArts-Launcher.exe" >> "$GITHUB_ENV"
+          fi
 
       - name: Print the SHA-256 digest
-        run: sha256sum src-tauri/target/release/LinkoArts-Launcher.exe
+        run: sha256sum "src-tauri/target/release/$exe"
 
-      - name: Upload LinkoArts-Launcher.exe
+      - name: Upload the exe
         uses: actions/upload-artifact@v4
         with:
-          name: LinkoArts-Launcher.exe
-          path: src-tauri/target/release/LinkoArts-Launcher.exe
+          name: launcher-exe
+          path: src-tauri/target/release/${{ env.exe }}
           if-no-files-found: error
 
   release:
     name: Publish the release
-    if: startsWith(github.ref, 'refs/tags/launcher-v')
+    if: startsWith(github.ref, 'refs/tags/launcher-v') || startsWith(github.ref, 'refs/tags/launcher-sp-v')
     needs: [build]
     runs-on: ubuntu-latest
     permissions:
@@ -119,30 +141,42 @@ jobs:
 
       # The release text is this version's section of CHANGELOG.md. The step fails when the
       # section is missing or empty, so a release never goes out without its notes.
+      # The single-player edition's notes are the section `## SP <version>` when there is one.
       - name: Take this version's notes from CHANGELOG.md
         run: |
-          version="${GITHUB_REF_NAME#launcher-v}"
-          echo "version=$version" >> "$GITHUB_ENV"
           mkdir -p release
-          awk -v v="$version" '/^## /{p=($0 == "## " v); next} p' CHANGELOG.md > release/notes.md
+          if [[ "$GITHUB_REF_NAME" == launcher-sp-v* ]]; then
+            version="${GITHUB_REF_NAME#launcher-sp-v}"
+            echo "title=LinkoArts Launcher SP v$version" >> "$GITHUB_ENV"
+            echo "exe=LinkoArts-Launcher-SP.exe" >> "$GITHUB_ENV"
+            echo "latest=false" >> "$GITHUB_ENV"
+            awk -v v="SP $version" '/^## /{p=($0 == "## " v); next} p' CHANGELOG.md > release/notes.md
+          else
+            version="${GITHUB_REF_NAME#launcher-v}"
+            echo "title=LinkoArts Launcher v$version" >> "$GITHUB_ENV"
+            echo "exe=LinkoArts-Launcher.exe" >> "$GITHUB_ENV"
+            echo "latest=true" >> "$GITHUB_ENV"
+          fi
+          test -s release/notes.md || awk -v v="$version" '/^## /{p=($0 == "## " v); next} p' CHANGELOG.md > release/notes.md
           test -s release/notes.md
 
       - uses: actions/download-artifact@v4
         with:
-          name: LinkoArts-Launcher.exe
+          name: launcher-exe
           path: release/exe
 
-      # The in-app updater looks for an asset named exactly LinkoArts-Launcher.exe and checks
+      # Each edition's in-app updater looks for an asset named exactly as its own exe
+      # (LinkoArts-Launcher.exe, LinkoArts-Launcher-SP.exe) in its own series of tags, and checks
       # it against the sha256 digest GitHub records for the upload.
       - uses: softprops/action-gh-release@v2
         with:
-          name: LinkoArts Launcher v${{ env.version }}
+          name: ${{ env.title }}
           body_path: release/notes.md
           prerelease: false
-          make_latest: "true"
+          make_latest: ${{ env.latest }}
           fail_on_unmatched_files: true
           files: |
-            release/exe/LinkoArts-Launcher.exe
+            release/exe/${{ env.exe }}
 
       # The MurCHAT mirror's signed list follows at once (its own schedule may lag behind).
       - name: Refresh the mirror list

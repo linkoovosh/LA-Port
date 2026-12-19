@@ -14,6 +14,7 @@ export interface F10Plan {
   kept: string[]
   /** Options the file leaves at `default` that the launcher's own set (the Mode tab) fills at the next Play. */
   table: string[]
+  yours: string[]
   /** A whole profile (a ZIP, launcher/linko_profile.rs): the parts it has, the ones taken, whether it has the game's own settings file, and the checkpoint its save became. */
   profile?: { has: ProfileParts; take: ProfileParts; title: boolean; checkpoint: string | null }
   /** Changes a game that runs takes only at its next start (it takes the rest at once). */

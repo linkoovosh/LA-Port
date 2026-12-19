@@ -37,6 +37,13 @@ const MENU: &str = "menu";
 const CONTROLS: &str = "controls";
 /// Where `settings.ini` gets a key this build does not have (the build reads a key in any section).
 const KEPT_SECTION: &str = "imported";
+
+/// Frame generation (how many pictures to each frame, and what makes them): a `default` of the
+/// file is no choice of its own, so what the player has in F10 stays. Left to the launcher's set
+/// it became the set's 2x where the player had 3x: 52 pictures a second shown instead of 100 in
+/// the same place (measured on an RTX 4060 at 1920x1080, 19 Dec 2026). With nothing in F10 the
+/// set's is put at Play, as for the other settings of the Mode tab.
+const F10_KEEPS: [&str; 2] = ["frame_generation", "frame_generator"];
 /// A file larger than this is no settings file.
 const MAX_BYTES: u64 = 1 << 20;
 
@@ -288,6 +295,9 @@ pub(crate) struct Plan {
     /// Options the file leaves at `default` that the launcher's own set (the Mode tab: DLSS, frame
     /// generation, texture detail) fills at the next Play, as after an import in F10 itself.
     pub table: Vec<String>,
+    /// Options of [`F10_KEEPS`] the file leaves at `default` while F10 has a value: left as F10
+    /// has them.
+    pub yours: Vec<String>,
     /// Every key of `[settings]` the file sets to a value of its own, kept as imported: the build's
     /// table leaves them at Play. A `default` is not one: F10's export writes `default` for an
     /// option a variable of the start fixed when it was made (the launcher's DLSS, frame
@@ -642,6 +652,14 @@ pub(crate) fn plan_with(text: &str, rows: &[F10Row], now: &Now) -> Result<Plan, 
                     plan.skipped.push((name, "value"));
                     continue;
                 };
+                if to.is_none()
+                    && F10_KEEPS.contains(&key.as_str())
+                    && now_of(current, key).is_some()
+                {
+                    plan.yours.push(key.clone());
+                    plan.same += 1;
+                    continue;
+                }
                 if to.is_some() {
                     plan.imported.push(key.clone());
                 } else if super::linko_menu::table_key(key) {

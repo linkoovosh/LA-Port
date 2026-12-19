@@ -1028,3 +1028,62 @@ fn an_import_while_playing_says_what_waits_for_the_next_start() {
     .unwrap();
     assert_eq!(plan.frames, (None, Some("3x".to_owned())));
 }
+
+/// 19 Dec 2026: a file with `frame_generation = default` made the player's 3x the launcher's 2x
+/// (52 pictures a second shown instead of 100 in the same place). What F10 has stays; with
+/// nothing in F10 the launcher's set is put at Play, as before.
+#[test]
+fn a_default_frame_generation_of_an_import_leaves_what_f10_has() {
+    use super::super::linko_menu::{chosen_in, ini_values, table_into_ini};
+    let rows = rows();
+    let file = OWNER
+        .replace("frame_generation = 3x", "frame_generation = default")
+        .replace("frame_generator = mvfg", "frame_generator = default");
+    assert_ne!(file, OWNER);
+    let table: BTreeMap<String, String> = [("VICTORY_FRAME_GENERATION", "2x")]
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+
+    // The player chose 3x by DLSS in F10.
+    let before = "[picture]\r\nframe_generation = 3x\r\nframe_generator = dlss\r\n";
+    let now = Now {
+        settings: ini_values(before),
+        ..Now::default()
+    };
+    let plan = plan_with(&file, &rows, &now).unwrap();
+    assert_eq!(plan.yours, ["frame_generation", "frame_generator"]);
+    assert!(!plan.table.iter().any(|k| k.starts_with("frame_gen")));
+    assert!(!plan.changes.iter().any(|c| c.key.starts_with("frame_gen")));
+    let (s, m, _) = applied_texts(&plan, before, "", "");
+    let settings = ini_values(&s);
+    assert_eq!(
+        settings.get("frame_generation").map(String::as_str),
+        Some("3x")
+    );
+    assert_eq!(
+        settings.get("frame_generator").map(String::as_str),
+        Some("dlss")
+    );
+    let imported: std::collections::BTreeSet<String> = plan.imported.iter().cloned().collect();
+    let (writes, _) = table_into_ini(&table, &rows, &settings, &imported);
+    assert!(writes.is_empty(), "{writes:?}");
+    assert!(chosen_in(&s, &m, &imported).contains(&"VICTORY_FRAME_GENERATION"));
+
+    // Nothing chosen in F10: the launcher's set, at Play.
+    let plan = plan_with(&file, &rows, &Now::default()).unwrap();
+    assert!(plan.yours.is_empty());
+    assert!(plan.table.contains(&"frame_generation".to_owned()));
+    let (s, _, _) = applied_texts(&plan, "", "", "");
+    let settings = ini_values(&s);
+    let imported: std::collections::BTreeSet<String> = plan.imported.iter().cloned().collect();
+    let (writes, _) = table_into_ini(&table, &rows, &settings, &imported);
+    assert_eq!(
+        writes,
+        [(
+            "frame_generation".to_owned(),
+            "picture".to_owned(),
+            Some("2x".to_owned())
+        )]
+    );
+}
