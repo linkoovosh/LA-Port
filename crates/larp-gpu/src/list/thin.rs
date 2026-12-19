@@ -65,6 +65,21 @@ fn chunk() -> usize {
 /// more share the last.
 const MOST_THREADS: usize = 32;
 
+/// Whether list calls are written down for `asked` (`LARP_DEFER_LISTS` as set, trimmed and in
+/// lower case). Default ON in VODKA (benchmarked +6.8% city FPS, 100% GPU util); opt out via
+/// `LARP_DEFER_LISTS=0`/`off`.
+///
+/// LinkoArts: with the variable unset they are off for the run after one that crashed or lost
+/// the GPU with them (`held`, `crate::lastrun::deferred_lists_held`, asked only then); any value
+/// asked for stands as before.
+fn enabled(asked: Option<&str>, held: impl FnOnce() -> bool) -> bool {
+    match asked {
+        Some("0" | "off" | "false" | "no") => false,
+        Some(_) => true,
+        None => !held(),
+    }
+}
+
 /// Whether list calls are only written down (`LARP_DEFER_LISTS=1`, with a
 /// host device).
 pub(crate) fn on() -> bool {
@@ -72,11 +87,16 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| {
         let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
         let auto = asked.as_deref() == Some("auto");
-        // Default ON in VODKA (benchmarked +6.8% city FPS, 100% GPU util); opt out via `LARP_DEFER_LISTS=0`/`off`.
-        let enabled = match asked.as_deref() {
-            Some("0" | "off" | "false" | "no") => false,
-            _ => true,
-        };
+        let enabled = enabled(asked.as_deref(), || {
+            let held = crate::lastrun::deferred_lists_held();
+            if held {
+                tracing::info!(
+                    "deferred lists (multithreaded list recording): off for this run: the last run with them \
+                     crashed or lost the GPU (linkoarts-last-run.txt; LARP_DEFER_LISTS=1 keeps them)"
+                );
+            }
+            held
+        });
         if !enabled {
             return false;
         }
@@ -87,9 +107,26 @@ pub(crate) fn on() -> bool {
             return false;
         }
         let _ = AUTO.set(auto);
+        // LinkoArts: said in this run's file, for the next one (`crate::lastrun`).
+        crate::lastrun::deferred_lists();
         start();
         true
     })
+}
+
+#[test]
+fn lists_are_written_down_unless_turned_off_or_unasked_after_a_bad_run_with_them() {
+    let never = || -> bool { panic!("the last run is asked only with the variable unset") };
+    // As before, whatever the last run: on by default and for any word but an off one.
+    assert!(enabled(None, || false));
+    for on in ["1", "on", "auto", "", "anything"] {
+        assert!(enabled(Some(on), never), "{on:?}");
+    }
+    for off in ["0", "off", "false", "no"] {
+        assert!(!enabled(Some(off), never), "{off:?}");
+    }
+    // Unset, the run after one that crashed or lost the GPU with them: off.
+    assert!(!enabled(None, || true));
 }
 
 mod adapt;

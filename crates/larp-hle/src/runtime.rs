@@ -81,6 +81,55 @@ pub fn load_title_dll(file: &str) -> Result<Option<usize>, String> {
     TITLE_DLL_LOADER.get().map_or(Ok(None), |load| load(file))
 }
 
+/// The game saves' folder without a profile.
+pub const USUAL_SAVES: &str = "saves";
+
+/// The variable naming a saves profile: a LinkoArts Online server's start
+/// sets `online`, so what the online mod puts on the player (money, weapons,
+/// a place) and the title's autosaves there never reach the single-player
+/// saves, and the other way round. A profile starts from the package's shared
+/// base only (`modules::xgamesave`), the same for every player.
+pub const SAVES_PROFILE_VAR: &str = "LARP_SAVES_PROFILE";
+
+/// The saves profile of this start ([`SAVES_PROFILE_VAR`]); none when unset
+/// or empty.
+pub fn saves_profile() -> Option<String> {
+    std::env::var(SAVES_PROFILE_VAR)
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// The saves folder of a profile: `saves` for none, `saves-<profile>` for a
+/// name of 1 to 32 lowercase letters, digits, `-` or `_`. Any other name is
+/// still a profile, never the usual saves: `saves-other` (a mistyped name
+/// must not write online progress into the single-player saves).
+pub fn saves_folder(profile: Option<&str>) -> String {
+    match profile {
+        None => USUAL_SAVES.to_owned(),
+        Some(name)
+            if (1..=32).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') =>
+        {
+            format!("{USUAL_SAVES}-{name}")
+        }
+        Some(_) => format!("{USUAL_SAVES}-other"),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_saves_profile_has_a_folder_of_its_own_and_never_the_usual_one() {
+    assert_eq!(saves_folder(None), "saves");
+    assert_eq!(saves_folder(Some("online")), "saves-online");
+    assert_eq!(saves_folder(Some("server_2")), "saves-server_2");
+    for odd in ["Online", "on line", "../saves", "", &"x".repeat(33)] {
+        assert_eq!(saves_folder(Some(odd)), "saves-other", "{odd:?}");
+    }
+}
+
 /// What the title's manifest (`MicrosoftGame.config` beside its executable)
 /// says about it, and where its persistent local storage lives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -116,9 +165,12 @@ impl Title {
     }
 
     /// Where game saves live: next to persistent local storage, under the
-    /// data directory, never the cache.
+    /// data directory, never the cache. With a saves profile
+    /// ([`saves_profile`], `LARP_SAVES_PROFILE`) a folder of its own beside
+    /// the usual one; the other files of the data directory stay shared.
     pub fn saves(&self) -> PathBuf {
-        self.storage.with_file_name("saves")
+        self.storage
+            .with_file_name(saves_folder(saves_profile().as_deref()))
     }
 
     /// The layer's settings file for the title (`crate::settings`): beside

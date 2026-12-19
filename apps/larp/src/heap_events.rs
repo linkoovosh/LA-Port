@@ -1205,21 +1205,56 @@ extern "system" fn hit_record_built(geometry: usize, record: usize, a3: usize, a
     result
 }
 
+/// LinkoArts: rebuilds the record pool could not give a record to (see [`record_rebuilt`]).
+static RECORDS_KEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// LinkoArts: whether the record pool whose descriptor's pointer is at `pool` has no free record:
+/// its free list's head (the low 17 bits of the descriptor's word at +0x18, the allocator's own
+/// test in `sub_144F3FAD0`) is the end mark 0x1FFFF. False while the pool is not made.
+///
+/// # Safety
+/// `pool` is the title's global for the record pool's descriptor.
+unsafe fn record_pool_empty(pool: usize) -> bool {
+    // SAFETY: by the contract; the descriptor lives as long as the title once made.
+    unsafe {
+        let descriptor: usize = global(pool);
+        descriptor != 0 && global::<u64>(descriptor + 0x18) & 0x1_FFFF == 0x1_FFFF
+    }
+}
+
 /// In place of `gpupool_record48_rebuild_q(set)`: whether it writes a
 /// record is read at entry; then the function, and the record it wrote, by
 /// the index it returns (passed back).
 extern "system" fn record_rebuilt(set: usize) -> u64 {
     // SAFETY: the function as it was.
     let original: extern "system" fn(usize) -> u64 = unsafe { original(RECORD_REBUILD) };
-    if !heapfeed::on() {
-        return original(set);
-    }
     let Some((t, image)) = TABLE.get() else {
         return original(set);
     };
     let r = &t.record_pool;
     // SAFETY: the set the title passed, alive for this call.
     let writes = set != 0 && unsafe { load::<i64>(set + r.rebuild_at) } < 0;
+    // LinkoArts: with the pool out of records the title's allocator hands back no record and the
+    // function writes the new one at address 0 (`+0x4f3fc13`, larpcity/larp#6419: a 4080 on the
+    // Series S profile 9 times in one part of the map, 2-17 min in). Then the set keeps its record
+    // for now: its rebuild word stays negative, so the next call rebuilds it once a record is
+    // freed, and it returns what the function returns for a set with nothing to rebuild.
+    // SAFETY: the set, as above; the pool's descriptor, a title global read only when not 0.
+    if writes && unsafe { record_pool_empty(image + r.pool) } {
+        let kept = RECORDS_KEPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if kept.is_power_of_two() || kept == 0 {
+            tracing::warn!(
+                "graphics records: the title's 48-byte record pool is empty; a rebuild waits for a freed record instead of \
+                 a write at address 0 (larp#6419; {} so far)",
+                kept + 1
+            );
+        }
+        // SAFETY: as above.
+        return unsafe { load::<u64>(set + r.rebuild_at) } & r.index_mask;
+    }
+    if !heapfeed::on() {
+        return original(set);
+    }
     let result = original(set);
     if writes {
         // SAFETY: the title's global, the pool's descriptor (read only when

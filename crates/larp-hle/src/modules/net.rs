@@ -71,7 +71,9 @@ fn once(what: &'static str, destination: String) {
     static SEEN: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(w, d)| *w == what && *d == destination) {
-        tracing::debug!(%destination, "network: {what}");
+        // LinkoArts: said in the player's log, once for each place: after a crash the title's own
+        // handler tries to send its dump off the machine, and a report should show it did not go.
+        tracing::info!(%destination, "network: {what} (only this PC is reachable)");
         seen.push((what, destination));
     }
 }
