@@ -6,11 +6,11 @@
 //! are set by hand (often to keep slow frames from being reset), so the log
 //! names them; raising `TdrDelay` is what gives slow frames room.
 //!
-//! Ported from LinkoArts 0.48.35 (`larp-gpu` `tdr.rs`). Nothing in this
-//! runtime calls it yet: the settings' question after a GPU loss
-//! (`larp_hle` `tdr_ask`) reads [`read_values`] and [`ROOMY_DELAY`]; the host
-//! device's creation is where [`log`] belongs and the device-removal report
-//! where [`note_removal`] does.
+//! Ported from LinkoArts 0.48.35 (`larp-gpu` `tdr.rs`). The host device's
+//! creation calls [`log`], and its report of a removed device
+//! [`note_removal`] and [`short`] (`crate::host`); the settings' question
+//! after a GPU loss (`larp_hle` `tdr_ask`) reads [`read_values`] and
+//! [`ROOMY_DELAY`].
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{

@@ -3306,8 +3306,23 @@ fn worker_plan(
     }
 }
 
+/// LinkoArts: `plan` with no count over `most`: the steady workers, those of the startup hold,
+/// and the threads started at all, so that the startup's recovery of reserve workers
+/// (`LARP_PIPELINE_RECOVERY`) has none to bring in either. A plan within `most` is as it was.
+fn held_to(plan: WorkerPlan, most: usize) -> WorkerPlan {
+    WorkerPlan {
+        steady: plan.steady.min(most),
+        initial: plan.initial.min(most),
+        spawn: plan.spawn.min(most),
+    }
+}
+
 /// `LARP_PIPELINE_WORKERS` (or `LARP_PRELOAD_THREADS` / `LARP_PRELOAD_CPU`:
 /// `low`, `medium`, `high`, `max`, or a number) overrides both counts.
+///
+/// LinkoArts: with no count asked for, all are held to `crate::lastrun::CAUTIOUS_WORKERS` the
+/// run after one that lost the GPU while pipelines were being made, before the world
+/// ([`held_to`]).
 fn worker_count() -> WorkerPlan {
     let logical = std::thread::available_parallelism().map_or(4, |n| n.get());
     let ram_gib = total_ram_gib();
@@ -3330,7 +3345,22 @@ fn worker_count() -> WorkerPlan {
         && std::env::var_os("LARP_PIPELINE_RECOVERY").is_some_and(|v| v == "1")
         && !QUEUE.lock().unwrap_or_else(|e| e.into_inner()).reserves_retired;
     let cap = crate::vendor::policy().pipeline_worker_cap;
-    let plan = worker_plan(logical, ram_gib, asked, cap, avail_phys, in_world, recover);
+    let mut plan = worker_plan(logical, ram_gib, asked, cap, avail_phys, in_world, recover);
+    // LinkoArts: the run before lost the GPU while pipelines were being made, before the world:
+    // fewer workers this run, the driver's compiler under less load (a count asked for wins).
+    if asked.is_none() && crate::lastrun::hold_workers() {
+        let held = held_to(plan, crate::lastrun::CAUTIOUS_WORKERS);
+        if held != plan {
+            plan = held;
+            tracing::info!(
+                workers = plan.steady,
+                while_held = plan.initial,
+                "host pipeline workers: {} this run, the last one lost the GPU while pipelines were being made, \
+                 before the world (linkoarts-last-run.txt; back to the usual once a run reaches the world)",
+                crate::lastrun::CAUTIOUS_WORKERS
+            );
+        }
+    }
     tracing::info!(
         workers = plan.steady, while_held = plan.initial, logical,
         ram_gib = ?ram_gib, avail_phys_mb = ?avail_phys.map(|b| b >> 20),
@@ -4754,6 +4784,30 @@ mod tests {
         }
         let amd = worker_plan(32, Some(128), None, Some(8), Some(6 * GIB), None, true);
         assert_eq!(amd, WorkerPlan { steady: 4, initial: 4, spawn: 8 });
+    }
+
+    /// LinkoArts: after a loss while building, before the world, no count of the plan is over
+    /// the cautious one, the reserve threads of the startup's recovery among them; a plan
+    /// already within it is not changed (nothing is ever raised).
+    #[test]
+    fn a_held_plan_has_no_count_over_the_cautious_one() {
+        let most = crate::lastrun::CAUTIOUS_WORKERS;
+        let usual = worker_plan(12, Some(31), None, None, Some(64 * GIB), None, false);
+        assert!(usual.steady > most && usual.initial > most);
+        assert_eq!(held_to(usual, most), WorkerPlan { steady: most, initial: most, spawn: most });
+        // With the recovery's reserves: none started.
+        let reserves = worker_plan(12, Some(31), None, None, Some(5 * GIB), None, true);
+        assert_eq!(reserves, WorkerPlan { steady: 3, initial: 3, spawn: 8 });
+        assert_eq!(held_to(reserves, most), WorkerPlan { steady: most, initial: most, spawn: most });
+        // A plan within it stays: one worker in the world is not made two.
+        let small = worker_plan(12, Some(31), None, None, Some(GIB), Some(1), false);
+        assert_eq!(small, WorkerPlan { steady: 1, initial: 2, spawn: 2 });
+        assert_eq!(held_to(small, most), small);
+        for plan in [usual, reserves, small] {
+            let held = held_to(plan, most);
+            assert!(held.steady <= plan.steady && held.initial <= plan.initial && held.spawn <= plan.spawn);
+            assert!(held.steady <= held.initial && held.initial <= held.spawn);
+        }
     }
 
     #[test]

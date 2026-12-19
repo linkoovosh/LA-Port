@@ -1469,6 +1469,17 @@ pub(crate) fn log_removal_context() {
         return;
     }
     tracing::error!("device removal: {}", removal_context());
+    crate::tdr::note_removal();
+    // LinkoArts: for the next run (fewer pipeline workers, the GPU timeout question,
+    // device-removed data and the driver's question after a hang): `crate::lastrun`. Its lock is
+    // held only around its own write of a small file, by code that calls nothing of the host's.
+    // SAFETY: a query without arguments of the device the static host holds for the run.
+    let hung = HOST
+        .get()
+        .and_then(|host| host.as_ref().ok())
+        .and_then(|host| unsafe { host.device.GetDeviceRemovedReason() }.err())
+        .is_some_and(|e| e.code() == DXGI_ERROR_DEVICE_HUNG);
+    crate::lastrun::removed(crate::pipeline::making() > 0, crate::tdr::short(), hung);
     let Some(flights) = line_snapshot(0) else {
         tracing::error!("device removal: line of flights unavailable");
         return;
@@ -2639,6 +2650,11 @@ fn adapter_filter_rejects_software_and_accepts_both_hardware_vendors() {
 }
 
 fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
+    // LinkoArts: only a game's run has a last run to act on and a file to tell (`crate::lastrun`);
+    // said before the device-removed data's settings below, which ask it.
+    if usage == HostUse::Gameplay {
+        crate::lastrun::game_run();
+    }
     // Before the device: vkd3d-proton reads its options when it is made.
     crate::pipeline::prepare_host();
     // And PIX's capture libraries hook its making.
@@ -2789,6 +2805,12 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
         // Before anything else has a static sampler (larpcity/larp #1858 + #3431).
         if policy.static_sampler_order_nvidia {
             crate::pipeline::samplers::prime(&device);
+        }
+        // LinkoArts: Windows' GPU timeout as set, and for a game's run how the run before ended:
+        // read, then this run's file begun (`crate::lastrun`).
+        crate::tdr::log();
+        if usage == HostUse::Gameplay {
+            crate::lastrun::start();
         }
         Ok(Host {
             device,
@@ -4104,20 +4126,66 @@ fn record_twin_copy(
 /// without, the program of each of the title's draws and dispatches
 /// ([`HostList::note_program`]), so the report of either names the programs
 /// the card stood in.
+///
+/// LinkoArts: also on, unasked, the run after one whose card hung ([`dred_after_a_hang`]).
 pub(crate) fn dred_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        std::env::var_os("LARP_D3D12_DRED")
-            .is_some_and(|v| !v.to_string_lossy().trim().eq_ignore_ascii_case("hw"))
-    })
+    *ON.get_or_init(|| dred_asked(std::env::var_os("LARP_D3D12_DRED").as_deref(), dred_after_a_hang)[0])
 }
 
 /// Hardware DRED (auto-breadcrumbs + page-fault allocation data + resource
 /// names) without disabling `fold_barriers` / `can_park` or emitting markers:
 /// enabled by either `LARP_D3D12_DRED=1` or `LARP_D3D12_DRED=hw`.
+///
+/// LinkoArts: and, with the variable unset, the run after one whose card hung
+/// ([`dred_after_a_hang`]), as [`dred_on`] is then.
 pub(crate) fn dred_hw_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_D3D12_DRED").is_some())
+    *ON.get_or_init(|| dred_asked(std::env::var_os("LARP_D3D12_DRED").as_deref(), dred_after_a_hang)[1])
+}
+
+/// [`dred_on`] and [`dred_hw_on`] of `LARP_D3D12_DRED` as set (`value`). Set, it alone decides,
+/// as before: any value turns the hardware's on, any but `hw` the runtime's own too. Unset, both
+/// are as `after_a_hang` says, which is asked only then.
+fn dred_asked(value: Option<&std::ffi::OsStr>, after_a_hang: impl FnOnce() -> bool) -> [bool; 2] {
+    match value {
+        Some(v) => [!v.to_string_lossy().trim().eq_ignore_ascii_case("hw"), true],
+        None => [after_a_hang(); 2],
+    }
+}
+
+/// LinkoArts: whether device-removed data is on this run with nobody having asked for it: the
+/// run before lost the GPU with the card hung (`crate::lastrun::dred_due`), a loss that says
+/// nothing of where without it. Said once in the log. Asked in a game's run, from the device's
+/// creation on (`crate::lastrun::game_run`).
+fn dred_after_a_hang() -> bool {
+    static DUE: OnceLock<bool> = OnceLock::new();
+    *DUE.get_or_init(|| {
+        let due = crate::lastrun::dred_due();
+        if due {
+            tracing::info!(
+                "device-removed data on for this run: the last one lost the GPU with the card hung \
+                 (linkoarts-last-run.txt); as LARP_D3D12_DRED=1"
+            );
+        }
+        due
+    })
+}
+
+#[test]
+fn device_removed_data_is_as_asked_and_unasked_only_after_a_hang() {
+    let asked = |v: &str, hang: bool| dred_asked(Some(std::ffi::OsStr::new(v)), || hang);
+    // Set: the variable alone decides, whatever the last run (it is not even asked).
+    for v in ["1", "0", "", "on", " x "] {
+        assert_eq!(dred_asked(Some(std::ffi::OsStr::new(v)), || panic!("asked with the variable set")), [true, true], "{v:?}");
+    }
+    for v in ["hw", " HW "] {
+        assert_eq!(asked(v, true), [false, true], "{v:?}");
+        assert_eq!(asked(v, false), [false, true], "{v:?}");
+    }
+    // Unset: off after a clean run, as before; on, both, after a hang.
+    assert_eq!(dred_asked(None, || false), [false, false]);
+    assert_eq!(dred_asked(None, || true), [true, true]);
 }
 
 /// Indirect mesh dispatches since the last frame line: the largest group
@@ -17552,6 +17620,10 @@ impl Meter {
         crate::nullviews::line(frames);
         crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
         crate::hostmem::second();
+        // LinkoArts: the run reached the world (`crate::lastrun`).
+        if draws >= crate::lastrun::WORLD_DRAWS {
+            crate::lastrun::in_world();
+        }
         crate::heaps::second();
         crate::heapfeed::line(frames);
         crate::shadow::object_direct_line(frames);
