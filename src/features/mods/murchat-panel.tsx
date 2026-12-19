@@ -413,7 +413,7 @@ function FriendRow({
         <span
           className={cn(
             "flex size-4 shrink-0 items-center justify-center rounded border border-line",
-            ticked && "border-accent bg-accent text-white",
+            ticked && "border-accent bg-accent text-on-accent",
           )}
         >
           {ticked && <Check className="size-3" />}

@@ -13,6 +13,44 @@ export type Theme = (typeof THEMES)[number]["id"] | "paws"
 export const themeLabel = (theme: Theme) => t(`format.theme.${theme}`)
 
 const THEME_KEY = "linkoarts-launcher.theme"
+const EDITION_KEY = "linkoarts-launcher.edition"
+
+/**
+ * The edition's look (src/styles.css `data-edition`): "sp" is the single-player launcher's violet,
+ * anything else the RP/MP launcher's orange on black. The program says which it is before the
+ * page's own code runs (main.rs sets `__LINKO_EDITION__`); the browser mock says it with the first
+ * snapshot, and the last one known is kept so a reload does not start in the other look.
+ */
+export type Edition = "sp" | "mp"
+
+const readEdition = (): Edition => {
+  const told = (window as { __LINKO_EDITION__?: string }).__LINKO_EDITION__ ?? localStorage.getItem(EDITION_KEY)
+  return told === "sp" ? "sp" : "mp"
+}
+
+let edition: Edition = readEdition()
+const editionListeners = new Set<() => void>()
+document.documentElement.dataset.edition = edition
+
+export function setEdition(next: Edition) {
+  localStorage.setItem(EDITION_KEY, next)
+  if (next === edition) return
+  edition = next
+  document.documentElement.dataset.edition = next
+  editionListeners.forEach((listener) => listener())
+}
+
+/** The edition whose look is on, updated when the snapshot names another. */
+export function useEdition(): Edition {
+  return useSyncExternalStore(
+    (listener) => {
+      editionListeners.add(listener)
+      return () => editionListeners.delete(listener)
+    },
+    () => edition,
+    () => "mp",
+  )
+}
 const PAWS_KEY = "linkoarts-launcher.paws"
 
 const readTheme = (): Theme => {

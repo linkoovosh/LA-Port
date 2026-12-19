@@ -326,7 +326,7 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
           >
             {tools && !tools.ready && (
               <Button size="sm" disabled={snap.job.running} onClick={() => void run({ type: "install_tools" })}>
-                {toolsBusy ? <Spinner className="text-white" /> : <Download />} {toolsBusy ? t("dialogs.setup.tools.installing") : t("common.install")}
+                {toolsBusy ? <Spinner className="text-on-accent" /> : <Download />} {toolsBusy ? t("dialogs.setup.tools.installing") : t("common.install")}
               </Button>
             )}
           </Step>

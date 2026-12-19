@@ -2,22 +2,20 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { fileSrc } from "@/lib/api"
 import { type Drift, transformOf, useDrift } from "@/lib/drift"
-import { useTheme } from "@/lib/theme"
+import { useEdition, useTheme } from "@/lib/theme"
 
 /**
  * The art behind a project, first match wins: the player's own pictures
  * fading into each other; the project's own picture (its GitHub account's),
  * blown up, blurred and drifting like an album cover behind its tracklist; or
- * soft fields of colour in one of a few palettes picked by the project's name.
+ * soft fields of the edition's own colour (the style guide's orange on black for RP/MP, violet
+ * for single player), placed by the project's name.
  * Original; nothing from any game. Grain and scrims keep the words readable.
  */
-const PALETTES = [
-  { base: "#1a0b24", blobs: ["#ff3f9e", "#6d3bff", "#ff8a4c"] },
-  { base: "#06121f", blobs: ["#18b9d4", "#3b52ff", "#9b3bff"] },
-  { base: "#1b0a10", blobs: ["#ff5636", "#ff2f86", "#ffb24a"] },
-  { base: "#04161a", blobs: ["#23d69a", "#2a74ff", "#a64bff"] },
-  { base: "#120818", blobs: ["#ff3fa4", "#00c2d1", "#6b4bff"] },
-] as const
+const PALETTES = {
+  mp: { base: "#0b0b0c", blobs: ["#ff7a00", "#3a2208", "#ff9a3a"] },
+  sp: { base: "#0c0b10", blobs: ["#6f4ff0", "#2a1e66", "#b8a8ff"] },
+} as const
 
 function hash(s: string) {
   let h = 2166136261
@@ -34,7 +32,7 @@ function AuroraArt({ seed, still, pictures = [], art }: AuroraProps) {
   const [artFailed, setArtFailed] = useState<string | null>(null)
   const reduced = useReducedMotion()
   const h = hash(seed)
-  const palette = PALETTES[h % PALETTES.length]
+  const palette = PALETTES[useEdition()]
   const moving = !still && !reduced
   const blobs = useMemo(
     () =>

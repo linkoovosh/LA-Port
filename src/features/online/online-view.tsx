@@ -8,6 +8,7 @@ import { useT } from "@/i18n"
 import { run, useStore } from "@/lib/store"
 import type { OnlinePageView, OnlineServerCard } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { StencilIcon } from "@/components/ui/stencil-icon"
 import { AccountPanel } from "@/features/mods/account-panel"
 
 /** The things the page knows by id: a picture and a name of its own (others show the server's name). */
@@ -59,7 +60,7 @@ export function OnlineView() {
               <ServerCard server={view.server} label={t("online.server.label")} onRefresh={() => void ask(true)} />
               <BalanceCard view={view} />
             </div>
-            <ServerCard server={view.rp_server} label={t("online.rp.label")} hint={t("online.rp.description")} onRefresh={() => void ask(true)} />
+            <ServerCard rp server={view.rp_server} label={t("online.rp.label")} hint={t("online.rp.description")} onRefresh={() => void ask(true)} />
             <ModNote view={view} />
             <Group title={t("online.account.title")} description={t("online.account.description")}>
               <div className="px-4 py-3">
@@ -76,15 +77,26 @@ export function OnlineView() {
 }
 
 /** One of LinkoArts' servers: whether it answers, who is on it, whether the game plays there. */
-function ServerCard({ server, label, hint, onRefresh }: { server: OnlineServerCard; label: string; hint?: string; onRefresh: () => void }) {
+function ServerCard({ server, label, hint, rp, onRefresh }: { server: OnlineServerCard; label: string; hint?: string; rp?: boolean; onRefresh: () => void }) {
   const t = useT()
   const s = server.status
   const up = s.state === "up"
   const fill = up && s.players != null && s.max ? Math.min(100, Math.round((s.players / s.max) * 100)) : 0
   return (
-    <section aria-label={label} className="space-y-3 rounded-lg border border-line bg-fill-1 p-4">
+    <section aria-label={label} className={cn("space-y-3 rounded-lg border border-line bg-fill-1 p-4", rp && "border-l-4 border-l-accent")}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        {/* The style guide's marks: a handshake for multiplayer, the RP server's two roles (state and crime). */}
+        <span className="mt-0.5 flex shrink-0 gap-1 text-accent">
+          {rp ? (
+            <>
+              <StencilIcon name="crest" className="size-8" />
+              <StencilIcon name="skull" className="size-8" />
+            </>
+          ) : (
+            <StencilIcon name="hand" className="size-8" />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
           <p className="text-caption font-medium tracking-[0.02em] text-fg-3 uppercase">{label}</p>
           <h2 className="truncate text-section font-semibold text-fg">{server.name}</h2>
           {hint && <p className="text-secondary text-fg-2">{hint}</p>}

@@ -470,7 +470,7 @@ function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; labe
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-8 w-full cursor-pointer items-center gap-3 rounded-md px-2 text-body font-medium transition-colors duration-150 [&_svg]:size-4",
-        active ? "bg-fill-3 text-fg [&_svg]:text-accent-fg" : "text-fg-2 hover:bg-fill-2 hover:text-fg active:bg-fill-3 [&_svg]:text-fg-3",
+        active ? "picked text-fg [&_svg]:text-accent-fg" : "text-fg-2 hover:bg-fill-2 hover:text-fg active:bg-fill-3 [&_svg]:text-fg-3",
       )}
     >
       {icon}

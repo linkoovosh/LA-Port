@@ -15,6 +15,7 @@ import { MurchatJoin, MurchatReportAsk } from "@/features/mods/murchat-panel"
 import { act, getBackend, platformName } from "@/lib/api"
 import { offerHeapAtStart } from "@/lib/auto-recommended"
 import { scheduleRefresh, useStore } from "@/lib/store"
+import { setEdition } from "@/lib/theme"
 
 /** Whether this run offered to raise NVIDIA's shader heap already. */
 let heapOffered = false
@@ -35,6 +36,11 @@ export function App() {
   const view = useStore((s) => s.view)
   // The PC's card is known once the launcher looked: NVIDIA's shader heap is offered then, once.
   const gpuKnown = useStore((s) => (s.snap?.system?.gpus?.length ?? 0) > 0)
+  // The edition's look (violet for single player, orange on black for RP/MP), as the snapshot says.
+  const edition = useStore((s) => s.snap?.brand.edition)
+  useEffect(() => {
+    if (edition) setEdition(edition === "sp" ? "sp" : "mp")
+  }, [edition])
   // A new player's first start: the first-run screen, once a run, until it was seen through.
   const firstRun = useStore((s) => s.snap?.linko.first_run ?? false)
   useEffect(() => {

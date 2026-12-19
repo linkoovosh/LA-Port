@@ -9,19 +9,19 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-accent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_8px_24px_-8px_color-mix(in_srgb,var(--color-accent)_60%,transparent)] hover:bg-accent-hover",
-        secondary: "glass-thin text-fg hover:bg-fill-3",
+          "btn-primary cut bg-accent text-on-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_8px_24px_-8px_color-mix(in_srgb,var(--color-accent)_60%,transparent)] hover:bg-accent-hover",
+        secondary: "cut glass-thin text-fg hover:bg-fill-3",
         ghost: "text-fg-2 hover:bg-fill-2 hover:text-fg",
-        danger: "bg-bad/14 text-bad hover:bg-bad/22",
-        "danger-solid": "bg-bad text-white hover:bg-bad/90",
+        danger: "cut bg-bad/14 text-bad hover:bg-bad/22",
+        "danger-solid": "cut bg-bad text-white hover:bg-bad/90",
       },
       size: {
-        sm: "h-8 px-3 text-secondary [&_svg]:size-3.5",
+        sm: "h-8 px-3 text-secondary [--cut:8px] [&_svg]:size-3.5",
         md: "h-9 px-4 text-body [&_svg]:size-4",
-        lg: "h-12 min-w-44 px-7 text-lead font-semibold tracking-[-0.01em] rounded-lg [&_svg]:size-[18px]",
-        "icon-sm": "size-8 [&_svg]:size-4",
-        icon: "size-9 [&_svg]:size-4",
-        "icon-lg": "size-12 rounded-lg [&_svg]:size-5",
+        lg: "h-12 min-w-44 px-7 text-lead font-semibold tracking-[-0.01em] rounded-lg [--cut:14px] [&_svg]:size-[18px]",
+        "icon-sm": "size-8 [--cut:8px] [&_svg]:size-4",
+        icon: "size-9 [--cut:8px] [&_svg]:size-4",
+        "icon-lg": "size-12 rounded-lg [--cut:12px] [&_svg]:size-5",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },

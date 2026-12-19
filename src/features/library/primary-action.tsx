@@ -142,13 +142,13 @@ export function PrimaryAction({ project: p }: { project: Project }) {
       return (
         <Button variant="primary" size="lg" aria-busy aria-disabled tabIndex={-1} className="pointer-events-none relative overflow-hidden">
           <span className="absolute inset-0 animate-[busy_1.6s_linear_infinite] bg-[linear-gradient(110deg,transparent_30%,rgb(255_255_255/0.18)_50%,transparent_70%)] bg-[length:200%_100%]" />
-          <Spinner className="relative text-white" /> <span className="relative">{state.label}</span>
+          <Spinner className="relative text-on-accent" /> <span className="relative">{state.label}</span>
         </Button>
       )
     case "waiting":
       return (
         <Button variant="primary" size="lg" disabled>
-          <Spinner className="text-white" /> {t("library.action.waiting")}
+          <Spinner className="text-on-accent" /> {t("library.action.waiting")}
         </Button>
       )
     case "setup":

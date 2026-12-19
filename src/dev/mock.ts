@@ -868,7 +868,6 @@ async function act(a: Action): Promise<unknown> {
           { key: "resolution", place: "settings", from: null, to: "1920x1080" },
           { key: "upscaler_mode", place: "settings", from: "quality", to: "balanced" },
           { key: "texture_detail", place: "settings", from: null, to: "1 level down" },
-          { key: "frame_generator", place: "settings", from: null, to: "dlss" },
           { key: "frame_generation", place: "settings", from: "off", to: "3x" },
           { key: "directional_shadow_quality", place: "settings", from: "high", to: "medium" },
           { key: "shadow_soft_shadows", place: "settings", from: null, to: "low" },
@@ -883,7 +882,7 @@ async function act(a: Action): Promise<unknown> {
         // ?playing: the game runs while the file is imported.
         later: ["resolution", "directional_shadow_quality", "menu.prompts"],
         table: ["upscaler"],
-        yours: ["frame_generation"],
+        yours: ["frame_generator"],
         // ?profile: the file is a whole profile (a ZIP).
         ...(params.has("profile") ? { profile: { has: { settings: true, keys: true, saves: true }, take: { settings: true, keys: true, saves: true }, title: true, checkpoint: null } } : {}),
         playing: params.has("playing"),

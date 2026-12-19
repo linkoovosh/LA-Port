@@ -258,6 +258,12 @@ fn main() {
     launcher::migrate_old_folders();
     updater::remove_previous();
     tauri::Builder::default()
+        // The edition's look is known before the page's own code runs (src/lib/theme.ts), so the
+        // single-player launcher never opens in the RP/MP launcher's colours.
+        .append_invoke_initialization_script(format!(
+            "window.__LINKO_EDITION__ = '{}';",
+            brand::edition()
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())

@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { t } from "@/i18n"
 import { pawsUnlocked, unlockPaws, useTheme } from "@/lib/theme"
 
-/** The LinkoArts mark and the name: "LinkoArts" heavy, "Launcher" in script (the wordmark's shape is VILauncher's). */
+/** The LinkoArts mark and the name: "LinkoArts" in the title's face, "Launcher" beside it in the accent's colour. */
 export function Brand() {
   const theme = useTheme()
   const clicks = useRef(0)
@@ -29,7 +29,7 @@ export function Brand() {
         {/* i18n-ignore: the name "LinkoArts Launcher", in two styles */}
         <span className="font-display text-[17px] font-extrabold tracking-[-0.02em] text-fg">LinkoArts</span>
         {/* i18n-ignore: the name "LinkoArts Launcher", in two styles */}
-        <span className="ml-1.5 font-script text-[20px] text-accent-fg">Launcher</span>
+        <span className="ml-1.5 font-display text-[17px] font-semibold tracking-[-0.01em] text-accent-fg">Launcher</span>
       </span>
       {theme === "paws" && <PawPrint aria-hidden className="ml-1 size-3.5 text-accent-fg" />}
     </div>
