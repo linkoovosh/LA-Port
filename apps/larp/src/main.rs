@@ -1,7 +1,8 @@
 //! `larp`: the command-line front end.
 //!
 //! Every command reads the user's own files and writes only to stdout or to
-//! the user's cache directory (outside the repository).
+//! the user's cache directory (outside the repository); `saves` also writes
+//! new save versions and backups into the data folders it is given.
 
 mod agility;
 mod census;
@@ -16,6 +17,7 @@ mod mods;
 mod pieces;
 mod rain;
 mod run;
+mod saves_cmd;
 mod shader;
 mod subrender;
 mod shader_manifest;
@@ -259,6 +261,12 @@ enum Command {
     // VILauncher reports the hyphenated spelling (#668).
     #[command(visible_alias = "nv-profile")]
     Nvprofile,
+    /// List, back up, import and export the title's saves (`saves_cmd.rs`).
+    /// Existing saves are never changed or removed.
+    Saves {
+        #[command(subcommand)]
+        command: saves_cmd::SavesCommand,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -399,6 +407,7 @@ fn main() -> Result<()> {
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
         Command::Config => show_config(),
+        Command::Saves { command } => saves_cmd::run(command),
         Command::Nvprofile => {
             let status = larp_hle::nvprofile::command();
             larp_core::logging::flush();
