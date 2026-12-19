@@ -2064,6 +2064,8 @@ pub(crate) fn let_go_idle() {
     let_go_idle_with(
         &LOOSE,
         &CARDED,
+        // LinkoArts: the host refused memory a moment ago (`crate::host::relieve`).
+        crate::host::relieving(),
         crate::host::sample_shadow_ram,
         |s, idle_ms| {
             // A window of memory the GPU owns holds its bytes alone: kept.
@@ -2093,12 +2095,13 @@ fn let_go_idle_from<T>(
     idle: impl Fn(&T, u64) -> bool,
     retire: impl FnOnce(Vec<Arc<T>>),
 ) {
-    let_go_idle_with(loose, carded, sample, |_, _| true, idle, retire);
+    let_go_idle_with(loose, carded, false, sample, |_, _| true, idle, retire);
 }
 
 fn let_go_idle_with<T>(
     loose: &RwLock<BTreeMap<(u64, u64), Arc<T>>>,
     carded: &Mutex<Vec<std::sync::Weak<T>>>,
+    relieving: bool,
     sample: impl FnOnce(bool) -> Option<u64>,
     pre_idle: impl Fn(&T, u64) -> bool,
     idle: impl Fn(&T, u64) -> bool,
@@ -2111,7 +2114,7 @@ fn let_go_idle_with<T>(
     if !have_windows {
         return;
     }
-    let idle_ms = crate::host::ram_idle_ms(available);
+    let idle_ms = idle_wait_ms(relieving, || crate::host::ram_idle_ms(available));
     // Pre-filter under the shared read lock so active sweeps never stall
     // recording threads on `LOOSE.write()` when zero windows are eligible,
     // and only candidate keys are re-verified under the exclusive write lock.
@@ -2147,6 +2150,14 @@ fn let_go_idle_with<T>(
     if let Ok(mut carded) = carded.try_lock() {
         carded.retain(|weak| weak.strong_count() > 0);
     }
+}
+
+/// LinkoArts (larp #4620): how long a window has to have been idle before
+/// [`let_go_idle`] lets it go: the shortest wait when the host refused
+/// memory a moment ago (`crate::host::relieve`), whatever the PC's free
+/// memory says (`by_ram`, not asked then); else `by_ram`, as before.
+fn idle_wait_ms(relieving: bool, by_ram: impl FnOnce() -> u64) -> u64 {
+    if relieving { 2_000 } else { by_ram() }
 }
 
 fn retire_idle(gone: Vec<Arc<Shadow>>) {
@@ -6472,6 +6483,7 @@ mod idle_sweep_tests {
         let_go_idle_with(
             &loose,
             &carded,
+            false,
             |have_windows| {
                 assert!(have_windows);
                 Some(0)
@@ -7708,6 +7720,13 @@ mod zeros_tests {
         assert_eq!(kept_once(&cell, &failed, 0, || None::<u32>), None);
         assert_eq!(kept_once(&cell, &failed, 0, || Some(1)), None);
         assert_eq!(kept_once(&cell, &failed, 1, || Some(1)), Some(&1));
+    }
+
+    #[test]
+    fn relief_takes_the_shortest_idle_wait_and_does_not_ask_for_free_memory() {
+        assert_eq!(idle_wait_ms(true, || panic!("free memory is not asked for under relief")), 2_000);
+        assert_eq!(idle_wait_ms(false, || 30_000), 30_000);
+        assert_eq!(idle_wait_ms(false, || 2_000), 2_000);
     }
 
     /// A shader clamps the heap index it computes to `SLOT_STRIDES_COUNT - 1`
