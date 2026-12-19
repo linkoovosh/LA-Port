@@ -18016,9 +18016,13 @@ impl Meter {
             buffer.truncate(n.max(0) as usize);
             self.caption = Some(buffer);
         }
-        let Some(caption) = &self.caption else { return };
-        let text = format!(" | larp {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame");
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        if self.caption.is_none() {
+            return;
+        }
+        // LinkoArts: the window is named after this build and its number, not after the
+        // title's own caption ([`build_caption`]).
+        let text = format!("{} | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame", build_caption());
+        let mut text: Vec<u16> = text.encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -21534,6 +21538,33 @@ mod lazy_touch_and_submit_tests {
 
 #[cfg(test)]
 pub(crate) mod wait_test_support;
+
+/// LinkoArts: the window's name, this build and its number. The number is the one the
+/// package's table (`linkoarts/linkoarts.json`, `"build"`) gives the launcher, read from the
+/// copy built in, so the two cannot differ.
+fn build_caption() -> &'static str {
+    static CAPTION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CAPTION.get_or_init(|| caption_of(include_str!("../../../linkoarts/linkoarts.json")))
+}
+
+fn caption_of(table: &str) -> String {
+    match table.split("\"build\"").nth(1).and_then(|rest| rest.split('"').nth(1)) {
+        Some(build) if !build.is_empty() => format!("LinkoArts | v{build}"),
+        _ => "LinkoArts".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod build_caption_tests {
+    #[test]
+    fn the_caption_names_the_tables_build() {
+        assert_eq!(super::caption_of("{\n  \"format\": 1,\n  \"build\": \"1.2.3\",\n"), "LinkoArts | v1.2.3");
+        assert_eq!(super::caption_of("{}"), "LinkoArts");
+        let caption = super::build_caption();
+        assert!(caption.starts_with("LinkoArts | v"), "{caption}");
+        assert!(caption["LinkoArts | v".len()..].split('.').all(|n| n.parse::<u32>().is_ok()), "{caption}");
+    }
+}
 
 #[cfg(test)]
 mod in_air_seqlock_tests {
