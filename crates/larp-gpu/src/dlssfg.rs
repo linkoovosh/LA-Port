@@ -371,6 +371,12 @@ fn asked() -> u32 {
     ASKED.load(Relaxed)
 }
 
+/// LinkoArts: the frames asked to be generated to each of the title's (0: off), as asked,
+/// whether or not a generator can make them (`crate::list::thin`'s frame-generation gate).
+pub(crate) fn asked_count() -> u32 {
+    asked()
+}
+
 /// The generator asked for, and the count asked for within what it offers.
 /// For XeSS, 0 (FSR's, which turns the layer's generation off): that is
 /// Intel's swap chain (`crate::xefg`), taken at startup, and the layer's
