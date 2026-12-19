@@ -1180,7 +1180,7 @@ fn controls_applied(text: &str, lines: &[(String, Option<String>)]) -> String {
 
 /// F10's three files' texts with a plan's changes in: `settings.ini` (a `default` written as F10
 /// writes one), `menu_style.ini`, `controls.ini`.
-fn applied_texts(
+pub(crate) fn applied_texts(
     plan: &Plan,
     settings: &str,
     menu: &str,

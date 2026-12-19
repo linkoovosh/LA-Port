@@ -699,6 +699,50 @@ pub(crate) fn larp_table_into_ini(table: &BTreeMap<String, String>) -> (Vec<Stri
     (handled, notes)
 }
 
+/// [`larp_table_into_ini`] on texts instead of the player's files, for a start made by hand from
+/// the same settings (the import's measurement in the game, `linko::tests::import_lab`): F10's
+/// three files as Play leaves them, and the table's switches that stay variables of the start.
+#[cfg(test)]
+pub(crate) fn table_into_texts(
+    table: &BTreeMap<String, String>,
+    rows: &[F10Row],
+    files: (&str, &str, &str),
+    imported: &BTreeSet<String>,
+) -> ((String, String, String), BTreeMap<String, String>) {
+    let (mut s, m, c) = (files.0.to_owned(), files.1.to_owned(), files.2.to_owned());
+    let mut out: BTreeSet<String> = chosen_in(&s, &m, imported)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let (writes, handled) = table_into_ini(table, rows, &ini_values(&s), imported);
+    for (key, section, value) in &writes {
+        s = ini_with(&s, section, key, value.as_deref());
+    }
+    out.extend(handled);
+    let menu = menu_style_values(&m);
+    let set: Vec<(&str, &str)> = LARP_MENU_FIRST
+        .iter()
+        .filter_map(|(name, key)| {
+            let value = table.get(*name)?;
+            out.insert((*name).to_owned());
+            (!menu.get(*key).is_some_and(|v| !v.is_empty())).then_some((*key, value.as_str()))
+        })
+        .collect();
+    let m = if set.is_empty() {
+        m
+    } else {
+        menu_style_with(&m, &set)
+    };
+    let (controls, done) = controls_with_table(&c, table);
+    out.extend(done.iter().map(|d| (*d).to_owned()));
+    let env = table
+        .iter()
+        .filter(|(name, _)| !out.contains(*name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    ((s, m, controls.unwrap_or(c)), env)
+}
+
 /// Once, when FSR first stands in for DLSS on this PC (a card without DLSS, AMD's runtime there):
 /// an `upscaler = off` in F10's file goes, so the start's FSR goes in where F10 has none. The
 /// launcher wrote that `off` itself at earlier starts, from the build's table, which turns the

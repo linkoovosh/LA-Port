@@ -3273,6 +3273,107 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The import's measurement in the game (19 Dec 2026): from a folder with a player's three
+    /// F10 files (`before\`), a file to import (`import.ini`), the build's launch table
+    /// (`linkoarts.json`) and the Mode tab's choices (`mode.json`), writes what each start would
+    /// be given: `run-before\` (no import), `run-old\` (an import as 0.8.12 to 0.8.29 kept it:
+    /// every key of the file, its `default`s too, left out of the table) and `run-new\` (only keys
+    /// with a value of their own): the three files and `env.txt` (the table's switches that stay
+    /// variables). Run with `LINKO_IMPORT_LAB=<folder> cargo test import_lab -- --ignored`.
+    #[test]
+    #[ignore = "writes a measurement's files; run with LINKO_IMPORT_LAB"]
+    fn import_lab() {
+        use super::super::{linko_menu, linko_share};
+        use std::collections::BTreeSet;
+        let lab = PathBuf::from(std::env::var_os("LINKO_IMPORT_LAB").expect("LINKO_IMPORT_LAB"));
+        let read = |name: &str| std::fs::read_to_string(lab.join(name)).unwrap_or_default();
+        let manifest = Manifest::parse(&read("linkoarts.json")).unwrap();
+        let mode: Mode = serde_json::from_str(&read("mode.json")).unwrap();
+        let card = Card {
+            nvidia: true,
+            vendor: Some("nvidia"),
+            vram_gb: Some(8.0),
+        };
+        let nvidia = read("nvidia-dir.txt");
+        let table = manifest.settings_on(&mode, Some(nvidia.trim()), &card);
+        let rows: Vec<linko_menu::F10Row> = linko_share::contract()
+            .settings
+            .iter()
+            .map(|o| {
+                (
+                    o.key.clone(),
+                    o.section.clone(),
+                    o.choices.iter().map(|(t, _)| t.clone()).collect(),
+                    o.env.clone(),
+                )
+            })
+            .collect();
+        let before = (
+            read("before/settings.ini"),
+            read("before/menu_style.ini"),
+            read("before/controls.ini"),
+        );
+        let now = linko_share::Now {
+            settings: linko_menu::ini_values(&before.0),
+            menu: linko_menu::menu_style_values(&before.1),
+            controls: before.2.clone(),
+            fixed_vars: Vec::new(),
+        };
+        let plan = linko_share::plan_with(&read("import.ini"), &rows, &now).unwrap();
+        let after = linko_share::applied_texts(&plan, &before.0, &before.1, &before.2);
+        let new: BTreeSet<String> = plan.imported.iter().cloned().collect();
+        // 0.8.12 to 0.8.29: every key of the file's [settings], `default` too.
+        let old: BTreeSet<String> = new
+            .iter()
+            .chain(&plan.table)
+            .cloned()
+            .chain(
+                plan.changes
+                    .iter()
+                    .filter(|c| c.place == "settings" && c.to.is_none())
+                    .map(|c| c.key.clone()),
+            )
+            .collect();
+        let none = BTreeSet::new();
+        let mut report = format!(
+            "table: {table:?}\nimport: {} changes, {} the same, skipped {:?}, kept {:?}, left to the set {:?}\n",
+            plan.changes.len(),
+            plan.same,
+            plan.skipped,
+            plan.kept,
+            plan.table
+        );
+        for (name, files, imported) in [
+            ("run-before", &before, &none),
+            ("run-old", &after, &old),
+            ("run-new", &after, &new),
+        ] {
+            let ((s, m, c), env) = linko_menu::table_into_texts(
+                &table,
+                &rows,
+                (files.0.as_str(), files.1.as_str(), files.2.as_str()),
+                imported,
+            );
+            let dir = lab.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("settings.ini"), &s).unwrap();
+            std::fs::write(dir.join("menu_style.ini"), &m).unwrap();
+            std::fs::write(dir.join("controls.ini"), &c).unwrap();
+            let lines: String = env.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+            std::fs::write(dir.join("env.txt"), &lines).unwrap();
+            let set: Vec<String> = linko_menu::ini_values(&s)
+                .into_iter()
+                .filter(|(_, v)| !v.eq_ignore_ascii_case("default"))
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            report.push_str(&format!(
+                "{name}: env {env:?}\n  settings.ini: {}\n",
+                set.join(", ")
+            ));
+        }
+        std::fs::write(lab.join("report.txt"), report).unwrap();
+    }
+
     #[test]
     fn a_new_profile_gets_the_settings_of_the_one_played_before() {
         let root = std::env::temp_dir().join(format!("linko-carry-{}", std::process::id()));
