@@ -77,6 +77,9 @@ pub fn run(
     if let Some(heartbeat) = larp_loader::watchdog_heartbeat(image.base(), &prepared.original_hash) {
         larp_hle::modules::d3d12x::feed_watchdog_at(heartbeat);
     }
+    // LinkoArts: `LARP_TITLE_WATCHDOG=0` tells it to quit ([`quiet_title_watchdog`]); held to
+    // the end of the run, before the image goes.
+    let _title_watchdog = quiet_title_watchdog(image.base(), &prepared.original_hash);
     // The program is mapped from the copy `load` wrote: the file's bytes
     // and their patched copy are not read again, and were held for the
     // whole run (two blocks of 114.7 MB each for the title, in
@@ -1020,3 +1023,70 @@ impl LoaderLock {
         result
     }
 }
+
+/// `LARP_TITLE_WATCHDOG=0`: the title's watchdog is told to quit. It ends
+/// the process when its heartbeat has not changed for 30 one-second ticks,
+/// by writing to address 0 (`+0x23cf683` or `+0x2215c35`, which reads as a crash); larp
+/// feeds the heartbeat while a draw waits for its pipeline, but a stall
+/// elsewhere (stream-in, a long driver call) still trips it. In
+/// VIctory-NVIDIA every run on an RTX 5060 Laptop that ended at
+/// `+0x23cf683` had stood 30 s with its frames stopped first. The flag is
+/// set again every half second, as the title may clear it while it starts.
+/// Off by default: with it a real hang stays a hang instead of ending. LinkoArts Launcher sets it
+/// for a build that has not reached the world on the PC yet (its pipelines still being made):
+/// 0.49.0 lacked it, and an RTX 5070 Ti Laptop's first starts ended at +0x2215c35.
+struct QuietTitleWatchdog {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for QuietTitleWatchdog {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            // Wake the worker immediately; joining guarantees it can no longer
+            // touch the mapped image when run returns and drops it.
+            worker.thread().unpark();
+            let _ = worker.join();
+        }
+    }
+}
+
+fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) -> Option<QuietTitleWatchdog> {
+    if !std::env::var("LARP_TITLE_WATCHDOG").is_ok_and(|v| v.trim() == "0") {
+        return None;
+    }
+    let Some(flag) = larp_loader::watchdog_quit_flag(base, hash) else {
+        eprintln!(
+            "LARP_TITLE_WATCHDOG=0: the title's watchdog is not where it is in 1.0.2.1; left alone"
+        );
+        return None;
+    };
+    eprintln!("LARP_TITLE_WATCHDOG=0: the title's 30 s watchdog is told to quit");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_stop = std::sync::Arc::clone(&stop);
+    let worker = std::thread::Builder::new()
+        .name("larp-watchdog-off".to_owned())
+        .spawn(move || {
+            // SAFETY: the guard joins this worker before the mapped image is
+            // dropped, so this writable byte remains valid for the worker's life.
+            let byte = unsafe { &*(flag as *const std::sync::atomic::AtomicU8) };
+            while !worker_stop.load(std::sync::atomic::Ordering::Acquire) {
+                byte.fetch_or(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::park_timeout(std::time::Duration::from_millis(500));
+            }
+        });
+    match worker {
+        Ok(worker) => Some(QuietTitleWatchdog {
+            stop,
+            worker: Some(worker),
+        }),
+        Err(error) => {
+            eprintln!(
+                "LARP_TITLE_WATCHDOG=0: the title's watchdog could not be told to quit: {error}"
+            );
+            None
+        }
+    }
+}
+
