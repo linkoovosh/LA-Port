@@ -263,6 +263,11 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
             Tier::Gb12 | Tier::Gb16 => lines.push(line(Settings, "upscaler_mode", "quality", Always, "recommend.why.mode_quality", "settings-by-spec: 8 reports (RTX 3080, 4070 family, 4090, RX 6700/6700 XT); 4 reports that the mode does not change the frame rate")),
             _ => {}
         }
+        // LinkoArts: a Radeon upscales with FSR (the RDNA mod's settings part): left to the
+        // default, the title's own upscaler is used and the mode above changes nothing.
+        if matches!(family, Family::Rdna2 | Family::Rdna3 | Family::Rdna4) {
+            lines.push(line(Settings, "upscaler", "fsr", Is("default"), "recommend.why.upscaler_fsr", "portwatch-vi.xyz mod vodka-rdna-xefg-x4x6, its settings part (FSR with FSR frame generation 2x; its author on an RX 7700 XT); no Radeon here to test on"));
+        }
         // Texture detail: memory on the card.
         match tier {
             Tier::Small | Tier::Gb6 => lines.push(line(Settings, "texture_detail", "2 levels down", Always, "recommend.why.tex_2", "docs/setup-and-quickstart.md; settings-by-spec: 2 reports (low confidence)")),
@@ -818,6 +823,23 @@ mod tests {
             hw.display = display;
             assert_eq!(value(&propose(&hw, None), "resolution"), None, "{display:?}");
         }
+    }
+
+    /// LinkoArts: a Radeon is given FSR as its upscaler (and frame generation as before);
+    /// a GeForce is given neither line.
+    #[test]
+    fn a_radeon_gets_fsr_as_its_upscaler() {
+        let p = propose(&pc("AMD Radeon RX 7800 XT", Vendor::Amd, 16200), None);
+        assert_eq!(value(&p, "upscaler"), Some("fsr"));
+        assert_eq!(value(&p, "frame_generation"), Some("2x"));
+        // (No line for the generator: left alone it is DLSS's where that can generate, else FSR's.)
+        assert_eq!(value(&p, "frame_generator"), None);
+        let p = propose(&pc("AMD Radeon RX 7600", Vendor::Amd, 8100), None);
+        assert_eq!(value(&p, "upscaler"), Some("fsr"));
+        assert_eq!(value(&p, "frame_generation"), None, "no frame generation advised on 8 GB");
+        let p = propose(&pc("NVIDIA GeForce RTX 4070 Ti SUPER", Vendor::Nvidia, 16200), None);
+        assert_eq!(value(&p, "upscaler"), None);
+        assert_eq!(value(&p, "frame_generator"), None);
     }
 
     /// RTX 20 and 30 have no DLSS frame generation of their own: none is

@@ -584,6 +584,7 @@
         "recommend.why.stream_default": "Left alone, larp sizes the stream budget for this card. A budget above its share fills the card and the frame rate collapses; one too low starves texture streaming.",
         "recommend.why.tex_1": "One level down takes about three quarters off the nearest textures' memory, so an 8 GB card does not fill over a long session.",
         "recommend.why.tex_2": "A card with 6 GB or less fills quickly: two levels down keeps the textures in its memory.",
+        "recommend.why.upscaler_fsr": "A Radeon upscales with FSR. Left at the default, the game's own upscaler is used and the upscaler mode changes nothing.",
         "setting.aim_vignette.about": "Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.",
         "setting.aim_vignette.label": "Aim and speed vignette",
         "setting.alpha_transmission.about": "Quality of light through thin surfaces (leaves, cloth).",

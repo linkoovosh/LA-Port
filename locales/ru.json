@@ -581,6 +581,7 @@
     "recommend.why.stream_default": "Left alone, larp sizes the stream budget for this card. A budget above its share fills the card and the frame rate collapses; one too low starves texture streaming.",
     "recommend.why.tex_1": "One level down takes about three quarters off the nearest textures' memory, so an 8 GB card does not fill over a long session.",
     "recommend.why.tex_2": "A card with 6 GB or less fills quickly: two levels down keeps the textures in its memory.",
+    "recommend.why.upscaler_fsr": "На Radeon масштабирование делает FSR. При значении по умолчанию работает апскейлер самой игры, и режим апскейлера ничего не меняет.",
     "setting.aim_vignette.about": "Экспериментально, только версия игры 1.0.2.1. «Выкл»: без тёмной виньетки при прицеливании и быстром движении; экспозиция при этом тоже не меняется.",
     "setting.aim_vignette.label": "Виньетка прицела и скорости",
     "setting.alpha_transmission.about": "Качество прохождения света через тонкие поверхности (листва, ткань).",
