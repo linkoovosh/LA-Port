@@ -1,3 +1,3 @@
 # The stable build of LinkoArts Launcher SP (the single-player edition): one build tag.
 # Every SP launcher moves to the build named here; change it only for a build proven in single player.
-v0.48.31
+v0.49.0
