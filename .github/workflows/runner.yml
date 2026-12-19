@@ -1,0 +1,183 @@
+name: Runner
+
+# LinkoArts build on larp: builds the runner and the whole LinkoArts-build.zip from this
+# repository, so that what a release carries is made by GitHub from the source and on nobody's own PC.
+#
+# A push to the branch larp and a start by hand build and pack only (the run's artifact). A tag
+# v<build> (v0.48) on this branch also publishes the release (a pre-release, as every test build).
+
+on:
+  push:
+    branches: [larp]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Microsoft's Agility SDK runtime the runner is made for (apps/larp/src/agility.rs).
+  AGILITY_VERSION: 1.620.2
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+
+      - name: Build the runner (and the replacement shaders, apps/larp/build.rs)
+        run: cargo build --release --locked -p larp
+
+      - name: Pack LinkoArts-build.zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $PWD 'out\LinkoArts-build'
+          New-Item -ItemType Directory -Force "$stage\runner", "$stage\sources" | Out-Null
+
+          # The build's own files, as they are in linkoarts\ (texts with CRLF).
+          $leaveOut = 'CHANGES.txt', 'RELEASE.md'
+          foreach ($file in Get-ChildItem -LiteralPath linkoarts -File) {
+              if ($leaveOut -contains $file.Name) { continue }
+              $to = Join-Path $stage $file.Name
+              if ($file.Extension -in '.md', '.txt', '.cmd') {
+                  $bytes = [IO.File]::ReadAllBytes($file.FullName)
+                  $text = [Text.Encoding]::UTF8.GetString($bytes) -replace "`r`n", "`n" -replace "`n", "`r`n"
+                  $bom = $file.Extension -ne '.cmd' -and $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF
+                  [IO.File]::WriteAllText($to, $text.TrimStart([char]0xFEFF), (New-Object Text.UTF8Encoding($bom)))
+              } else {
+                  Copy-Item -LiteralPath $file.FullName -Destination $to
+              }
+          }
+          Copy-Item LICENSE $stage
+
+          # The runner. Not named larp.exe: the package is ours, and NVIDIA's driver keeps profiles by name.
+          Copy-Item target\release\vodka.exe "$stage\runner\LinkoArts-VI.exe"
+          # The replacement shaders, compiled by build.rs, the whole tree (larp: shaders/replace/README.md).
+          if (-not (Test-Path target\shader-replace)) { throw 'no target\shader-replace' }
+          Copy-Item -Recurse target\shader-replace "$stage\runner\shader-replace"
+          # The online saves profile's shared base, beside the runner (larp-hle xgamesave: `<profile>-base`).
+          if (-not (Test-Path linkoarts\online-base\base-version.txt)) { throw 'no linkoarts\online-base\base-version.txt' }
+          Copy-Item -Recurse linkoarts\online-base "$stage\runner\online-base"
+          # The RP server's profile (`rp`) starts from a base of its own: a finished game at the airport's arrivals.
+          if (-not (Test-Path linkoarts\rp-base\base-version.txt)) { throw 'no linkoarts\rp-base\base-version.txt' }
+          Copy-Item -Recurse linkoarts\rp-base "$stage\runner\rp-base"
+
+          # Microsoft's Agility SDK runtime (redistributable), from nuget.org.
+          $nupkg = Join-Path $env:RUNNER_TEMP 'd3d12.zip'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/$env:AGILITY_VERSION/microsoft.direct3d.d3d12.$env:AGILITY_VERSION.nupkg" -OutFile $nupkg
+          $unz = Join-Path $env:RUNNER_TEMP 'd3d12'
+          Expand-Archive $nupkg $unz -Force
+          New-Item -ItemType Directory -Force "$stage\runner\D3D12" | Out-Null
+          foreach ($dll in 'D3D12Core.dll', 'd3d12SDKLayers.dll') {
+              $from = Join-Path $unz "build\native\bin\x64\$dll"
+              $signature = Get-AuthenticodeSignature -LiteralPath $from
+              if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+                  throw "$dll is not signed by Microsoft: $($signature.Status)"
+              }
+              Copy-Item -LiteralPath $from "$stage\runner\D3D12\$dll"
+          }
+
+          # Microsoft's C++ runtime the runner is linked to, only with Microsoft's valid signature.
+          $crt = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll" -ErrorAction SilentlyContinue |
+              Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { $crt = Get-Item "$env:SystemRoot\System32\vcruntime140.dll" }
+          $signature = Get-AuthenticodeSignature -LiteralPath $crt.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+              throw "vcruntime140.dll at $($crt.FullName) is not signed by Microsoft: $($signature.Status)"
+          }
+          Copy-Item -LiteralPath $crt.FullName -Destination "$stage\runner\vcruntime140.dll"
+
+          # The source the runner was built from, whole.
+          $commit = (git rev-parse HEAD).Trim()
+          $short = $commit.Substring(0, 7)
+          git archive --format=zip -o "$stage\sources\LinkoArts-build-$short.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
+
+          $runner = (Get-FileHash -LiteralPath "$stage\runner\LinkoArts-VI.exe" -Algorithm SHA256).Hash
+          $run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          $sources = ([IO.File]::ReadAllText((Join-Path $PWD 'linkoarts\CHANGES.txt')) -replace "`r`n", "`n").TrimStart([char]0xFEFF).TrimEnd() + "`n`n" + (@(
+              "Commit:  $commit ($env:GITHUB_REF_NAME)"
+              "Build:   $run"
+              "Source:  LinkoArts-build-$short.zip"
+              "SHA-256 runner\LinkoArts-VI.exe: $runner"
+          ) -join "`n") + "`n"
+          [IO.File]::WriteAllText("$stage\sources\SOURCES.txt", ($sources -replace "`n", "`r`n"), (New-Object Text.UTF8Encoding($true)))
+
+          # Checks: nothing of NVIDIA's or of the game inside.
+          $bad = @(Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '^(sl\.|nvngx)|\.rpf$|scarlett' })
+          if ($bad.Count) { throw "files that must not be in the package: $($bad.Name -join ', ')" }
+          $files = @(Get-ChildItem $stage -Recurse -File)
+          if ($files.Count -lt 20) { throw "the package holds only $($files.Count) files" }
+
+          $zip = Join-Path $PWD 'out\LinkoArts-build.zip'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8)
+          $archive = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+
+          New-Item -ItemType Directory -Force out\symbols | Out-Null
+          Copy-Item target\release\vodka.exe, target\release\vodka.pdb out\symbols -ErrorAction SilentlyContinue
+
+          $lines = @(
+              "runner\LinkoArts-VI.exe  SHA-256 ``$runner``"
+              "LinkoArts-build.zip  SHA-256 ``$archive``"
+              "commit ``$commit``, [the build]($run)"
+          )
+          $lines | ForEach-Object { $_; Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "- $_" }
+          $body = ([IO.File]::ReadAllText((Join-Path $PWD 'linkoarts\RELEASE.md')) -replace "`r`n", "`n").TrimEnd() + "`n`n---`n`n" + ($lines -join "  `n") + "`n"
+          [IO.File]::WriteAllText((Join-Path $PWD 'out\release-body.md'), $body, (New-Object Text.UTF8Encoding($false)))
+          "$($files.Count) files in the package, $((Get-Item $zip).Length) bytes"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinkoArts-build
+          path: |
+            out/LinkoArts-build.zip
+            out/release-body.md
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-symbols
+          path: out/symbols/
+          if-no-files-found: warn
+          retention-days: 90
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LinkoArts-build
+          path: out
+      - name: The build's number
+        id: build
+        run: echo "number=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: LinkoArts build ${{ steps.build.outputs.number }} (test)
+          body_path: out/release-body.md
+          files: out/LinkoArts-build.zip
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+
+      # The MurCHAT mirror's signed list follows at once (its own schedule may lag behind).
+      - name: Refresh the mirror list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mirror-manifest.yml --repo "$GITHUB_REPOSITORY" --ref larp || true

@@ -1,0 +1,63 @@
+name: Mirror manifest
+
+# The signed list of the newest LinkoArts files (launcher, build, mods) that the MurCHAT
+# server mirrors for players who cannot reach GitHub. Signed with MIRROR_SIGNING_KEY (ed25519),
+# which only this workflow has; LinkoArts Launcher carries the public key and takes a file from
+# the mirror only when GitHub failed, the signature holds and the file's SHA-256 matches.
+# Published as the assets of the release `mirror` (a pre-release, never "latest").
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror-manifest
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/mirror
+      - name: Current manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download mirror --repo "$GITHUB_REPOSITORY" --pattern mirror-manifest.json --dir current || true
+      - name: Make
+        id: make
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          result=$(python3 .github/mirror/make_manifest.py mirror-manifest.json current/mirror-manifest.json)
+          echo "$result"
+          echo "result=${result%% *}" >> "$GITHUB_OUTPUT"
+      - name: Sign
+        if: steps.make.outputs.result == 'changed'
+        env:
+          KEY: ${{ secrets.MIRROR_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$KEY" > key.pem
+          openssl pkeyutl -sign -inkey key.pem -rawin -in mirror-manifest.json | base64 -w0 > mirror-manifest.sig
+          rm -f key.pem
+          openssl pkey -in /dev/null 2>/dev/null || true
+          test -s mirror-manifest.sig
+      - name: Publish
+        if: steps.make.outputs.result == 'changed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view mirror --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create mirror --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "Mirror manifest (for the MurCHAT mirror)" \
+              --notes "The signed list of the newest LinkoArts files that the MurCHAT server mirrors. Not a release to download."
+          fi
+          gh release upload mirror mirror-manifest.json mirror-manifest.sig --repo "$GITHUB_REPOSITORY" --clobber
