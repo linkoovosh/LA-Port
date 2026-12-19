@@ -22,6 +22,7 @@ mod saves_cmd;
 mod shader;
 mod subrender;
 mod shader_manifest;
+mod startup_report;
 #[cfg(windows)]
 mod tdr_cmd;
 mod translate;
@@ -272,6 +273,12 @@ enum Command {
         #[arg(long)]
         play_log: Option<PathBuf>,
     },
+    /// Report startup timings from the latest play.log without starting the game.
+    StartupReport {
+        /// Use a specific log instead of looking in the usual logs folders.
+        #[arg(long, value_name = "FILE")]
+        log: Option<PathBuf>,
+    },
     /// Put NVIDIA's shader heap setting into this program's driver profile
     /// (`larp-gpu` `nvprofile.rs`). Exit code 0 set, 1 failed, 2 needs
     /// administrator rights, 3 nothing to do here.
@@ -451,6 +458,7 @@ fn main() -> Result<()> {
         }
         Command::Config => show_config(),
         Command::ZipLogs { play_log } => ziplogs::run(play_log.as_deref()),
+        Command::StartupReport { log } => startup_report::run(log),
         Command::Saves { command } => saves_cmd::run(command),
         Command::Nvprofile => {
             let status = larp_hle::nvprofile::command();
