@@ -782,36 +782,54 @@ fn data_base() -> PathBuf {
     }
 }
 
-/// The online launcher's saves folder beside the single-player launcher's (`<data>-online`): a
-/// newer build of the online launcher never opens the single-player saves. `None` in the
-/// single-player launcher, whose folder is the one every player has.
+/// The online launcher's saves folder beside the single-player launcher's (`<data>-mp`): a newer
+/// build of the online launcher never opens the single-player saves. Not `<data>-online`: that is
+/// the single-player launcher's folder of online play (`mode_data`), and its RP one `<data>-rp`.
+/// `None` in the single-player launcher, whose folder is the one every player has.
 fn own_data_name(data: &str) -> Option<String> {
-    (!brand::SP).then(|| format!("{data}-online"))
+    (!brand::SP).then(|| format!("{data}-mp"))
 }
 
-/// Once, at the online launcher's first start: the player's saves (the online ones among them),
-/// F10 files and the game's own settings are copied (not moved) into its own saves folder. Says
-/// what it did.
+/// What the online launcher takes over at its first start, as (from, to) folder names beside each
+/// other: the single-player data, and the data of online and of RP play, each into its own.
+pub(crate) fn takeover_names(data: &str) -> Vec<(String, String)> {
+    let own = format!("{data}-mp");
+    let mut out = vec![(data.to_owned(), own.clone())];
+    for mode in [super::accounts::ONLINE_SAVES, super::accounts::RP_SAVES] {
+        out.push((format!("{data}-{mode}"), format!("{own}-{mode}")));
+    }
+    out
+}
+
+/// Once, at the online launcher's first start: the player's saves, F10 files and the game's own
+/// settings and storage are copied (not moved) into its own folders: those of single player, of
+/// online play and of RP play (a player of RP keeps the RP saves, the RP character's storage and
+/// what the game was told once, as the terms of its first start). Each folder is taken only while
+/// the online launcher has none of its own. Says what it did.
 pub(crate) fn take_saves() -> Option<String> {
     if brand::SP {
         return None;
     }
     let name = manifest().unwrap_or_else(|_| Manifest::builtin()).data;
-    let (from, to) = (data_base().join(&name), data_dir());
-    if to.exists() || !from.join("7952987A").is_dir() {
-        return None;
-    }
-    match crate::saves::copy_tree(&from, &to) {
-        Ok(()) => Some(format!(
-            "The saves and settings were copied to the online launcher's own folder: {} (the ones in {} are left as they are).",
-            to.display(),
-            from.display()
-        )),
-        Err(error) => {
-            let _ = std::fs::remove_dir_all(&to);
-            Some(format!("The saves could not be copied to {}: {error}", to.display()))
+    let mut notes = Vec::new();
+    for (from, to) in takeover_names(&name) {
+        let (from, to) = (data_base().join(from), data_base().join(to));
+        if to.exists() || !from.join("7952987A").is_dir() {
+            continue;
         }
+        notes.push(match crate::saves::copy_tree(&from, &to) {
+            Ok(()) => format!(
+                "Copied to the online launcher's own folder: {} (the ones in {} are left as they are).",
+                to.display(),
+                from.display()
+            ),
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&to);
+                format!("Could not copy {} to {}: {error}", from.display(), to.display())
+            }
+        });
     }
+    (!notes.is_empty()).then(|| notes.join(" "))
 }
 
 /// The single-player launcher's save the next start of it continues, for the online launcher to
@@ -2416,6 +2434,29 @@ pub(crate) fn rollback(job: &Arc<Mutex<Job>>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// The online launcher's folders never are the single-player launcher's: its online play is
+    /// `<data>-online` and its RP `<data>-rp`; the online launcher takes each into one of its own.
+    #[test]
+    fn the_online_launcher_takes_every_folder_into_one_of_its_own() {
+        let names = takeover_names("data-coolfox");
+        assert_eq!(
+            names,
+            [
+                ("data-coolfox", "data-coolfox-mp"),
+                ("data-coolfox-online", "data-coolfox-mp-online"),
+                ("data-coolfox-rp", "data-coolfox-mp-rp"),
+            ]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+        let ours: Vec<&str> = names.iter().map(|(_, to)| to.as_str()).collect();
+        for (from, _) in &names {
+            assert!(
+                !ours.contains(&from.as_str()),
+                "{from} is the online launcher's too"
+            );
+        }
+    }
+
     #[test]
     fn the_f10_menus_console_takes_the_tables_place() {
         let table = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
@@ -3160,7 +3201,7 @@ mod tests {
         let data = if brand::SP {
             "data-coolfox"
         } else {
-            "data-coolfox-online"
+            "data-coolfox-mp"
         };
         assert_eq!(data_dir(), root.join("VIctory").join(data));
         assert_eq!(
