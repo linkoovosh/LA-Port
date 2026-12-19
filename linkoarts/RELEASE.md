@@ -1,5 +1,38 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.0: a new base, VODKA 0.7.7: more frames and fewer hitches. For single player; RP on this build is still being finished.**
+> - The build is rebuilt on [VODKA](https://github.com/skuza-oss/vodka) 0.7.7 (skuza's fork of larp) with all of
+>   LinkoArts on top: our F10 menu, keyboard-and-mouse controls, the frame counter and the panels, Linkomods, Home.
+>   Your saves and settings stay where they are: the data folder is the same.
+> - Our measurement on an RTX 4060 8 GB with a Ryzen 5 7500F (1080p, DLSS Performance, no frame cap, no frame
+>   generation), a walk along one route: 38 fps against 33 in 0.48.36, the 99th percentile frame 36 ms against 47 ms,
+>   less than half as many hitches of 50 ms and more, about 0.8 GB less video memory. One PC and one route: yours
+>   will differ.
+> - **The first start after this update takes 8–10 minutes on the start screen.** The shader cache is a new one
+>   (`cache-vodka-077`) and the build prepares every pipeline it knows; do not close the game while the counter runs.
+>   The starts after it take about 2 minutes. The first start after a later update of the build may be long again.
+> - RTX 50: render targets are placed in a heap of their own, as in 0.48. We have no RTX 50 to check it on.
+> - Frame generation is the base's: DLSS (RTX 40 and 50), FSR or XeSS. larp's own MVFG, which the launcher's
+>   presets picked, and the 5x and 6x modes are not in this base: such a setting is read as the default. On an RTX 40
+>   DLSS gives 2x (3x and 4x only with an MFG Unlocker DLL chosen in the launcher; the built-in unlocker of 0.48 is
+>   not in this base yet). Pick the generator again in F10 if the frames look different.
+> - Not in this build yet: the HUD's position and size rows of F10, and the safe mode after a bad exit.
+> - Known: the game's «Autosave failed» screen may, rarely, stay and not close (seen after a trainer's teleport;
+>   0.48.36 has it too). Restart the game: what was played since the last autosave is lost.
+> - Known, online: the online mod's script may, rarely, stop when you enter the world (no MULTI bar, no RP windows).
+>   Restart the game.
+
+> **0.48.36: F10 settings work the moment you pick them; real headlights on H.**
+> - F10: a setting is taken as soon as it is picked: the «Apply changes» button, its counter and the question on
+>   leaving are gone. What works only after a restart (the risky shadow switches, the upscaler and its mode) is saved,
+>   marked on its row, and F10 says «Applies at the next start: …».
+> - Controls: the «Headlights (in vehicle)» key pressed X, which in the game is the hit out of the vehicle (a car's
+>   door, a kick from a bike). H now presses B, the game's own headlights button: each short press steps the lights
+>   (on, high beam, off). The hit has a row of its own, «Vehicle melee (in vehicle)», B by default. A layout of your
+>   own keeps H on the headlights; bind the hit's row in F10 → Controls.
+> - The row for D-pad Left at the wheel (Q in Classic PC) is named «Left indicator / character swap (at the wheel)»:
+>   the game's own control scheme calls that button the left indicator.
+
 > **0.48.35: a refused purchase says why.** Buying a car or an aircraft for tokens without a licence (or with unpaid fines) said
 > «something went wrong (code no_license)»; it now says to buy the licence (Home → City documents) or pay the fines.
 
@@ -567,6 +600,39 @@
 ---
 
 ## Русский
+
+> **0.49.0: новая основа, VODKA 0.7.7: кадров больше, рывков меньше. Для одиночной игры; РП на этой сборке ещё доделывается.**
+> - Сборка пересобрана на [VODKA](https://github.com/skuza-oss/vodka) 0.7.7 (форк larp от skuza), сверху — всё от
+>   LinkoArts: наше меню F10, управление с клавиатуры и мыши, счётчик кадров и панели, Linkomods, Home.
+>   Сохранения и настройки остаются на месте: папка данных та же.
+> - Наш замер на RTX 4060 8 ГБ с Ryzen 5 7500F (1080p, DLSS «Производительность», без ограничения кадров и без
+>   генерации), прогулка по одному маршруту: 38 кадров/с против 33 в 0.48.36, 99-й процентиль кадра 36 мс против
+>   47 мс, рывков от 50 мс более чем вдвое меньше, видеопамяти нужно примерно на 0,8 ГБ меньше. Один ПК и один
+>   маршрут: у вас цифры будут другими.
+> - **Первый запуск после этого обновления идёт 8–10 минут на экране запуска.** Кэш шейдеров новый
+>   (`cache-vodka-077`), и сборка готовит все известные ей пайплайны; не закрывайте игру, пока идёт счётчик.
+>   Следующие запуски — около 2 минут. Первый запуск после следующего обновления сборки может снова быть долгим.
+> - RTX 50: цели отрисовки лежат в отдельной куче, как в 0.48. Проверить на RTX 50 нам не на чем.
+> - Генерация кадров — от основы: DLSS (RTX 40 и 50), FSR или XeSS. Собственной генерации larp (MVFG), которую
+>   ставили пресеты лаунчера, и режимов 5x и 6x в этой основе нет: такая настройка читается как «по умолчанию». На
+>   RTX 40 DLSS даёт 2x (3x и 4x — только с DLL MFG Unlocker, выбранной в лаунчере; встроенного разблокировщика из
+>   0.48 в основе пока нет). Если кадры стали другими, выберите генератор заново в F10.
+> - Пока нет в этой сборке: строк положения и размера HUD в F10 и безопасного режима после нештатного выхода.
+> - Известно: экран игры «Автосохранение не удалось» изредка остаётся и не закрывается (видели после телепорта
+>   трейнером; в 0.48.36 это тоже есть). Перезапустите игру: сыгранное после последнего автосохранения пропадёт.
+> - Известно, онлайн: скрипт онлайн-мода изредка останавливается при входе в мир (нет полосы MULTI и РП-окон).
+>   Перезапустите игру.
+
+> **0.48.36: настройки F10 работают сразу при выборе; настоящие фары на H.**
+> - F10: настройка применяется сразу, как только выбрана: кнопки «Применить изменения», её счётчика и вопроса при
+>   выходе больше нет. То, что работает только после перезапуска (рискованные переключатели теней, апскейлер и его
+>   режим), сохраняется, отмечается в строке, и F10 пишет «Применится при следующем запуске: …».
+> - Управление: клавиша «Фары (в машине)» жала кнопку X, а это в игре удар из машины (дверью, ногой с мотоцикла).
+>   Теперь H жмёт B — настоящую кнопку фар: каждое короткое нажатие переключает свет (ближний, дальний, выключено).
+>   Удар получил свою строку «Ближний бой в авто» (B по умолчанию). Своя раскладка: H остаётся на фарах, строку удара
+>   можно назначить в F10 → «Управление».
+> - Строка крестовины влево за рулём (Q в Classic PC) называется «Левый поворотник / смена персонажа (за рулём)»:
+>   в схеме управления самой игры эта кнопка — левый поворотник.
 
 > **0.48.35: отказ в покупке говорит почему.** Покупка машины или авиа за токены без прав (или с неоплаченными штрафами) писала
 > «Что-то пошло не так (код no_license)»; теперь — купить лицензию (Home → Документы мэрии) или оплатить штрафы.

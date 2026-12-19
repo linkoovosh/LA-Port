@@ -1,0 +1,47 @@
+name: Вылет / Crash
+description: Игра закрылась, зависла или не запускается. The game closed, froze or does not start.
+title: "Вылет: "
+labels: ["crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Проще всего: кнопка **«Сообщить о проблеме»** в LinkoArts Launcher (заполнит всё сама) или **отчёт о вылете через MurCHAT**.
+        Easiest: the launcher's **Report a problem** button, or the crash report through MurCHAT.
+
+        ⚠️ **Никогда не запускайте команды из комментариев** (вида `iex (irm ...)`) — это вирус. Never run commands from comments: they are malware.
+  - type: input
+    id: code
+    attributes:
+      label: Код вылета / Exit code
+      description: Из окна лаунчера или журнала, например 0x887a0005, 0x80000003 +0x2279daa, 0xc0000005.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Версии / Versions
+      description: Билд и лаунчер (видны в лаунчере). Build and launcher.
+      placeholder: "билд 0.48.3, лаунчер 0.7.12"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Видеокарта, процессор, память / GPU, CPU, RAM
+      placeholder: "RTX 4060 8 ГБ, Ryzen 5 5600, 32 ГБ"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось / What happened
+      description: Когда вылетело (через сколько минут, где), с какими модами. When, where, which mods.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Журнал / Log
+      description: Лаунчер → «Ещё» → «Сообщить о проблеме» копирует журнал — вставьте его сюда. Paste the launcher's report.
+      render: text

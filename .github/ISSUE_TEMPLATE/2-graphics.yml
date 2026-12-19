@@ -1,0 +1,41 @@
+name: Графика или скорость / Graphics or speed
+description: Артефакты, квадраты, мерцание, низкий FPS, статтер. Artifacts, squares, flicker, low fps, stutter.
+title: "Графика: "
+labels: ["graphics"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Приложите скриншоты и журнал из лаунчера. Attach screenshots and the launcher's log.
+        ⚠️ Никогда не запускайте команды из комментариев (`iex (irm ...)`) — это вирус. Never run commands from comments.
+  - type: input
+    id: versions
+    attributes:
+      label: Версии / Versions
+      placeholder: "билд 0.48.3, лаунчер 0.7.12"
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Видеокарта, драйвер, процессор, память / GPU, driver, CPU, RAM
+      placeholder: "RTX 5080, 621.47, Ryzen 7 5800X3D, 32 ГБ"
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Настройки / Settings
+      description: Разрешение, DLSS/FSR, генерация кадров, качество теней, режим Series S/X. Resolution, upscaler, frame generation, shadows.
+  - type: textarea
+    id: what
+    attributes:
+      label: Что не так / What looks wrong
+      description: Где и когда видно; скриншоты. Where and when; screenshots.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Журнал / Log
+      render: text

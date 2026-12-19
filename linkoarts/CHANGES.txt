@@ -1,14 +1,22 @@
-﻿LinkoArts build 0.48.3 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
+﻿LinkoArts build 0.49.0 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
 =======================================================================
 Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета). Игры и файлов NVIDIA здесь нет.
 
-Основа:   larp (CNF build), Community Enhanced Fork - https://github.com/larpcity/larp (раньше
-          github.com/gamingwithhomie/larp), коммит 792dc65cb (main от 11.12.2026, утро)
-          и его PR #2203 (fix/stream-pause-loan 246a69e31), #4426 (63c9f6831), #5124, #4620, #4097 и #4256, ещё не в main; в 0.42-0.44 - a844865c0, в 0.40-0.41 - 06a065e55, в 0.39 был 0d7bfe4bb, в 0.34 - 6e1c82a24, в 0.33 - d96456372, в 0.31-0.32 - 32fbe2337). larp - модифицированный VIctory (Marvisak) с правками из Darner и сообщества;
-          исходный larp CNF - коммит 1c2a608.
-Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.48.3 - основа вместе с
+Основа:   VODKA 0.7.7 (skuza) - https://github.com/skuza-oss/vodka, коммит 6a4f304a7 (main от 17.12.2026).
+          VODKA - форк larp (Community Enhanced Fork, https://github.com/larpcity/larp), GPL-3.0-or-later.
+          До 0.48.36 включительно основой был сам larp (CNF build): в 0.48 - main 8a86de912 и PR, названные
+          в заметках к тем билдам; их исходники - в теге v0.48.36 и в истории ветки larp.
+Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.0 - основа вместе с
           местными правками. Снимок исходников - sources\LinkoArts-build-<коммит>.zip.
-Правки отдельно от основы: git diff 8a86de912 v0.48.3
+Правки отдельно от основы: git diff 6a4f304a7 v0.49.0
+
+БИЛД 0.49.0 - новая основа:
+- сборка пересобрана на VODKA 0.7.7; поверх неё перенесено всё от LinkoArts: меню F10 и его настройки,
+  управление с клавиатуры и мыши, счётчик кадров и панели в прежнем виде, Linkomods, Home и окна РП,
+  профили сохранений для онлайна и РП (РП, как и в 0.48.36, начинает с runner\online-base), отчёты и журналы.
+- исполняемый файл основы называется vodka.exe, в пакете он по-прежнему runner\LinkoArts-VI.exe.
+- кэш шейдеров новый (cache-vodka-077): первый запуск готовит все пайплайны, 8-10 минут.
+- RTX 50: цели отрисовки в отдельной куче, как в 0.48 (LARP_COMMITTED_RT_PLACED_TEST=0 выключает).
 
 БИЛД 0.48.3 - мышь и клавиатура:
 - с выбранным управлением «мышь и клавиатура» мышь захватывается сама, как только окно игры

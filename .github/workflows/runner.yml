@@ -68,9 +68,10 @@ jobs:
           # The online saves profile's shared base, beside the runner (larp-hle xgamesave: `<profile>-base`).
           if (-not (Test-Path linkoarts\online-base\base-version.txt)) { throw 'no linkoarts\online-base\base-version.txt' }
           Copy-Item -Recurse linkoarts\online-base "$stage\runner\online-base"
-          # The RP server's profile (`rp`) starts from a base of its own: a finished game at the airport's arrivals.
-          if (-not (Test-Path linkoarts\rp-base\base-version.txt)) { throw 'no linkoarts\rp-base\base-version.txt' }
-          Copy-Item -Recurse linkoarts\rp-base "$stage\runner\rp-base"
+          # Not packed in 0.49.0: linkoarts\rp-base (the RP profile's own base 102, a finished game at the airport's
+          # arrivals) needs the online mod, the RP server and Kerosene of the RP start, which are not out yet. Without
+          # runner\rp-base the profile `rp` starts from online-base, as in 0.48.36. Pack it with the RP release:
+          #   Copy-Item -Recurse linkoarts\rp-base "$stage\runner\rp-base"
 
           # Microsoft's Agility SDK runtime (redistributable), from nuget.org.
           $nupkg = Join-Path $env:RUNNER_TEMP 'd3d12.zip'
