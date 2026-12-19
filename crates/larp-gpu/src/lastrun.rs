@@ -30,9 +30,7 @@
 //! [`WORLD_DRAWS`] draws a frame), the lists' switch (`list::thin`: [`deferred_lists_held`],
 //! [`deferred_lists`]), the pipeline workers' sizing (`pipeline::make`: [`hold_workers`]) and the
 //! runner's unhandled-exception report (`larp_loader::on_unhandled`: [`crashed`]). The game's
-//! questions (`larp_hle` `tdr_ask` in LinkoArts, a part of its settings window that this runtime
-//! does not have yet) are what reads [`previous`]: until they are here the short timeout and the
-//! hang are recorded and said in the log, and nobody is asked.
+//! questions (`larp_hle` `tdr_ask`) read [`previous`].
 //!
 //! Only a game's run has such a file. The host device is also made by the offline commands
 //! (`prepare-shaders`, `translate --pipelines`), in the same cache folder; a process that never

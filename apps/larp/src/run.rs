@@ -114,9 +114,6 @@ pub fn run(
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     larp_hle::modules::files::mount_at('T', &temp);
     larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
-    // The layer's own keys of the settings file (`[layer]`), where the environment leaves
-    // them: before anything of the layer reads its variables.
-    layer_choices(&larp_hle::runtime::title().settings_file());
     // The command line's console, else the one chosen in the settings menu
     // (kept beside the settings file), else Series X.
     let chosen = larp_hle::settings::chosen_console(&larp_hle::runtime::title().settings_file());
@@ -405,7 +402,8 @@ fn pause_hooks_are_not_installed_without_the_dispatcher() {
 /// The layer's own keys of the settings file (`[layer]`, `larp_hle::settings::LAYER_KEYS`)
 /// given to the layer by the variables it reads them from, where the environment does not set
 /// them (or sets them blank): `keep_graphics_pipelines = on` as `LARP_KEEP_GRAPHICS_PIPELINES`,
-/// `preload_threads` as `LARP_PRELOAD_THREADS`. Run before anything of the layer starts.
+/// `preload_threads` as `LARP_PRELOAD_THREADS`. Run with the menu's start choices
+/// ([`menu_choices`]), before the mods and anything of the layer start.
 fn layer_choices(settings: &Path) {
     let keep = larp_hle::settings::layer_value(settings, "keep_graphics_pipelines");
     let threads = larp_hle::settings::layer_value(settings, "preload_threads");
@@ -637,6 +635,8 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
     let Ok(storage) = cfg.data_subdir(&format!("{:08X}/storage", title.id)) else { return (stream, card) };
     let settings = storage.with_file_name("settings.ini");
+    // The layer's own keys of the settings file (`[layer]`), where the environment leaves them.
+    layer_choices(&settings);
     let value = |key: &str| larp_hle::settings::menu_value(&settings, key);
     // (Only the variables something of this base reads: a row whose variable nothing reads
     // is no row of the menu, `larp_hle::settings`' `extra.rs`.)

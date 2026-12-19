@@ -354,6 +354,35 @@ pub(super) fn pick(index: usize) -> Pick {
     index.checked_sub(1)
 }
 
+/// VODKA's: the upscaler's Native is left out where the console, the output or the upscaler in
+/// use cannot take it (`larp_gpu::dlss::native_available`). Asked again when a pick is
+/// confirmed: what is in use may have changed while the list was open.
+pub(super) fn hidden(def: &larp_game::settings::Setting, index: usize) -> bool {
+    hidden_when(def, index, larp_gpu::dlss::native_available())
+}
+
+/// [`hidden`], with whether Native can be used given.
+fn hidden_when(def: &larp_game::settings::Setting, index: usize, native: bool) -> bool {
+    matches!(def.target, Target::UpscalerScale) && pick(index).is_some_and(|i| def.choices[i].value == 1.0) && !native
+}
+
+/// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those the menu leaves out
+/// ([`hidden`]).
+pub(super) fn step_choice(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize) -> usize {
+    step_choice_when(def, from, step, n, larp_gpu::dlss::native_available())
+}
+
+fn step_choice_when(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize, native: bool) -> usize {
+    let mut at = from;
+    for _ in 0..n {
+        at = (at + step) % n;
+        if !hidden_when(def, at, native) {
+            break;
+        }
+    }
+    at
+}
+
 /// Whether the menu is shown (the map's mouse stays out of the way while it is).
 pub fn is_open() -> bool {
     super::menu_open()
@@ -976,14 +1005,17 @@ fn act_on(s: &mut State, act: u32) {
         return;
     }
     if let Some(e) = s.menu.edit.filter(|_| !special(o)) {
-        let n = s.opts[o].def.choices.len() + 1;
+        let def = s.opts[o].def;
+        let n = def.choices.len() + 1;
         if act & (UP | LEFT) != 0 {
-            s.menu.edit = Some((e + n - 1) % n);
+            s.menu.edit = Some(step_choice(def, e, n - 1, n));
         } else if act & (DOWN | RIGHT) != 0 {
-            s.menu.edit = Some((e + 1) % n);
+            s.menu.edit = Some(step_choice(def, e, 1, n));
         } else if act & CONFIRM != 0 {
             s.menu.edit = None;
-            change(s, o, pick(e));
+            if !hidden(def, e) {
+                change(s, o, pick(e));
+            }
         } else if act & BACK != 0 {
             s.menu.edit = None;
         }
@@ -1002,7 +1034,17 @@ fn act_on(s: &mut State, act: u32) {
             Some(var) => {
                 s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var]));
             }
-            None => s.menu.edit = Some(index(s.opts[o].wanted)),
+            None => {
+                let opt = &s.opts[o];
+                let current = index(opt.wanted);
+                // VODKA's: a Native kept may be another console's or another upscaler's. The
+                // list opens on what is in effect, and the file stays as it is.
+                s.menu.edit = Some(if hidden(opt.def, current) {
+                    index(opt.def.choices.iter().position(|c| c.text == "quality"))
+                } else {
+                    current
+                });
+            }
         }
     } else if act & BACK != 0 {
         close(s);
@@ -2317,6 +2359,35 @@ mod apply_tests {
 /// VODKA's tests of its rows through its menu, on this menu's own way of giving a pick to the
 /// file and the title ([`change`]): what the rows do is unchanged, so are the tests but for the
 /// keys pressed (the classic panel's cursor and the columns its texts had to fit are not here).
+#[cfg(test)]
+mod hidden_choice_tests {
+    use super::*;
+    use larp_game::settings::SETTINGS;
+
+    /// VODKA's rule kept: where Native cannot be used the upscaler mode's list steps past it
+    /// both ways and no other row loses a choice; where it can, nothing is left out.
+    #[test]
+    fn native_is_stepped_past_only_where_it_cannot_be_used() {
+        let mode = SETTINGS.iter().find(|d| d.target == Target::UpscalerScale).expect("the upscaler mode's row");
+        let native = index(mode.choices.iter().position(|c| c.value == 1.0));
+        assert_ne!(native, 0, "Native is a choice of the row");
+        let n = mode.choices.len() + 1;
+        let (before, after) = ((native + n - 1) % n, (native + 1) % n);
+        assert!(hidden_when(mode, native, false) && !hidden_when(mode, native, true));
+        assert!(!hidden_when(mode, 0, false), "the default stays");
+        assert_eq!(step_choice_when(mode, before, 1, n, false), after);
+        assert_eq!(step_choice_when(mode, after, n - 1, n, false), before);
+        assert_eq!(step_choice_when(mode, before, 1, n, true), native);
+        for def in SETTINGS.iter().filter(|d| d.target != Target::UpscalerScale) {
+            let n = def.choices.len() + 1;
+            for at in 0..n {
+                assert!(!hidden_when(def, at, false), "{}", def.key);
+                assert_eq!(step_choice_when(def, at, 1, n, false), (at + 1) % n, "{}", def.key);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod table_row_tests {
     use super::super::{State, file, options};

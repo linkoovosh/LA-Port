@@ -253,7 +253,7 @@ mod tests {
                 .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
                 .env(CHILD, "1")
                 .env("LARP_DUALSENSE", "0")
-                .env("LARP_MNK", "0")
+                .env("LARP_CONTROLS", "pad")
                 .output()
                 .unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);

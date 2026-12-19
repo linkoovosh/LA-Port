@@ -524,6 +524,7 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
 /// The row given its value `to`, an index as [`values_of`] counts.
 fn set_to(s: &mut State, item: Item, to: usize) {
     match item {
+        Item::Opt(o) if menu::hidden(s.opts[o].def, to) => {}
         Item::Opt(o) => menu::pick_pending(s, o, menu::pick(to)),
         Item::Style => {
             if (to == 1) != menu::classic(s) {
@@ -995,9 +996,11 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
                 None if act & RESET != 0 => menu::pick_pending(s, o, None),
                 None => {
-                    let count = s.opts[o].def.choices.len() + 1;
+                    let def = s.opts[o].def;
+                    let count = def.choices.len() + 1;
                     let now = menu::index(menu::shown(s, o));
-                    let next = if back { (now + count - 1) % count } else { (now + 1) % count };
+                    // (Past what cannot be used here: `menu::hidden`.)
+                    let next = menu::step_choice(def, now, if back { count - 1 } else { 1 }, count);
                     menu::pick_pending(s, o, menu::pick(next));
                 }
             },
