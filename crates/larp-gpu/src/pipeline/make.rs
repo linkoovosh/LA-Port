@@ -2534,6 +2534,11 @@ fn progress(baseline: ProgressCounts) {
         let mut shown = None;
         let mut window = ProgressWindow::new(baseline);
         let mut stall = StallWatch::default();
+        // LinkoArts: the banner's count in the log every 30 s while pipelines are waiting, and
+        // each batch's start (players' first starts of 0.49.0 showed two batches, 58-60
+        // thousand then 16-21 thousand, over 18-43 minutes; their logs had no count).
+        let mut logged_at: Option<Instant> = None;
+        let mut batch_logged = false;
         loop {
             std::thread::sleep(Duration::from_millis(250));
             let waiting = WAITING.load(Ordering::Relaxed);
@@ -2584,6 +2589,30 @@ fn progress(baseline: ProgressCounts) {
                 None
             };
             let counts = CacheCounts::read().since(cache_from);
+            if waiting != 0 {
+                let due = logged_at.is_none_or(|at| at.elapsed() >= Duration::from_secs(30));
+                if !batch_logged || due {
+                    tracing::info!(
+                        made,
+                        of,
+                        waiting,
+                        loaded = counts.loaded,
+                        skipped = counts.skipped,
+                        new = counts.new,
+                        "pipelines: {} {made} of {of} (loaded from the cache {}, passed over {}, made anew {})",
+                        if batch_logged { "progress" } else { "a batch begins:" },
+                        counts.loaded,
+                        counts.skipped,
+                        counts.new
+                    );
+                    logged_at = Some(Instant::now());
+                    batch_logged = true;
+                }
+            } else if batch_logged {
+                tracing::info!(made, of, "pipelines: the batch is done, {made} of {of}");
+                batch_logged = false;
+                logged_at = None;
+            }
             let state = (text, made, of, counts, pressure);
             if visible && shown != Some(state) {
                 shown = Some(state);
