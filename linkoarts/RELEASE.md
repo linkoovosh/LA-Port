@@ -1,5 +1,9 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.3: F10 in a window of its own.**
+> - F10 is a window over the game in LinkoArts' colours, with the logo beside its title.
+> - A search among the settings: press / or Ctrl+F in F10 and type part of a name.
+
 > **0.49.2: two crashes at the start fixed.**
 > - A crash a few seconds into the start on some PCs (an RTX 5070 Ti laptop: every start of 0.49.0 and 0.49.1): the
 >   memory allocator's settings the new base changed («commit pages on demand», a faster purge) are back to 0.48's.
@@ -628,6 +632,10 @@
 ---
 
 ## Русский
+
+> **0.49.3: F10 в своём окне.**
+> - F10 — окно поверх игры в цветах LinkoArts, с логотипом у заголовка.
+> - Поиск по настройкам: в F10 нажмите / или Ctrl+F и наберите часть названия.
 
 > **0.49.2: исправлены два вылета на старте.**
 > - Вылет через несколько секунд после запуска на некоторых ПК (ноутбук с RTX 5070 Ti: каждый запуск 0.49.0 и

@@ -1,4 +1,4 @@
-﻿LinkoArts build 0.49.2 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
+﻿LinkoArts build 0.49.3 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
 =======================================================================
 Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета). Игры и файлов NVIDIA здесь нет.
 
@@ -7,9 +7,12 @@
           VODKA - форк larp (Community Enhanced Fork, https://github.com/larpcity/larp), GPL-3.0-or-later.
           До 0.48.36 включительно основой был сам larp (CNF build): в 0.48 - main 8a86de912 и PR, названные
           в заметках к тем билдам; их исходники - в теге v0.48.36 и в истории ветки larp.
-Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.2 - основа вместе с
+Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.3 - основа вместе с
           местными правками. Снимок исходников - sources\LinkoArts-build-<коммит>.zip.
-Правки отдельно от основы: git diff da4549a76 v0.49.2
+Правки отдельно от основы: git diff da4549a76 v0.49.3
+
+БИЛД 0.49.3 - окно F10 (сессия 3):
+- F10: окно поверх игры в цветах LinkoArts, логотип слева от заголовка, поиск по настройкам (/ или Ctrl+F).
 
 БИЛД 0.49.2 - вылеты на старте:
 - mimalloc: настройки VODKA 0.6.0 (page_commit_on_demand, purge_delay 200 мс) выключены, как в 0.48;
