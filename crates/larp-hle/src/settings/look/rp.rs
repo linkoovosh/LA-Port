@@ -77,6 +77,13 @@ const STEPS: [&str; 5] = ["sex", "base", "tattoo", "clothes", "save"];
 /// The most tattoos (RP start's rule), and the clothes one must wear.
 const TATTOO_MOST: usize = 4;
 const WEAR_NEEDED: [&str; 3] = ["top", "legs", "shoes"];
+/// A whole look of the base (the server's `look` slot, «Образ N»): top, legs and shoes in one.
+const WEAR_WHOLE: &str = "look";
+
+/// The clothes step may go on: a whole look picked, or a top, legs and shoes each.
+fn wear_enough(wear: &[(String, String)]) -> bool {
+    wear.iter().any(|(sl, _)| sl == WEAR_WHOLE) || WEAR_NEEDED.iter().all(|n| wear.iter().any(|(sl, _)| sl == n))
+}
 
 /// The faces of the start.
 fn starting(f: Face) -> bool {
@@ -167,7 +174,7 @@ fn press_start(s: &mut State, now: Instant) {
                     }
                     return;
                 }
-                if !WEAR_NEEDED.iter().all(|n| w.wear.iter().any(|(sl, _)| sl == n)) {
+                if !wear_enough(&w.wear) {
                     w.note = Some(t("rp.start.wear.needed").to_owned());
                     return;
                 }
@@ -3152,6 +3159,18 @@ mod tests {
             sex: "f".into(),
             ..RpStart::default()
         }
+    }
+
+    /// 0.49.7, 21.12: «Образ 6» picked and «Далее» said «Нужны верх, низ и обувь»: a whole look
+    /// (the `look` slot) is the whole outfit.
+    #[test]
+    fn a_picked_whole_look_is_enough_for_the_clothes_step() {
+        let p = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        assert!(wear_enough(&p(&[("look", "6")])));
+        assert!(wear_enough(&p(&[("top", "t"), ("legs", "l"), ("shoes", "s")])));
+        assert!(!wear_enough(&p(&[("top", "t"), ("legs", "l")])));
+        assert!(!wear_enough(&p(&[("hat", "h")])));
+        assert!(!wear_enough(&[]));
     }
 
     #[test]
