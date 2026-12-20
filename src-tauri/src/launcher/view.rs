@@ -513,6 +513,10 @@ impl App {
             .collect();
         let job = JobView::from(&*self.job.lock().unwrap());
         let searching = matches!(&*self.finding.lock().unwrap(), Some(None));
+        // Before the snapshot: its `system` field holds the system lock to the end of the
+        // statement, and `hardware()` takes the same lock (0.8.32 hung on it at every start).
+        let fsr_needed = linko::wants_fsr(&self.hardware().gpus);
+        let system = self.system.lock().unwrap().clone();
         Snapshot {
             version: env!("CARGO_PKG_VERSION"),
             locale: crate::i18n::current().tag(),
@@ -611,7 +615,7 @@ impl App {
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect(),
-            system: self.system.lock().unwrap().clone(),
+            system,
             murchat: super::murchat::view(),
             f10_sync: super::f10_sync::view(),
             stale_caches: STALE_OFFER.lock().unwrap().clone().map(
@@ -625,7 +629,7 @@ impl App {
                 mode: self.saved.linko_mode.checked(),
                 nvidia_ready: linko::nvidia_ready(),
                 amd_ready: linko::amd_ready(),
-                fsr_needed: linko::wants_fsr(&self.hardware().gpus),
+                fsr_needed,
                 installed: project_installed(linko::REPO)
                     .then(linko::installed_tag)
                     .flatten(),
