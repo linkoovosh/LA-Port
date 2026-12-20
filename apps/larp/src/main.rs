@@ -80,8 +80,32 @@ fn tune_allocator() {
     // SAFETY: writes mimalloc's option table for valid v3 option ids only.
     unsafe {
         mi_option_set_default(MI_OPTION_PURGE_DELAY, 200);
-        mi_option_set_default(MI_OPTION_PAGE_COMMIT_ON_DEMAND, 1);
+        // LinkoArts: page memory on demand only when asked for (`MIMALLOC_PAGE_COMMIT_ON_DEMAND=1`).
+        // An RTX 5070 Ti laptop's starts of 0.49.0 and 0.49.1 ended, one after the other, in
+        // mimalloc's own thread start (`mi_thread_init` -> `mi_heap_main`, a read at 0x18: no
+        // subprocess for the new thread), on a thread of ours some 6 s in; 0.48, the same
+        // mimalloc v3 without this option, ran there for hours.
+        if commit_on_demand_asked(std::env::var("LARP_MI_COMMIT_ON_DEMAND").ok().as_deref()) {
+            mi_option_set_default(MI_OPTION_PAGE_COMMIT_ON_DEMAND, 1);
+        }
     }
+}
+
+/// LinkoArts: whether `LARP_MI_COMMIT_ON_DEMAND` asks for VODKA's page commit on demand (`1`,
+/// `on`, `true`, `yes`); unset or anything else: mimalloc's own default, as in 0.48.
+#[cfg(windows)]
+fn commit_on_demand_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| ["1", "on", "true", "yes"].iter().any(|w| v.trim().eq_ignore_ascii_case(w)))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn page_commit_on_demand_is_off_unless_asked() {
+    assert!(!commit_on_demand_asked(None));
+    assert!(!commit_on_demand_asked(Some("")));
+    assert!(!commit_on_demand_asked(Some("0")));
+    assert!(commit_on_demand_asked(Some(" On ")));
+    assert!(commit_on_demand_asked(Some("1")));
 }
 
 /// The build's identity (`build.rs` `build_id`), kept in the executable as
