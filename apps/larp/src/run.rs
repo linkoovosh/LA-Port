@@ -662,17 +662,29 @@ mod prompt_style_tests {
     }
 }
 
+/// The title's settings file (`settings.ini` beside its storage folder) for
+/// the title `exe`, before the title runs; `None` without the layer's config.
+fn settings_file(exe: &Path) -> Option<std::path::PathBuf> {
+    let cfg = larp_core::Config::load().ok()?;
+    let title_dir = exe.parent().unwrap_or(Path::new("."));
+    let manifest = std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
+    let title = larp_hle::runtime::Title::from_manifest(&manifest);
+    let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id)).ok()?;
+    Some(storage.with_file_name("settings.ini"))
+}
+
+/// The output size this start asks for (`larp_hle::settings::start_output_size`), read before
+/// the mods and the title start.
+pub fn start_output_size(exe: &Path) -> Option<(u32, u32)> {
+    larp_hle::settings::start_output_size(&settings_file(exe).unwrap_or_default())
+}
+
 /// The start options chosen in the settings menu (its own file beside the
 /// title's settings file, `larp_hle::settings`): each variable the
 /// environment does not set (or sets blank) is set from it, each budget the command line
 /// does not give is taken from it. Run before the mods and the title.
 pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Option<u64>, Option<u64>) {
-    let Ok(cfg) = larp_core::Config::load() else { return (stream, card) };
-    let title_dir = exe.parent().unwrap_or(Path::new("."));
-    let manifest = std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
-    let title = larp_hle::runtime::Title::from_manifest(&manifest);
-    let Ok(storage) = cfg.data_subdir(&format!("{:08X}/storage", title.id)) else { return (stream, card) };
-    let settings = storage.with_file_name("settings.ini");
+    let Some(settings) = settings_file(exe) else { return (stream, card) };
     // The layer's own keys of the settings file (`[layer]`), where the environment leaves them.
     layer_choices(&settings);
     let value = |key: &str| larp_hle::settings::menu_value(&settings, key);

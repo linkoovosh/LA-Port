@@ -476,7 +476,7 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
 /// screen and the next start opens in it. The window is not told again: it has switched.
 /// Nothing is kept while the environment fixes the option, as it goes first at the next start
 /// anyway.
-pub(super) fn alt_enter_switched(s: &mut State, borderless: bool) {
+pub(super) fn alt_enter_switched(s: &mut State, mode: larp_gpu::DisplayMode) {
     let Some(o) = s.opts.iter().position(|o| o.def.target == larp_game::settings::Target::DisplayMode) else {
         return;
     };
@@ -485,7 +485,11 @@ pub(super) fn alt_enter_switched(s: &mut State, borderless: bool) {
         return;
     }
     let def = opt.def;
-    let wanted = if borderless { "borderless" } else { "windowed" };
+    let wanted = match mode {
+        larp_gpu::DisplayMode::Windowed => "windowed",
+        larp_gpu::DisplayMode::Borderless => "borderless",
+        larp_gpu::DisplayMode::Fullscreen => "fullscreen",
+    };
     let now = opt.running.map(|i| def.choices[i].text).or(def.target.layer_default());
     if now == Some(wanted) {
         return;
@@ -943,8 +947,8 @@ mod tests {
 
     /// Alt+Enter keeps the mode it switched to in the settings file, as the menu's
     /// `display_mode` row does (the row is the table's here, not a start option of the menu's
-    /// own file): windowed written, then borderless, and a switch to what is already kept
-    /// writes nothing.
+    /// own file): windowed written, then borderless, then fullscreen, and a switch to what is
+    /// already kept writes nothing.
     #[test]
     fn alt_enter_keeps_the_display_mode_for_the_next_start() {
         let def = larp_game::settings::SETTINGS
@@ -965,21 +969,26 @@ mod tests {
             live: false,
             applied: false,
         };
+        use larp_gpu::DisplayMode::{Borderless, Fullscreen, Windowed};
         let pick = |text: &str| def.choices.iter().position(|c| c.text == text);
         let file = || std::fs::read_to_string(&path).unwrap_or_default();
         // Left at its default the window is borderless: a switch to it keeps nothing.
-        alt_enter_switched(&mut s, true);
+        alt_enter_switched(&mut s, Borderless);
         let (after_same, file_same) = (s.opts[0].wanted, file());
-        alt_enter_switched(&mut s, false);
+        alt_enter_switched(&mut s, Windowed);
         let (after_off, file_off) = (s.opts[0].wanted, file());
         std::fs::write(&path, file_off.replace("gamma = default", "gamma = default ; seen")).expect("written");
-        alt_enter_switched(&mut s, false);
+        alt_enter_switched(&mut s, Windowed);
         let (after_again, file_again) = (s.opts[0].wanted, file());
-        alt_enter_switched(&mut s, true);
+        alt_enter_switched(&mut s, Borderless);
         let (after_on, file_on) = (s.opts[0].wanted, file());
+        alt_enter_switched(&mut s, Fullscreen);
+        let (after_full, file_full) = (s.opts[0].wanted, file());
+        alt_enter_switched(&mut s, Borderless);
+        let file_back = file();
         // Fixed by the environment, nothing is kept.
         s.opts[0].env = Some(("borderless".to_owned(), 1.0));
-        alt_enter_switched(&mut s, false);
+        alt_enter_switched(&mut s, Windowed);
         let (after_fixed, file_fixed) = (s.opts[0].wanted, file());
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(after_same, None);
@@ -990,8 +999,11 @@ mod tests {
         assert!(file_again.contains("; seen"), "a switch to the mode kept wrote the file again: {file_again:?}");
         assert_eq!(after_on, pick("borderless"));
         assert!(file_on.contains("display_mode = borderless") && file_on.contains("; seen"), "{file_on:?}");
+        assert_eq!(after_full, pick("fullscreen"));
+        assert!(file_full.contains("display_mode = fullscreen"), "{file_full:?}");
         assert_eq!(after_fixed, pick("borderless"));
-        assert_eq!(file_fixed, file_on);
+        assert!(file_back.contains("display_mode = borderless"), "{file_back:?}");
+        assert_eq!(file_fixed, file_back);
     }
 
     #[test]

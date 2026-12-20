@@ -19447,19 +19447,15 @@ impl Host {
             // Apply startup window mode asynchronously via PostMessageW to the
             // window thread so we never deadlock the Win32 message loop from
             // the render thread. Defaults to borderless fullscreen unless
-            // windowed was requested via settings or LARP_DISPLAY_MODE.
+            // another mode was requested via settings or LARP_DISPLAY_MODE.
             let asked = DISPLAY_ASKED.load(Ordering::Acquire);
             let env_mode = std::env::var("LARP_DISPLAY_MODE").ok();
-            if startup_borderless(asked, env_mode.as_deref()) {
-                let _ = PostMessageW(
-                    Some(hwnd),
-                    WM_APP_BORDERLESS,
-                    WPARAM(usize::from(ASKED_BORDERLESS)),
-                    LPARAM(0),
-                );
-                tracing::info!("display mode: borderless fullscreen queued");
-            } else {
-                tracing::info!("display mode: windowed");
+            match startup_mode(asked, env_mode.as_deref()) {
+                DisplayMode::Windowed => tracing::info!("display mode: windowed"),
+                mode => {
+                    let _ = PostMessageW(Some(hwnd), WM_APP_BORDERLESS, WPARAM(usize::from(asked_of(mode))), LPARAM(0));
+                    tracing::info!(?mode, "display mode: queued");
+                }
             }
             let copy = self.new_list()?;
             copy.close();
@@ -21032,40 +21028,71 @@ extern "system" fn window_proc(
 /// safely on its own Win32 message-loop thread.
 const WM_APP_BORDERLESS: u32 = WM_APP + 0x4C;
 
-/// Display mode requested by settings (`ask_display_mode`): 0 none yet,
-/// 1 windowed, 2 borderless fullscreen.
+/// How the presentation window is shown ([`ask_display_mode`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayMode {
+    /// A movable window with its frame.
+    Windowed,
+    /// Frameless over its monitor, the monitor left at the desktop's mode.
+    Borderless,
+    /// Borderless, its monitor switched to the picture's size (the swap chain's) while the game
+    /// is in front ([`crate::monitor::switch_to`]); the swap chain is not made exclusive.
+    Fullscreen,
+}
+
+/// Display mode requested by settings (`ask_display_mode`) or the last
+/// Alt+Enter: 0 none yet, else [`asked_of`]'s.
 static DISPLAY_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 const ASKED_WINDOWED: u8 = 1;
 const ASKED_BORDERLESS: u8 = 2;
+const ASKED_FULLSCREEN: u8 = 4;
+/// The mode Alt+Enter goes to from the window: the last of the two that are not one.
+static FULL_ASKED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(ASKED_BORDERLESS);
 
-/// Whether the window should start in borderless fullscreen given any setting
-/// (`DISPLAY_ASKED`) and `LARP_DISPLAY_MODE` environment variable. Defaults to
-/// borderless fullscreen unless windowed is explicitly requested.
-fn startup_borderless(asked: u8, env_mode: Option<&str>) -> bool {
-    match asked {
-        ASKED_WINDOWED => false,
-        ASKED_BORDERLESS => true,
-        _ => match env_mode.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-            Some("windowed" | "window" | "0") => false,
-            _ => true,
-        },
+const fn asked_of(mode: DisplayMode) -> u8 {
+    match mode {
+        DisplayMode::Windowed => ASKED_WINDOWED,
+        DisplayMode::Borderless => ASKED_BORDERLESS,
+        DisplayMode::Fullscreen => ASKED_FULLSCREEN,
     }
 }
 
-/// Applies the requested display mode (`true` for borderless fullscreen over
-/// the monitor, `false` for a framed window). Before the presentation window
-/// exists it is remembered for startup; after, it switches live on the
-/// window's own thread.
-pub fn ask_display_mode(borderless: bool) {
-    let _ = set_borderless(borderless);
+const fn mode_of(asked: u8) -> Option<DisplayMode> {
+    match asked {
+        ASKED_WINDOWED => Some(DisplayMode::Windowed),
+        ASKED_BORDERLESS => Some(DisplayMode::Borderless),
+        ASKED_FULLSCREEN => Some(DisplayMode::Fullscreen),
+        _ => None,
+    }
+}
+
+/// The mode the window starts in given any setting (`DISPLAY_ASKED`) and the
+/// `LARP_DISPLAY_MODE` environment variable: borderless fullscreen unless
+/// another is asked for.
+fn startup_mode(asked: u8, env_mode: Option<&str>) -> DisplayMode {
+    mode_of(asked).unwrap_or_else(|| match env_mode.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("windowed" | "window" | "0") => DisplayMode::Windowed,
+        Some("fullscreen" | "exclusive" | "2") => DisplayMode::Fullscreen,
+        _ => DisplayMode::Borderless,
+    })
+}
+
+/// Applies the requested display mode. Before the presentation window exists
+/// it is remembered for startup; after, it switches live on the window's own
+/// thread.
+pub fn ask_display_mode(mode: DisplayMode) {
+    let _ = set_display_mode(mode);
 }
 
 /// [`ask_display_mode`], saying whether the switch is made at once: true when the window the
 /// picture is shown in was told (it switches on its own thread, as Alt+Enter does), false when
 /// there is none yet and the mode is only remembered for when it is made.
-pub fn set_borderless(on: bool) -> bool {
-    let asked = if on { ASKED_BORDERLESS } else { ASKED_WINDOWED };
+pub fn set_display_mode(mode: DisplayMode) -> bool {
+    let asked = asked_of(mode);
     DISPLAY_ASKED.store(asked, Ordering::Release);
+    if mode != DisplayMode::Windowed {
+        FULL_ASKED.store(asked, Ordering::Release);
+    }
     let hwnd = SHOWN_IN.load(Ordering::Acquire);
     if hwnd == 0 {
         return false;
@@ -21082,36 +21109,110 @@ pub fn set_borderless(on: bool) -> bool {
     .is_ok()
 }
 
-/// What follows a switch of the shown window by Alt+Enter, given whether it is now borderless
+/// What follows a switch of the shown window by Alt+Enter, given the mode it is now in
 /// (`larp-hle`'s settings keep the mode, so the menu's row shows it and the next start opens in
-/// it). Only the key calls it: the settings' own switch ([`set_borderless`],
+/// it). Only the key calls it: the settings' own switch ([`set_display_mode`],
 /// [`ask_display_mode`]) and the start's do not.
-static ON_ALT_ENTER: OnceLock<fn(bool)> = OnceLock::new();
+static ON_ALT_ENTER: OnceLock<fn(DisplayMode)> = OnceLock::new();
 
 /// Sets what Alt+Enter's switch is followed by (once; later calls change nothing).
-pub fn on_alt_enter(switched: fn(bool)) {
+pub fn on_alt_enter(switched: fn(DisplayMode)) {
     let _ = ON_ALT_ENTER.set(switched);
 }
 
-/// Gives `switched` what the window is after the key's switch: borderless while [`WINDOWED`]
-/// keeps how it was before. A switch that could not be made leaves `WINDOWED` as it was, so the
-/// mode reported is the unchanged one.
-fn report_key_switch(switched: Option<&fn(bool)>) {
-    if let Some(switched) = switched {
-        let borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-        switched(borderless);
+/// The fullscreen mode's switch of the monitor: 0 none, 1 made (or the monitor was at the
+/// picture's size already), 2 not made (the window stays borderless over the monitor as it is).
+static MONITOR_SWITCH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The live window mode, for the in-game settings menu ([`display_mode_now`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayNow {
+    Windowed,
+    Borderless,
+    /// Fullscreen, the monitor at the picture's size.
+    Fullscreen { width: u32, height: u32 },
+    /// Fullscreen asked, but the monitor has no mode of the picture's size or refused it: the
+    /// window is borderless over the monitor as it is.
+    FullscreenNotSwitched { width: u32, height: u32 },
+}
+
+/// The shown window's mode now; `None` before the window is made.
+pub fn display_mode_now() -> Option<DisplayNow> {
+    if SHOWN_IN.load(Ordering::Acquire) == 0 {
+        return None;
+    }
+    if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return Some(DisplayNow::Windowed);
+    }
+    if DISPLAY_ASKED.load(Ordering::Acquire) != ASKED_FULLSCREEN {
+        return Some(DisplayNow::Borderless);
+    }
+    let size = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+    let (width, height) = ((size >> 32) as u32, size as u32);
+    Some(match MONITOR_SWITCH.load(Ordering::Acquire) {
+        2 => DisplayNow::FullscreenNotSwitched { width, height },
+        _ => DisplayNow::Fullscreen { width, height },
+    })
+}
+
+/// Switches the monitor `hwnd` is on to the picture's size, for the fullscreen mode. On the
+/// window's thread.
+fn monitor_to_picture(hwnd: HWND) {
+    let size = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+    let (width, height) = ((size >> 32) as u32, size as u32);
+    if width == 0 || height == 0 {
+        return;
+    }
+    match crate::monitor::switch_to(hwnd, width, height) {
+        Ok(mode) => {
+            if MONITOR_SWITCH.swap(1, Ordering::AcqRel) != 1 {
+                tracing::info!(width, height, hz = mode.hz, "display mode: fullscreen, the monitor at the picture's size");
+            }
+        }
+        Err(why) => {
+            if MONITOR_SWITCH.swap(2, Ordering::AcqRel) != 2 {
+                tracing::warn!(width, height, ?why, "display mode: fullscreen asked, the monitor not switched; borderless over it as it is");
+            }
+        }
     }
 }
 
-/// Current live window mode string for the in-game settings menu.
-pub fn display_mode_status() -> String {
-    if SHOWN_IN.load(Ordering::Acquire) == 0 {
-        return String::new();
+/// Puts the monitor back at the desktop's mode, if the fullscreen mode switched it.
+fn monitor_to_desktop() {
+    if crate::monitor::switched() {
+        crate::monitor::restore();
+        tracing::info!("display mode: the monitor back at the desktop's mode");
     }
-    if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        "Now: borderless fullscreen.".to_owned()
+}
+
+/// Makes the shown `hwnd` be shown in `mode`. On the window's thread.
+fn apply_mode(hwnd: HWND, mode: DisplayMode) {
+    let borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    if mode == DisplayMode::Fullscreen {
+        // The monitor first: the window is then fitted to its new size (a
+        // borderless one again by the WM_DISPLAYCHANGE that follows).
+        monitor_to_picture(hwnd);
     } else {
-        "Now: windowed.".to_owned()
+        MONITOR_SWITCH.store(0, Ordering::Release);
+        monitor_to_desktop();
+    }
+    if borderless == (mode == DisplayMode::Windowed) {
+        switch_borderless(hwnd);
+    }
+}
+
+/// Gives `switched` what the window is after the key's switch. A switch that could not be made
+/// leaves `WINDOWED` as it was, so the mode reported is the unchanged one.
+fn report_key_switch(switched: Option<&fn(DisplayMode)>) {
+    if let Some(switched) = switched {
+        let mode = if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            DisplayMode::Windowed
+        } else {
+            mode_of(DISPLAY_ASKED.load(Ordering::Acquire))
+                .filter(|m| *m != DisplayMode::Windowed)
+                .unwrap_or(DisplayMode::Borderless)
+        };
+        switched(mode);
     }
 }
 
@@ -21134,10 +21235,8 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
             refit_borderless(HWND(hwnd));
             return true;
         }
-        let is_borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-        let want_windowed = wparam == usize::from(ASKED_WINDOWED);
-        if is_borderless == want_windowed {
-            switch_borderless(HWND(hwnd));
+        if let Some(mode) = u8::try_from(wparam).ok().and_then(mode_of) {
+            apply_mode(HWND(hwnd), mode);
         }
         return true;
     }
@@ -21165,6 +21264,15 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
                 WM_ACTIVATE => {
                     let active = (wparam & 0xFFFF) != WA_INACTIVE as usize;
                     let minimized = (wparam >> 16) & 0xFFFF != 0;
+                    // Fullscreen: the monitor at the picture's size only while the
+                    // game is in front, as an exclusive mode would be.
+                    if DISPLAY_ASKED.load(Ordering::Acquire) == ASKED_FULLSCREEN {
+                        if active && !minimized {
+                            monitor_to_picture(window);
+                        } else if !active {
+                            monitor_to_desktop();
+                        }
+                    }
                     if active {
                         if topmost {
                             let _ = SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, z_only);
@@ -21258,7 +21366,10 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
     if message == WM_SYSKEYDOWN && lparam & REPEAT == 0 {
         // On the window's own thread and synchronous: `WINDOWED` is as the
         // switch left it before this returns.
-        switch_borderless(HWND(hwnd));
+        let borderless = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+        let to = if borderless { ASKED_WINDOWED } else { FULL_ASKED.load(Ordering::Acquire) };
+        DISPLAY_ASKED.store(to, Ordering::Release);
+        apply_mode(HWND(hwnd), mode_of(to).unwrap_or(DisplayMode::Borderless));
         report_key_switch(ON_ALT_ENTER.get());
     }
     true
@@ -22974,8 +23085,8 @@ mod prelude_sends_tests {
 #[cfg(test)]
 mod borderless_tests {
     use super::{
-        ASKED_BORDERLESS, ASKED_WINDOWED, Borderless, PerMonitorDpiAwareness, fit_aspect,
-        startup_borderless,
+        ASKED_BORDERLESS, ASKED_FULLSCREEN, ASKED_WINDOWED, Borderless, DisplayMode, PerMonitorDpiAwareness, REFIT,
+        asked_of, fit_aspect, mode_of, startup_mode,
     };
 
     #[cfg(windows)]
@@ -23027,15 +23138,26 @@ mod borderless_tests {
     }
 
     #[test]
-    fn startup_display_mode_defaults_to_borderless_and_respects_windowed() {
-        assert!(startup_borderless(0, None));
-        assert!(startup_borderless(0, Some("")));
-        assert!(startup_borderless(0, Some("borderless")));
-        assert!(startup_borderless(0, Some("fullscreen")));
-        assert!(!startup_borderless(0, Some("windowed")));
-        assert!(!startup_borderless(0, Some("0")));
-        assert!(!startup_borderless(ASKED_WINDOWED, Some("borderless")));
-        assert!(startup_borderless(ASKED_BORDERLESS, Some("windowed")));
+    fn startup_display_mode_defaults_to_borderless_and_respects_the_one_asked() {
+        assert_eq!(startup_mode(0, None), DisplayMode::Borderless);
+        assert_eq!(startup_mode(0, Some("")), DisplayMode::Borderless);
+        assert_eq!(startup_mode(0, Some("borderless")), DisplayMode::Borderless);
+        assert_eq!(startup_mode(0, Some(" Fullscreen ")), DisplayMode::Fullscreen);
+        assert_eq!(startup_mode(0, Some("2")), DisplayMode::Fullscreen);
+        assert_eq!(startup_mode(0, Some("windowed")), DisplayMode::Windowed);
+        assert_eq!(startup_mode(0, Some("0")), DisplayMode::Windowed);
+        assert_eq!(startup_mode(ASKED_WINDOWED, Some("borderless")), DisplayMode::Windowed);
+        assert_eq!(startup_mode(ASKED_BORDERLESS, Some("windowed")), DisplayMode::Borderless);
+        assert_eq!(startup_mode(ASKED_FULLSCREEN, None), DisplayMode::Fullscreen);
+    }
+
+    #[test]
+    fn every_display_mode_goes_through_the_windows_message_and_back() {
+        for mode in [DisplayMode::Windowed, DisplayMode::Borderless, DisplayMode::Fullscreen] {
+            assert_eq!(mode_of(asked_of(mode)), Some(mode));
+            assert_ne!(usize::from(asked_of(mode)), REFIT, "{mode:?}");
+        }
+        assert_eq!(mode_of(0), None);
     }
 
     #[test]
@@ -23599,13 +23721,18 @@ mod presenter_message_tests {
 mod alt_enter_report_tests {
     use std::sync::atomic::{AtomicU8, Ordering};
 
-    use super::{WINDOWED, WINDOWPLACEMENT, Windowed, report_key_switch};
+    use super::{ASKED_FULLSCREEN, DISPLAY_ASKED, DisplayMode, WINDOWED, WINDOWPLACEMENT, Windowed, report_key_switch};
 
-    /// What the callback was last given: 0 nothing, 1 windowed, 2 borderless.
+    /// What the callback was last given: 0 nothing, 1 windowed, 2 borderless, 3 fullscreen.
     static GIVEN: AtomicU8 = AtomicU8::new(0);
 
-    fn record(borderless: bool) {
-        GIVEN.store(if borderless { 2 } else { 1 }, Ordering::SeqCst);
+    fn record(mode: DisplayMode) {
+        let n = match mode {
+            DisplayMode::Windowed => 1,
+            DisplayMode::Borderless => 2,
+            DisplayMode::Fullscreen => 3,
+        };
+        GIVEN.store(n, Ordering::SeqCst);
     }
 
     fn set_windowed(was: Option<Windowed>) {
@@ -23624,16 +23751,22 @@ mod alt_enter_report_tests {
         }
     }
 
-    /// The only test that writes `WINDOWED`. The callback gets the mode the window ended in:
-    /// borderless after a switch to it, windowed after the way back, the unchanged mode after
-    /// a switch that could not be made, and nothing is called without one.
+    /// The only test that writes `WINDOWED` and `DISPLAY_ASKED`. The callback gets the mode the
+    /// window ended in: borderless after a switch to it, fullscreen after a switch to that,
+    /// windowed after the way back, the unchanged mode after a switch that could not be made,
+    /// and nothing is called without one.
     #[test]
     fn the_key_switch_reports_the_resulting_mode() {
-        let switched: fn(bool) = record;
+        let switched: fn(DisplayMode) = record;
         // Windowed -> borderless succeeded: `WINDOWED` keeps how it was.
         set_windowed(Some(a_window_before()));
         report_key_switch(Some(&switched));
         let to_borderless = GIVEN.load(Ordering::SeqCst);
+        // Windowed -> fullscreen succeeded: borderless, the fullscreen mode asked.
+        let asked = DISPLAY_ASKED.swap(ASKED_FULLSCREEN, Ordering::SeqCst);
+        report_key_switch(Some(&switched));
+        let to_fullscreen = GIVEN.load(Ordering::SeqCst);
+        DISPLAY_ASKED.store(asked, Ordering::SeqCst);
         // Borderless -> windowed succeeded: `WINDOWED` is empty again.
         set_windowed(None);
         report_key_switch(Some(&switched));
@@ -23648,6 +23781,7 @@ mod alt_enter_report_tests {
         let unregistered = GIVEN.load(Ordering::SeqCst);
         set_windowed(None);
         assert_eq!(to_borderless, 2);
+        assert_eq!(to_fullscreen, 3);
         assert_eq!(to_windowed, 1);
         assert_eq!(after_failure, 1, "a failed switch reports the unchanged (windowed) mode");
         assert_eq!(unregistered, 0);

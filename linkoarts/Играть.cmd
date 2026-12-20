@@ -30,7 +30,6 @@ set "LARP_MOUSE_CAMERA=direct"
 set "LARP_KEYBOARD_DRIVING=1"
 set "LARP_VEHICLE_AUTO_CENTER=0"
 set "LARP_FLIGHT_MOUSE=1"
-set "LARP_DISPLAY_MODE=borderless"
 set "LARP_PRELOAD_THREADS=high"
 echo LinkoArts build: F10 - настройки, F9 - панель, F7 - вид от первого лица, Alt+Enter - окно.
 pushd "%ROOT%"

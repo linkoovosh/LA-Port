@@ -75,7 +75,9 @@ pub enum Target {
     /// [`size`]'s.
     OutputSize { width_at: usize, height_at: usize },
     /// How the presentation window is shown (`larp_gpu::ask_display_mode`):
-    /// 0 windowed, 1 borderless fullscreen (default; Alt+Enter toggles).
+    /// 0 windowed, 1 borderless fullscreen (default), 2 fullscreen: borderless
+    /// over its monitor switched to the output size. Alt+Enter goes between
+    /// the window and the last of the other two.
     DisplayMode,
     /// HDR10 output (`larp_gpu::hdr::ask_hdr`): 0 off (SDR), 1 on (HDR10).
     Hdr,
@@ -346,10 +348,10 @@ impl Setting {
 
 
     /// Whether the option is given at the launch alone, by its environment
-    /// variable: the output size, which the launcher passes through
-    /// `LARP_RESOLUTION` instead of writing into `settings.ini`.
+    /// variable. None is now: the output size is read from `settings.ini` as
+    /// well, its `LARP_RESOLUTION` still going first.
     pub const fn at_launch(&self) -> bool {
-        matches!(self.target, Target::OutputSize { .. })
+        false
     }
 }
 
@@ -492,6 +494,7 @@ pub fn choice_key(text: &str) -> Option<&'static str> {
         "always" => "menu.choice.always",
         "borderless" => "menu.choice.borderless",
         "windowed" => "menu.choice.windowed",
+        "fullscreen" => "menu.choice.fullscreen",
         "linear" => "menu.choice.linear",
         "quadratic" => "menu.choice.quadratic",
         "game" => "menu.choice.game",
@@ -620,28 +623,42 @@ pub const SETTINGS: &[Setting] = &[
         // camera, the UI and the render pools its aspect.
         target: Target::OutputSize { width_at: 0x654, height_at: 0x658 },
         choices: &[
+            c("5120x2160", size(5120, 2160)),
+            c("5120x1440", size(5120, 1440)),
             c("3840x2400", size(3840, 2400)),
             c("3840x2160", size(3840, 2160)),
+            c("3840x1600", size(3840, 1600)),
+            c("3840x1080", size(3840, 1080)),
             c("3440x1440", size(3440, 1440)),
+            c("3200x1800", size(3200, 1800)),
+            c("2880x1800", size(2880, 1800)),
             c("2560x1600", size(2560, 1600)),
             c("2560x1440", size(2560, 1440)),
+            c("2560x1080", size(2560, 1080)),
             c("1920x1200", size(1920, 1200)),
             c("1920x1080", size(1920, 1080)),
             c("1680x1050", size(1680, 1050)),
             c("1664x936", size(1664, 936)),
+            c("1600x900", size(1600, 900)),
+            c("1440x900", size(1440, 900)),
+            c("1366x768", size(1366, 768)),
+            c("1360x768", size(1360, 768)),
             c("1280x800", size(1280, 800)),
             c("1280x720", size(1280, 720)),
         ],
         when: When::Start("the title makes its window and back buffers at this size once, at start"),
+        // LinkoArts: the sizes PC monitors have at 16:9, 16:10, 21:9 and 32:9
+        // (the menu shows those the primary display has); the title's own
+        // 1664x936 is kept for files that name it.
         env: Some("LARP_RESOLUTION"),
     },
     Setting {
         key: "display_mode",
         page: Page::Picture,
         label: "Window mode",
-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Fullscreen: borderless with the monitor switched to the game's resolution while the game is in front. Alt+Enter toggles while playing.",
         target: Target::DisplayMode,
-        choices: &[c("borderless", 1.0), c("windowed", 0.0)],
+        choices: &[c("borderless", 1.0), c("windowed", 0.0), c("fullscreen", 2.0)],
         when: When::Now,
         env: Some("LARP_DISPLAY_MODE"),
     },
@@ -1309,9 +1326,10 @@ mod tests {
             let (w, h) = size_of(c.value);
             assert_eq!(c.text, format!("{w}x{h}"));
             assert_eq!(output_choice(&c.text.to_uppercase()), Some((w, h)));
-            // Only offer unlisted sizes covered by the hosted patches.
+            // Unlisted sizes are the hosted patches' (their res_x and res_y
+            // range), none narrower than 16:10.
             if !title_lists(w, h) {
-                assert!(w * 10 == h * 16 || (w, h) == (3440, 1440), "{w}x{h}");
+                assert!(w * 10 >= h * 16, "{w}x{h}");
                 assert!((640..=7680).contains(&w) && (360..=4320).contains(&h));
             }
         }
@@ -1328,7 +1346,8 @@ mod tests {
     #[test]
     fn ultrawide_preset_requests_the_any_resolution_patches_at_launch() {
         let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
-        assert!(def.at_launch());
+        // Read from the file too; the variable goes first.
+        assert!(!def.at_launch());
         assert_eq!(def.env, Some("LARP_RESOLUTION"));
         let (w, h) = output_choice(" 3440X1440 ").unwrap();
         assert_eq!((w, h), (3440, 1440));

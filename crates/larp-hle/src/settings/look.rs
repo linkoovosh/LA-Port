@@ -185,7 +185,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     (
         "look.tab.display",
         &[
-            ("look.section.output", &["*console", "display_mode", "frame_rate", "sync_interval"]),
+            ("look.section.output", &["*console", "resolution", "display_mode", "frame_rate", "sync_interval"]),
             ("look.section.image", &["gamma"]),
             ("look.section.hdr", &["hdr", "hdr_paper_white", "hdr_peak_brightness", "hdr_brightness", "hdr_black_level"]),
             ("look.section.effects", &["vignette", "aim_vignette", "dark_edges", "depth_of_field", "heat_haze"]),
@@ -757,10 +757,15 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             s.menu.look.choosing = None;
             return;
         };
+        // (In the order listed, past what cannot be used here: `menu::hidden`.)
+        let step = |by: usize| match list[at] {
+            Item::Opt(o) => step_listed(&listed(s.opts[o].def), k, by == 1),
+            _ => (k + by) % n,
+        };
         if act & UP != 0 {
-            s.menu.look.choosing = Some((k + n - 1) % n);
+            s.menu.look.choosing = Some(step(n - 1));
         } else if act & DOWN != 0 {
-            s.menu.look.choosing = Some((k + 1) % n);
+            s.menu.look.choosing = Some(step(1));
         } else if act & CONFIRM != 0 {
             s.menu.look.choosing = None;
             set_to(s, list[at], k);
@@ -1084,11 +1089,9 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
                 None if act & RESET != 0 => set_opt(s, o, None),
                 None => {
-                    let def = s.opts[o].def;
-                    let count = def.choices.len() + 1;
                     let now = menu::index(s.opts[o].wanted);
-                    // (Past what cannot be used here: `menu::hidden`.)
-                    let next = menu::step_choice(def, now, if back { count - 1 } else { 1 }, count);
+                    // (In the order listed, past what cannot be used here: `menu::hidden`.)
+                    let next = step_listed(&listed(s.opts[o].def), now, !back);
                     set_opt(s, o, menu::pick(next));
                 }
             },
@@ -1163,7 +1166,9 @@ struct View {
     picked: usize,
     help_title: String,
     help_text: String,
-    options: Vec<(String, bool)>,
+    /// The values listed: each one's index as [`values_of`] counts, its text, and whether it is
+    /// the current one (those the menu leaves out, [`menu::hidden`], are not listed).
+    options: Vec<(usize, String, bool)>,
     /// The option the cursor is on while a value is chosen from the list.
     pub(super) choosing: Option<usize>,
     notes: Vec<String>,
@@ -1829,7 +1834,12 @@ fn view(s: &mut State) -> View {
             };
             let picked = opt.wanted;
             let mut options = vec![(with_size(s, opt, None, default_text), picked.is_none())];
-            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), picked == Some(i))));
+            options.extend(
+                listed(opt.def)
+                    .into_iter()
+                    .filter_map(menu::pick)
+                    .map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), picked == Some(i))),
+            );
             let mut notes = Vec::new();
             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {
                 let (w, h) = output_size(s);
@@ -2119,6 +2129,12 @@ fn view(s: &mut State) -> View {
         (None, None) if pending_any => Some(t("look.pending_restart").to_owned()),
         (None, None) => None,
     };
+    // Each listed value's index as `values_of` counts: a row of the table lists those the menu
+    // does not leave out ([`menu::hidden`]).
+    let option_at: Vec<usize> = match list.get(at) {
+        Some(&Item::Opt(o)) => listed(s.opts[o].def),
+        _ => (0..options.len()).collect(),
+    };
     s.menu.look.scroll.resize(tabs.len(), 0.0);
     let layout = ListLayout::new(&lines, picked, s.menu.look.scroll[tab]);
     s.menu.look.scroll[tab] = layout.scroll;
@@ -2133,7 +2149,7 @@ fn view(s: &mut State) -> View {
         picked,
         help_title: upper(&help_title, chinese),
         help_text,
-        options,
+        options: options.into_iter().zip(option_at).map(|((text, current), n)| (n, text, current)).collect(),
         choosing: s.menu.look.choosing,
         notes,
         foot_note,
@@ -2195,7 +2211,44 @@ fn unused(s: &State, opt: &super::Opt) -> bool {
 
 /// The render size of a value of the render scale or of the upscaler's mode,
 /// after its name: "2/3 · 1280 × 720".
+/// The value (as [`values_of`] counts) of the desktop's size among the Resolution option's
+/// choices, if it has it.
+fn desktop_choice(def: &larp_game::settings::Setting) -> Option<usize> {
+    if def.key != "resolution" {
+        return None;
+    }
+    let size = super::desktop_output()?;
+    def.choices.iter().position(|c| larp_game::settings::size_of(c.value) == size).map(|i| i + 1)
+}
+
+/// An option's values in the order the menu lists them, as [`values_of`] counts them: the
+/// default, then the desktop's size for the resolution, then the rest in the table's order;
+/// those the menu leaves out ([`menu::hidden`]) are not listed.
+fn listed(def: &larp_game::settings::Setting) -> Vec<usize> {
+    listed_order(def.choices.len() + 1, desktop_choice(def), |i| menu::hidden(def, i))
+}
+
+/// [`listed`] of `n` values, `first` put after the default.
+fn listed_order(n: usize, first: Option<usize>, hidden: impl Fn(usize) -> bool) -> Vec<usize> {
+    let first = first.filter(|&f| f > 0 && f < n && !hidden(f));
+    std::iter::once(0).chain(first).chain((1..n).filter(|&i| Some(i) != first && !hidden(i))).collect()
+}
+
+/// The value after `from` in `list` (before it, `forward` false), round; the first one if
+/// `from` is not listed.
+fn step_listed(list: &[usize], from: usize, forward: bool) -> usize {
+    let Some(at) = list.iter().position(|&v| v == from) else {
+        return list.first().copied().unwrap_or(0);
+    };
+    let n = list.len();
+    list[if forward { (at + 1) % n } else { (at + n - 1) % n }]
+}
+
 fn with_size(s: &State, opt: &super::Opt, pick: Option<usize>, text: String) -> String {
+    // The desktop's size among the resolutions: marked.
+    if pick.is_some() && pick == desktop_choice(opt.def).and_then(menu::pick) {
+        return format!("{text} · {}", t("look.res.desktop"));
+    }
     let (w, h) = output_size(s);
     let size = match opt.def.key {
         "scaling_mode" => {
@@ -3519,7 +3572,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
         hy += 18.0;
         c.text(geo.x(hx0), geo.y(hy), &v.words.options, help_strong, WHITE);
         hy += 40.0;
-        for (n, (o, current)) in v.options.iter().enumerate() {
+        for &(n, ref o, current) in &v.options {
             if hy > 960.0 {
                 break;
             }
@@ -3527,7 +3580,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
                 c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx1), geo.y(hy + 19.0), WHITE, 0.25, true);
                 c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx0 + 6.0), geo.y(hy + 19.0), PINK, 0.9, true);
             }
-            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if *current { help_strong } else { help_font }, if *current { IVORY } else { WHITE });
+            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if current { help_strong } else { help_font }, if current { IVORY } else { WHITE });
             hits.push(([geo.x(hx0), geo.y(hy - 19.0), geo.x(hx1), geo.y(hy + 19.0)], Spot::Value(n)));
             hy += 38.0;
         }
@@ -3893,7 +3946,7 @@ pub(super) mod tests {
             picked: 1,
             help_title: "T".into(),
             help_text: "some help text that wraps".into(),
-            options: vec![("a".into(), true), ("b".into(), false)],
+            options: vec![(0, "a".into(), true), (1, "b".into(), false)],
             choosing: None,
             notes: vec!["note\tplain".into()],
             foot_note: Some("pending".into()),
@@ -4113,7 +4166,7 @@ pub(super) mod tests {
             picked: 4,
             help_title: "Онлайн".into(),
             help_text: "Выкл: ничего не отправляется и других игроков не видно. Лобби и имя - на странице мода (клавиша 1).".into(),
-            options: vec![("выкл".into(), false), ("вкл".into(), true)],
+            options: vec![(0, "выкл".into(), false), (1, "вкл".into(), true)],
             choosing: None,
             notes: vec!["Применяется сразу.\t".into()],
             foot_note: Some("Онлайн: вкл".into()),
@@ -4142,7 +4195,7 @@ pub(super) mod tests {
             picked: 6,
             help_title: "Выравнивание камеры в машине".into(),
             help_text: "Возвращает ли камера сама за машину: вкл - как в игре, авто - через 1,5 с после мыши, выкл - камера остаётся там, куда вы её повернули.".into(),
-            options: vec![("вкл".into(), false), ("авто".into(), false), ("выкл".into(), true)],
+            options: vec![(0, "вкл".into(), false), (1, "авто".into(), false), (2, "выкл".into(), true)],
             choosing: Some(2),
             notes: vec!["Применяется сразу.\t".into()],
             foot_note: None,
@@ -4369,5 +4422,29 @@ pub(super) mod tests {
             ppm.extend_from_slice(&p[..3]);
         }
         std::fs::write(path, ppm).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod listed_tests {
+    use super::{listed_order, step_listed};
+
+    /// The desktop's size comes right after the default, the rest keep the table's order, and
+    /// what the menu leaves out is not listed; the keys go round in that order.
+    #[test]
+    fn the_desktops_size_is_listed_first_after_the_default() {
+        let hidden = |i: usize| i == 2 || i == 5;
+        assert_eq!(listed_order(7, Some(4), hidden), [0, 4, 1, 3, 6]);
+        assert_eq!(listed_order(7, None, hidden), [0, 1, 3, 4, 6]);
+        // A desktop size the menu leaves out, or none of the option's, changes nothing.
+        assert_eq!(listed_order(7, Some(5), hidden), [0, 1, 3, 4, 6]);
+        assert_eq!(listed_order(7, Some(9), hidden), [0, 1, 3, 4, 6]);
+        let list = listed_order(7, Some(4), hidden);
+        assert_eq!(step_listed(&list, 0, true), 4);
+        assert_eq!(step_listed(&list, 4, true), 1);
+        assert_eq!(step_listed(&list, 6, true), 0);
+        assert_eq!(step_listed(&list, 0, false), 6);
+        assert_eq!(step_listed(&list, 1, false), 4);
+        assert_eq!(step_listed(&list, 2, true), 0, "a value not listed goes to the first");
     }
 }

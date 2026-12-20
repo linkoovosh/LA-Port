@@ -543,7 +543,7 @@ fn main() -> Result<()> {
             let (stream_budget, card_budget) = run::menu_choices(&exe, stream_budget, card_budget);
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
-                mods::start_ultrawide(exe.parent());
+                mods::start_ultrawide(exe.parent(), run::start_output_size(&exe));
                 mods::load_mods();
             }
             // LinkoArts: NVIDIA's shader heap as this program's driver profile has it, read only,
