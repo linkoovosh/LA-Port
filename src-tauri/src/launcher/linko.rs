@@ -1382,6 +1382,63 @@ pub(crate) fn cold_start() -> bool {
     manifest().is_ok_and(|m| !m.build.is_empty() && !warm_for(&m.build))
 }
 
+/// The pipeline build of a start, as the game's lines tell it (`larp_gpu`): the most pipelines
+/// queued at once, the queued now, and whether every queued one is made. The window shows it as a
+/// bar while the game prepares its shaders (a player of 0.49.0 closed the game after a minute of
+/// it, taking it for a hang).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct PipelineBuild {
+    pub peak: u64,
+    pub queued: u64,
+    pub done: bool,
+}
+
+impl PipelineBuild {
+    /// Takes one line of the game's: `pipelines: those of the title's creations ... queued=83616`
+    /// (the queue at its start), `pipelines since the last line: 580 made, ... 52569 queued`
+    /// (every 5 s), `pipelines: every queued one is made` (the end).
+    pub(crate) fn take(&mut self, line: &str) {
+        if !line.contains("pipelines") {
+            return;
+        }
+        if line.contains("every queued one is made") {
+            self.queued = 0;
+            self.done = true;
+            return;
+        }
+        let number = |digits: &str| digits.parse::<u64>().ok();
+        let queued = if line.contains("pipelines since the last line:") {
+            // "..., 9 workers making one, 52569 queued"
+            line.trim_end()
+                .strip_suffix(" queued")
+                .and_then(|rest| rest.rsplit([' ', ',']).next())
+                .and_then(number)
+        } else if line.contains("pipelines: those of the title's creations") {
+            line.split_whitespace()
+                .find_map(|word| word.strip_prefix("queued="))
+                .and_then(number)
+        } else {
+            None
+        };
+        if let Some(queued) = queued {
+            self.queued = queued;
+            self.peak = self.peak.max(queued);
+            if queued > 0 {
+                self.done = false;
+            }
+        }
+    }
+
+    /// How much of the queue is made, 0 to 100; none before a queue of some size was seen.
+    pub(crate) fn percent(&self) -> Option<u8> {
+        if self.done {
+            return Some(100);
+        }
+        (self.peak >= 100)
+            .then(|| ((self.peak - self.queued.min(self.peak)) * 100 / self.peak) as u8)
+    }
+}
+
 /// Whether a run's lines show the world with no pipeline still being made: a renderer
 /// line of a thousand draws or more and `(0 being made)`.
 pub(crate) fn reached_world(lines: &[String]) -> bool {
@@ -2434,6 +2491,33 @@ pub(crate) fn rollback(job: &Arc<Mutex<Job>>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// The bar of the first start follows the game's own lines (a log of 19 Dec 2026).
+    #[test]
+    fn the_pipeline_build_is_read_from_the_game_s_lines() {
+        let host = |made: u32, queued: u64| {
+            format!("2026-12-19T04:08:06Z \u{1b}[32m INFO\u{1b}[0m larp_gpu::host:   pipelines since the last line: {made} made, 1 waits for one ended, 71.9 ms waited, the longest 71.9 ms; under way now: 0 title threads waiting, 0 of them making it, 9 workers making one, {queued} queued")
+        };
+        let mut b = PipelineBuild::default();
+        assert_eq!(b.percent(), None);
+        b.take("2026-12-19T04:08:00Z  INFO larp_gpu::pipeline::make: pipelines: graphics pipeline residency keep_graphics_pipelines=false");
+        assert_eq!(b, PipelineBuild::default());
+        b.take(&host(580, 52569));
+        b.take("2026-12-19T04:08:08Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued catalog_bytes=248406902 catalog_mmap=true listed=83616 queued=83616 quad_mask_variants=449");
+        assert_eq!((b.peak, b.queued, b.percent()), (83616, 83616, Some(0)));
+        b.take(&host(56, 31790));
+        assert_eq!(b.percent(), Some(61));
+        // `queued_at_its_start=0` is no queue.
+        b.take("2026-12-19T05:01:34Z  INFO larp_gpu::pipeline::make: pipelines: the title's render phases are built, it was held until every queued pipeline was made queued_at_its_start=0 ms=0");
+        assert_eq!(b.queued, 31790);
+        b.take("2026-12-19T04:09:05Z  INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=84065");
+        assert!(b.done);
+        assert_eq!(b.percent(), Some(100));
+        // A queue of a few is no build to show.
+        let mut small = PipelineBuild::default();
+        small.take(&host(1, 12));
+        assert_eq!(small.percent(), None);
+    }
+
     /// The online launcher's folders never are the single-player launcher's: its online play is
     /// `<data>-online` and its RP `<data>-rp`; the online launcher takes each into one of its own.
     #[test]

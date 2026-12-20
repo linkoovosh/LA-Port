@@ -756,6 +756,8 @@ pub(crate) struct Job {
     /// What this start plays at, for its reports: the start's variables, F10's settings and
     /// options, the key layout and the keys changed (`linko_share::report_lines`).
     run_settings: Vec<String>,
+    /// This start's pipeline build, as its lines tell it (the window's bar of the first start).
+    run_pipelines: linko::PipelineBuild,
     /// This start's speed, memory, warning and error lines over the whole run, thinned when
     /// many (murchat::keep_for_session): the job's log keeps its last 4000 lines, and a game
     /// log of 11 Dec (4 h 28 min) said nothing of its first three hours.
@@ -5273,6 +5275,7 @@ fn play(
         let mut j = job.lock().unwrap();
         j.run_head.clear();
         j.run_settings = run_settings;
+        j.run_pipelines = linko::PipelineBuild::default();
         j.run_kept.clear();
         j.run_noted.clear();
         j.run_start = j.omitted_log_lines + j.log.len();
@@ -5574,6 +5577,7 @@ fn run_with_output(
                 if j.run_head.len() < SESSION_HEAD_LINES {
                     j.run_head.push(line.clone());
                 }
+                j.run_pipelines.take(&line);
                 murchat::keep_for_session(&mut j.run_kept, &line);
                 murchat::keep_noted(&mut j.run_noted, &line);
                 j.log.push(line);

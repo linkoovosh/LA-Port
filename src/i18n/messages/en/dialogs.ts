@@ -34,8 +34,8 @@ export default {
   importError: "The build couldn't be imported",
   /** Before a build's first start on this PC (launcher/linko.rs `cold_start`). */
   coldStart: {
-    title: "First start of {build}: about 8 minutes",
-    text: "The game prepares its shaders: the picture stands and a count of pipelines runs across the top (“being made”). It is not hung: do not close the game until its menu opens. On a weak processor it takes up to 25 minutes. From the second start on the game opens quickly.",
+    title: "First start of {build}: 10 to 45 minutes",
+    text: "The game prepares its shaders: the picture stands and a count of pipelines runs across the top (“being made”). It is not hung: do not close the game until its menu opens. How long depends on the processor; the launcher shows how much is done. From the second start on the game opens quickly.",
     play: "Got it, start",
     later: "Not now",
   },

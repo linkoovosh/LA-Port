@@ -63,17 +63,20 @@ export default {
     starting: "Starting…",
     /** The note under Play while the build has not reached the world on this PC. */
     cold: {
-      title: "First start of {build}: the shaders are prepared, about 8 minutes",
+      progressLabel: "Shader preparation",
+      progress: "{percent}% done · {left} of {all} left",
+      progressDone: "The shaders are ready: the game is loading the world.",
+      title: "First start of {build}: the shaders are prepared, 10 to 45 minutes",
       running: "First start: the game is preparing its shaders",
-      text: "The picture will stand with a count of pipelines across the top (“being made”). It is not hung: do not close the game until its menu opens. On a weak processor up to 25 minutes.",
+      text: "The picture will stand with a count of pipelines across the top (“being made”). It is not hung: do not close the game until its menu opens. How long depends on the processor.",
     },
     firstStart: {
       title: "First start of {build}: the game may build its shaders",
-      text: "If a count runs across the top of the main menu, that is the shader build: after an update with new shaders it takes up to 15 to 25 minutes. Do not close the game, it is not hung. From the second start on it is quick.",
+      text: "If a count runs across the top of the main menu, that is the shader build: after an update with new shaders it takes 10 to 45 minutes. Do not close the game, it is not hung. From the second start on it is quick.",
     },
     newDriver: {
       title: "The graphics driver was updated: the game builds its shaders again",
-      text: "After a new driver the shaders are built again, as at the first start: 15 to 25 minutes, with a count across the top, and once it reaches zero the screen may stand a minute or two more. Do not close the game, it is not hung.",
+      text: "After a new driver the shaders are built again, as at the first start: 10 to 45 minutes, with a count across the top, and once it reaches zero the screen may stand a minute or two more. Do not close the game, it is not hung.",
     },
   },
   /** The line under the main button. */

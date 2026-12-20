@@ -234,13 +234,35 @@ export function ColdStartNote({ project: p }: { project: Project }) {
   const cold = useStore((s) => p.kind === "release" && p.installed && !!s.snap?.linko.cold)
   const build = useStore((s) => s.snap?.linko.installed ?? "")
   const running = useStore((s) => !!s.snap && s.snap.job.running && s.snap.job.repo === p.repo && s.snap.job.stage_kind === "playing")
-  if (!cold) return null
+  // How much of the game's shader queue is made while it runs (launcher/linko.rs PipelineBuild): also after a new driver, when the build is warm.
+  const pipelines = useStore(useShallow((s) => (s.snap?.job.repo === p.repo ? (s.snap?.job.pipelines ?? null) : null)))
+  const building = !!pipelines && !pipelines.done
+  if (!cold && !building) return null
   return (
     <div role="status" className="mt-4 flex max-w-[640px] items-start gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3">
       <Hourglass className="mt-0.5 size-5 shrink-0 text-warn" />
       <div className="min-w-0 space-y-1">
-        <p className="text-body font-semibold text-fg">{running ? t("library.action.cold.running") : t("library.action.cold.title", { build })}</p>
+        <p className="text-body font-semibold text-fg">{running || building ? t("library.action.cold.running") : t("library.action.cold.title", { build })}</p>
         <p className="text-secondary text-fg-2">{t("library.action.cold.text")}</p>
+        {pipelines && (
+          <div className="space-y-1 pt-1">
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pipelines.percent}
+              aria-label={t("library.action.cold.progressLabel")}
+              className="h-2 w-full overflow-hidden rounded-full bg-fill-3"
+            >
+              <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${pipelines.percent}%` }} />
+            </div>
+            <p className="text-caption text-fg-3 tabular-nums">
+              {pipelines.done
+                ? t("library.action.cold.progressDone")
+                : t("library.action.cold.progress", { percent: String(pipelines.percent), left: pipelines.queued.toLocaleString(), all: pipelines.peak.toLocaleString() })}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   )

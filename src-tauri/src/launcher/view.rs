@@ -399,6 +399,17 @@ struct JobView {
     import_error: Option<String>,
     /// LinkoArts build's last start that ended badly, with what to do (crash.rs).
     crash: Option<super::crash::Crash>,
+    /// The game's shader preparation while it runs: how much of its queue is made (0 to 100),
+    /// what is left and the most queued; none before the game said it has a queue.
+    pipelines: Option<PipelinesView>,
+}
+
+#[derive(Serialize)]
+struct PipelinesView {
+    percent: u8,
+    queued: u64,
+    peak: u64,
+    done: bool,
 }
 
 impl From<&Job> for JobView {
@@ -414,6 +425,16 @@ impl From<&Job> for JobView {
             log_lines: job.omitted_log_lines + job.log.len(),
             import_error: localize_opt(job.import_error.as_deref()),
             crash: job.crash.clone(),
+            pipelines: job
+                .run_pipelines
+                .percent()
+                .filter(|_| job.running)
+                .map(|percent| PipelinesView {
+                    percent,
+                    queued: job.run_pipelines.queued,
+                    peak: job.run_pipelines.peak,
+                    done: job.run_pipelines.done,
+                }),
         }
     }
 }

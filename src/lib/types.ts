@@ -391,6 +391,8 @@ export interface Snapshot {
     import_error: string | null
     /** LinkoArts build's last start that ended badly, with what to do (launcher/crash.rs). */
     crash: Crash | null
+    /** The game's shader preparation while it runs: how much of its queue is made (0 to 100), what is left, the most queued (launcher/linko.rs PipelineBuild). */
+    pipelines?: { percent: number; queued: number; peak: number; done: boolean } | null
   }
   active_builds: number
   updater: {

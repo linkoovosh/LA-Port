@@ -526,6 +526,8 @@ function snapshot(): Snapshot {
       log_lines: state.log.length,
       import_error: null,
       crash: state.crash,
+      // ?pipelines: the game preparing its shaders, 61% of the queue made.
+      pipelines: state.job && params.has("pipelines") ? { percent: 61, queued: 31790, peak: 83616, done: false } : null,
     },
     updater: { state: "current", tag: null, error: null, restart_error: null, releases: "https://github.com/linkoovosh/LinkoArts-build/releases" },
     pending_move: null,
