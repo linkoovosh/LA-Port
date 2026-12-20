@@ -154,7 +154,7 @@ const mode = params.get("state") ?? "ready"
 /** The sidebar's line of the background pass: `?ready=working|failed|after_game|build|pack`, else ready. */
 let readyRetried = false
 function mockReady(): import("@/lib/types").ReadyStatus {
-  const none = { state: "ready", what: "", name: "", got: 0, total: 0, error: "", built: params.has("built") ? "v0.48.2" : "" } as const
+  const none = { state: "ready", what: "", name: "", got: 0, total: 0, error: "", built: params.get("built") ?? "" } as const
   switch (readyRetried ? "working" : (params.get("ready") ?? (mode === "fresh" ? "build" : null))) {
     case "working":
       return { ...none, state: "working", what: "mod", name: "Kerosene Multiplayer", got: 14_200_000, total: 31_500_000 }
@@ -227,8 +227,20 @@ const changed = () => listeners.forEach((l) => l())
 /** The launcher's catalogue of mods as the preview shows it (src-tauri/src/launcher/mods.rs). */
 function MOCK_MODS(some: boolean): ModView[] {
   const mod = (id: string, name: string, source: string, licence: string, requires: string[], network: boolean, installed: string | null, latest: string): ModView => ({
-    id, name, source, licence, requires, network, installed, latest, enabled: installed !== null, busy: false, error: null,
+    id, name, source, licence, requires, network, installed, latest, checked: true, enabled: installed !== null, busy: false, error: null,
   })
+  // ?soloMods: the single-player launcher's page as 0.8.34 shows it: no online mod, the versions of 20 Dec 2026
+  // (VISE with an update, ViceMon not looked up).
+  if (params.has("soloMods"))
+    return [
+      mod("kerosene", "Kerosene", "https://github.com/ACDevkit/Kerosene", "MIT", [], false, "v0.11.1-linkoarts.2", "v0.11.1-linkoarts.2"),
+      mod("vise", "VISE", "https://github.com/letilav0/VISE", "MIT", [], false, "v0.9.0", "v0.9.1"),
+      mod("modmee", "Modmee Character Editor", "https://github.com/Modmee/modmee-character-editor", "GPL-3.0", ["vise"], false, "v0.41.1", "v0.41.1"),
+      mod("protagonist-swap", "Protagonist Swap", "https://github.com/Sweet-Victory/protagonist-swap-mod", "GPL-3.0", [], false, null, "alpha-2.3"),
+      { ...mod("vicemon", "ViceMon", "https://github.com/PEVsufferer/ViceMon", "GPL-3.0", [], false, "v1.0.1", ""), latest: null },
+      mod("menyoo", "Menyoo DX12", "https://github.com/joeplenty/menyoo-dx12", "core closed, rest MIT", [], true, null, "v4.3.2"),
+      mod("meritline", "Meritline", "https://github.com/iamdopamine/Meritline", "MIT", [], false, "v1.7.0", "v1.7.0"),
+    ]
   return [
     promo
       ? mod("kerosene-multi", "Kerosene Multi", "https://github.com/linkoovosh/Kerosene-multiplayer", "CC BY-NC-SA 4.0", ["kerosene"], true, params.has("modsold") ? "v1.1.1-linkoarts.2" : some ? "v1.1.1-linkoarts.3" : null, "v1.1.1-linkoarts.3")
@@ -251,7 +263,8 @@ const state = {
   update: (mode === "update" ? params.get("update") ?? (promo ? "v0.48.3" : "v0.11") : null) as string | null,
   previous: null as string | null,
   gameDir: mode === "fresh" ? "" : promo ? "D:\\Games" : "D:\\Games\\Game",
-  job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : null) as null | { repo: string; stage: string; stoppable?: boolean },
+  // ?playing: the game runs (Stop, the first start's note), for pictures of it.
+  job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : params.has("playing") ? { repo: REPO, stage: "Playing", stoppable: true } : null) as null | { repo: string; stage: string; stoppable?: boolean },
   log: mode === "job" ? ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LinkoArts-build: LinkoArts-build.zip, 7253469 bytes", "downloaded 1.8 of 6.9 MB"] : ([] as string[]),
   linko: { dlss: "balanced", framegen: "off", less_shadows: false, detail: "game", fps_cap: 0, panel: true, mouse: false, start_key: true, skinning: false, rays: false, mouse_sens: 100, mouse_invert_y: false, mouse_floor: 25, memory: "normal" } as LinkoMode,
   linkoKeys: {} as Record<string, number>,
@@ -262,7 +275,7 @@ const state = {
     : null) as Snapshot["job"]["crash"],
   nvidiaBusy: false,
   // `?state=nonvidia`: AMD's FSR files not fetched either.
-  amd: mode !== "nonvidia" && mode !== "fresh",
+  amd: mode !== "nonvidia" && mode !== "fresh" && !params.has("noamd"),
   amdBusy: false,
   // `?mods=1`: Kerosene with its multiplayer and VISE installed, the multiplayer on and connected.
   mods: MOCK_MODS(params.has("mods") || params.has("modsold")),
@@ -366,7 +379,7 @@ function project(locale: string): Project {
     previous_build: state.previous,
     standalone: false,
     runnable: true,
-    activity: state.installed && !promo ? { updated_ago: "Updated 2 days ago", updated_when: "2 days ago", pending: null, new_install: false, last_run: "Yesterday, 21:14", warm_up: false } : null,
+    activity: state.installed && !promo ? { updated_ago: params.get("lang") === "ru" ? "Обновлён 2 дня назад" : "Updated 2 days ago", updated_when: params.get("lang") === "ru" ? "2 дня назад" : "2 days ago", pending: null, new_install: false, last_run: params.get("lang") === "ru" ? "вчера, 21:14" : "Yesterday, 21:14", warm_up: false } : null,
     launch: {
       args: state.args,
       switches: state.switches,
@@ -439,7 +452,7 @@ const system: Snapshot["system"] = weakPc
         gpu_driver: "32.0.16.1692",
       }
     : {
-      gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vram_gb: 8 }],
+      gpus: [{ name: params.has("rtx30") ? "NVIDIA GeForce RTX 3070" : "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vram_gb: 8 }],
       ram_gb: 32,
       cpu: "AMD Ryzen 5 7500F 6-Core Processor",
       cpu_cores: 12,
@@ -451,7 +464,7 @@ const system: Snapshot["system"] = weakPc
 function snapshot(): Snapshot {
   const locale = state.language ?? systemLocale(state.systemLanguages)
   return {
-    version: promo ? "0.7.14" : "0.1.0",
+    version: params.get("ver") ?? (promo ? "0.7.14" : "0.1.0"),
     locale,
     notice_accepted: state.notice,
     brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), sp_saves: !params.has("sp"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
@@ -544,7 +557,7 @@ function snapshot(): Snapshot {
 }
 
 function modsView(): ModsView {
-  return { mods: state.mods.map((m) => ({ ...m })), build_installed: state.installed, multi: { ...state.multi }, murchat: { ...state.murchat, friends: state.murchat.friends.map((f) => ({ ...f })), players: (state.murchat.players ?? []).map((f) => ({ ...f })) } }
+  return { mods: state.mods.map((m) => ({ ...m })), build_installed: state.installed, online: !params.has("sp") || params.has("kept"), multi: { ...state.multi }, murchat: { ...state.murchat, friends: state.murchat.friends.map((f) => ({ ...f })), players: (state.murchat.players ?? []).map((f) => ({ ...f })) } }
 }
 
 async function act(a: Action): Promise<unknown> {

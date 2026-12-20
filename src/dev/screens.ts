@@ -1,6 +1,6 @@
 /**
  * In the browser preview only (never in the window): opens a dialog or a tab named in the address, so
- * a screen can be shown without clicking to it. `?open=input|pad_check|notice`, `?tab=graphics|launch|…`,
+ * a screen can be shown without clicking to it. `?open=input|pad_check|notice|cold_start`, `?tab=graphics|launch|…`,
  * `?fakepad=1` (a DualSense that presses nothing, for the gamepad's check). The mock reads the rest
  * (`?crash=…`, `?built=…`).
  */
@@ -43,6 +43,7 @@ export function openFromAddress() {
     else if (open === "notice") s.open({ kind: "notice" })
     else if (open === "tutorial") s.open({ kind: "tutorial" })
     else if (open === "servers") s.open({ kind: "servers", repo: REPO })
+    else if (open === "cold_start") s.open({ kind: "cold_start", repo: REPO })
     return true
   }
   if (apply()) return

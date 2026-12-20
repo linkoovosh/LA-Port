@@ -478,6 +478,8 @@ export interface ModView {
   installed: string | null
   /** The newest release, once GitHub was asked. */
   latest: string | null
+  /** Whether the newest releases were looked up: a mod with none then could not be. */
+  checked?: boolean
   enabled: boolean
   busy: boolean
   error: string | null
@@ -685,6 +687,8 @@ export interface ModsView {
   mods: ModView[]
   build_installed: boolean
   multi: { enabled: boolean; lobby_code: string; name: string; public_lobby?: boolean; server?: string; account_server?: string | null; status: MultiStatus | null }
+  /** Whether the online panels are shown: not in a single-player launcher without online. */
+  online?: boolean
   murchat: MurchatView
 }
 

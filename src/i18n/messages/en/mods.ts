@@ -1,7 +1,7 @@
 // The Mods page (src/features/mods/mods-view.tsx) and the sidebar's list of mods that are on.
 export default {
   title: "Mods",
-  intro: "Mods by other authors for LinkoArts build. The launcher downloads each from its author's GitHub releases, checks it against GitHub's SHA-256 and puts the mods that are on into the build before every start (an update of the build does not lose them).",
+  intro: "Mods by other authors for LinkoArts build. The launcher downloads each from its author's GitHub releases, checks it against GitHub's SHA-256 and puts the mods that are on into the build before every start (an update of the build does not lose them). Before every start it also brings each mod that is on to its newest version; a card says when one is out, and its Update button gets it now.",
   warning: "These are other people's mods: they run inside the game, can crash it, and Windows Defender may flag some of them. If the game starts crashing, turn the mods off first.",
   f5: "F5 is taken by three of them: Kerosene, the character editor and Protagonist Swap. Keep one of those on.",
   noBuild: "Install LinkoArts build first: mods go into it.",
@@ -92,6 +92,9 @@ export default {
     network: "Online",
     tested: "Works on LarpCity for {yes} of {n} testers (PortWatch)",
     version: "Version {tag}",
+    newest: "Newest",
+    newer: "{tag} is out",
+    unchecked: "Its newest version could not be looked up (GitHub and the mirror did not answer); the launcher tries again before the game.",
     removeConfirm: "Remove {name}? Its files leave the launcher and the build.",
   },
   items: {
@@ -103,7 +106,7 @@ export default {
     },
     kerosene: {
       title: "Kerosene (mod menu)",
-      what: "A trainer menu: cars, weapons, looks, teleport and more. Multiplayer needs it: it brings ViceHook, which the mods run on.",
+      what: "A trainer menu: cars, weapons, looks, teleport and more. It brings ViceHook, which other mods run on (the multiplayer too).",
       keys: "F5: the menu (pad: RB + d-pad left), Page Up ghost, F11 noclip, F12 first person, End clean mode. The launcher sets these so they miss the build's keys (F6-F10); keys you set in Kerosene stay.",
       note: "Story mode only.",
     },

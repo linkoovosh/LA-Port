@@ -789,7 +789,12 @@ fn refresh_latest() {
             .copied()
             .filter(|d| installed(d.id))
             .collect();
-        for def in CATALOGUE.iter().chain(community) {
+        let online = super::solo::online();
+        for def in CATALOGUE
+            .iter()
+            .filter(|d| offered(d.id, online, installed))
+            .chain(community)
+        {
             if let Ok(found) = look_up(def) {
                 tags.insert(def.id.to_owned(), found.tag);
             }
@@ -1421,10 +1426,26 @@ fn defaults_left<'a>(
         .collect()
 }
 
+/// The mods a new player gets: the set our servers allow, without the online mod in a
+/// single-player launcher that has no online (solo.rs): it is the online launcher's.
+fn default_mods(online: bool) -> Vec<&'static str> {
+    super::accounts::DEFAULT_MODS_ALLOWED
+        .iter()
+        .copied()
+        .filter(|id| online || *id != MULTI)
+        .collect()
+}
+
+/// Whether a mod of the catalogue is offered here: the online mod only where there is online, or
+/// where it is already installed (its single player keeps Home's Jason and Lucia).
+fn offered(id: &str, online: bool, installed: impl Fn(&str) -> bool) -> bool {
+    id != MULTI || online || installed(MULTI)
+}
+
 /// Whether the set our servers allow is in and on (or turned off by the player).
 pub(crate) fn defaults_ready() -> bool {
     defaults_left(
-        super::accounts::DEFAULT_MODS_ALLOWED,
+        &default_mods(super::solo::online()),
         &player_off(),
         installed,
         &enabled(),
@@ -1432,12 +1453,13 @@ pub(crate) fn defaults_ready() -> bool {
     .is_empty()
 }
 
-/// The set our servers allow (Kerosene, Kerosene Multi, Modmee, VISE), each got when missing
+/// The set our servers allow (Kerosene, Kerosene Multi, Modmee, VISE; no Kerosene Multi in a
+/// single-player launcher without online), each got when missing
 /// (with what it needs) and switched on, one download at a time; `now` is told each. What the
 /// player turned off is left. The first that failed.
 pub(crate) fn install_defaults(now: &dyn Fn(&str)) -> Option<(String, String)> {
     let left = defaults_left(
-        super::accounts::DEFAULT_MODS_ALLOWED,
+        &default_mods(super::solo::online()),
         &player_off(),
         installed,
         &enabled(),
@@ -3609,17 +3631,23 @@ fn multi_view() -> Value {
 
 /// The Mods tab: every mod of the catalogue and what the player has of it.
 pub(crate) fn view() -> Value {
+    // The single-player launcher shows no online (solo.rs): no MurCHAT, server or reports panel,
+    // and the online mod only where it is already installed.
+    let online = super::solo::online();
     refresh_latest();
     let on = enabled();
-    let latest = LATEST
+    let looked: Option<BTreeMap<String, String>> = LATEST
         .lock()
         .unwrap()
         .as_ref()
-        .map(|(_, tags)| tags.clone())
-        .unwrap_or_default();
+        .map(|(_, tags)| tags.clone());
+    // Whether the newest versions were looked up at all: a mod without one then could not be.
+    let checked = looked.is_some();
+    let latest = looked.unwrap_or_default();
     let work = WORK.lock().unwrap().clone();
     let mods: Vec<Value> = CATALOGUE
         .iter()
+        .filter(|def| offered(def.id, online, installed))
         .map(|def| {
             let rec = record(def.id).filter(|_| files_dir(def.id).is_dir());
             let error = match work.get(def.id) {
@@ -3635,6 +3663,7 @@ pub(crate) fn view() -> Value {
                 "network": def.network,
                 "installed": rec.as_ref().map(|r| r.tag.clone()),
                 "latest": latest.get(def.id),
+                "checked": checked,
                 "enabled": on.contains(def.id),
                 "busy": matches!(work.get(def.id), Some(Work::Busy)),
                 "error": error,
@@ -3645,6 +3674,8 @@ pub(crate) fn view() -> Value {
         "mods": mods,
         "build_installed": super::linko::package_dir().is_dir(),
         "multi": multi_view(),
+        // Whether the online panels (MurCHAT, the server, the reports) are shown.
+        "online": online,
         "murchat": super::murchat::view(),
     })
 }
@@ -3689,6 +3720,22 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_player_launcher_without_online_neither_gets_nor_shows_the_online_mod() {
+        assert_eq!(default_mods(true), ["kerosene", MULTI, "modmee", "vise"]);
+        assert_eq!(default_mods(false), ["kerosene", "modmee", "vise"]);
+        let none = |_: &str| false;
+        let multi = |id: &str| id == MULTI;
+        assert!(offered(MULTI, true, none));
+        assert!(!offered(MULTI, false, none));
+        // Installed before: it stays, for its single player (Home's Jason and Lucia).
+        assert!(offered(MULTI, false, multi));
+        assert!(CATALOGUE
+            .iter()
+            .filter(|d| d.id != MULTI)
+            .all(|d| offered(d.id, false, none)));
+    }
 
     #[test]
     fn single_player_starts_without_the_online_mod_and_an_online_start_has_it_back() {

@@ -49,6 +49,8 @@ export function ModsView() {
   const byId = (id: string) => mods?.mods.find((m) => m.id === id)
   const portwatch = usePortwatch()
   const pictureOf = (source: string) => portwatch.view?.mods.find((p) => p.repo.toLowerCase() === repoOf(source))?.picture ?? null
+  // No online panels in the single-player launcher (an older launcher sends no flag: shown).
+  const online = Boolean(mods?.murchat) && mods?.online !== false
   return (
     <div className="h-full overflow-y-auto">
       <div data-tauri-drag-region="deep" className="drag h-12" />
@@ -71,9 +73,9 @@ export function ModsView() {
           </div>
         ) : (
           <>
-            {mods.murchat && <OnlinePanel mods={mods} onChange={setMods} />}
-            {mods.murchat && <ServerPanel mods={mods} onChange={setMods} />}
-            {mods.murchat && <ReportsPanel mods={mods} onChange={setMods} />}
+            {online && <OnlinePanel mods={mods} onChange={setMods} />}
+            {online && <ServerPanel mods={mods} onChange={setMods} />}
+            {online && <ReportsPanel mods={mods} onChange={setMods} />}
             <div className="space-y-3">
               {mods.mods.map((m) => (
                 <ModCard key={m.id} mod={m} picture={pictureOf(m.source)} names={(ids) => ids.map((id) => byId(id)?.name ?? id).join(", ")} act={act} />
@@ -93,6 +95,8 @@ function ModCard({ mod, picture, names, act }: { mod: ModView; picture: string |
   const tested = TESTED[mod.id]
   const [confirming, setConfirming] = useState(false)
   const update = mod.installed && mod.latest && mod.latest !== mod.installed ? mod.latest : null
+  const newest = Boolean(mod.installed && mod.latest && mod.latest === mod.installed)
+  const unchecked = Boolean(mod.installed && !mod.latest && mod.checked && !mod.busy)
   return (
     <section className={cn("rounded-lg border border-line bg-fill-1 p-4", mod.enabled && "border-accent/40")} aria-label={t(`mods.items.${id}.title`)}>
       <div className="flex items-start gap-4">
@@ -106,12 +110,15 @@ function ModCard({ mod, picture, names, act }: { mod: ModView; picture: string |
               </span>
             )}
             {mod.installed && <span className="text-caption font-normal text-fg-3">{t("mods.card.version", { tag: mod.installed })}</span>}
+            {newest && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-caption font-medium text-ok">{t("mods.card.newest")}</span>}
+            {update && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-caption font-medium text-accent-fg">{t("mods.card.newer", { tag: update })}</span>}
           </h2>
           <p className="text-secondary text-fg-2">{t(`mods.items.${id}.what`)}</p>
           <p className="text-secondary text-fg-3">{t(`mods.items.${id}.keys`)}</p>
           <p className="text-secondary text-fg-3">{t(`mods.items.${id}.note`)}</p>
           {mod.requires.length > 0 && <p className="text-secondary text-fg-3">{t("mods.card.needs", { names: names(mod.requires) })}</p>}
           {tested && <p className="text-caption text-fg-3">{t("mods.card.tested", { yes: tested[0], n: tested[1] })}</p>}
+          {unchecked && <p className="text-caption text-fg-3">{t("mods.card.unchecked")}</p>}
           {mod.error && <p className="text-secondary text-bad">{mod.error}</p>}
         </div>
         {mod.installed && (
