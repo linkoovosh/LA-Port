@@ -1,5 +1,23 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.1: VODKA 0.8.1 inside; a first start that is not cut short; frame generation on RTX 20 and 30 again.**
+> - The base is VODKA 0.8.1 now: its crash fixes (a pool of draw records running out, compute work over D3D12's
+>   limit, textures evicted in batches on long drives, ray tracing kept off unfinished structures), its CPU and
+>   video-memory pass, black ground on AMD RDNA, reflections and distant street lights, native DLSS frame generation
+>   on RTX 50 and 2x on RTX 40. LinkoArts' menu, controls and panels are as they were.
+> - Our measurement (RTX 4060 8 GB, Ryzen 5 7500F, 1080p, DLSS Performance, no cap, no frame generation), the same
+>   walk from the same save: 43 fps against 38 on the new base of 0.49.0 and 33 in 0.48.36; the 99th percentile frame
+>   33 ms against 36 and 47.
+> - The first start of a build the PC has not played yet is no longer ended by the game's own watchdog while shaders
+>   are prepared (an RTX 5070 Ti laptop's first starts of 0.49.0 ended after a minute without a frame).
+> - Frame generation on an RTX 20 or 30: FSR's. 0.49.0 looked for AMD's FidelityFX runtime only where the launcher
+>   pointed, which it did not do on NVIDIA cards; the build now finds it beside itself and in the launcher's folder.
+> - A settings.ini kept from 0.48 is read without warnings: larp's own frame generation (mvfg) and DittoSR are read
+>   as the default, 5x and 6x as 4x, and options this base does not have are passed over.
+> - MFG Unlocker: the DLL chosen in the launcher is loaded (0.49.0 looked for a file named «1»).
+> - The log says, every 30 s, how much of the PC the driver's background shader compiling takes, while it does.
+> - The first start after this update prepares shaders again (about 8 minutes here); the cache is kept.
+
 > **0.49.0: a new base, VODKA 0.7.7: more frames and fewer hitches. For single player; RP on this build is still being finished.**
 > - The build is rebuilt on [VODKA](https://github.com/skuza-oss/vodka) 0.7.7 (skuza's fork of larp) with all of
 >   LinkoArts on top: our F10 menu, keyboard-and-mouse controls, the frame counter and the panels, Linkomods, Home.
@@ -600,6 +618,24 @@
 ---
 
 ## Русский
+
+> **0.49.1: внутри VODKA 0.8.1; первый запуск не обрывается; генерация кадров на RTX 20 и 30 снова есть.**
+> - Основа теперь VODKA 0.8.1: её исправления вылетов (кончался пул записей отрисовки, вычисления за пределом D3D12,
+>   выгрузка текстур партиями на долгих поездках, трассировка лучей не берёт недостроенное), её проход по процессору
+>   и видеопамяти, чёрная земля на AMD RDNA, отражения и дальние фонари, нативная генерация кадров DLSS на RTX 50
+>   и 2x на RTX 40. Меню, управление и панели LinkoArts — как были.
+> - Наш замер (RTX 4060 8 ГБ, Ryzen 5 7500F, 1080p, DLSS «Производительность», без ограничения и без генерации),
+>   одна и та же прогулка с одного сейва: 43 кадра/с против 38 на новой основе 0.49.0 и 33 в 0.48.36; 99-й
+>   процентиль кадра 33 мс против 36 и 47.
+> - Первый запуск сборки, которую ПК ещё не запускал, больше не обрывает сторож самой игры, пока готовятся шейдеры
+>   (у ноутбука с RTX 5070 Ti первые запуски 0.49.0 обрывались после минуты без кадра).
+> - Генерация кадров на RTX 20 и 30 — от FSR. 0.49.0 искала рантайм AMD FidelityFX только там, куда указывал лаунчер,
+>   а на картах NVIDIA он не указывал; теперь сборка находит его рядом с собой и в папке лаунчера.
+> - settings.ini из 0.48 читается без предупреждений: собственная генерация larp (mvfg) и DittoSR — как «по
+>   умолчанию», 5x и 6x — как 4x, настройки, которых в основе нет, пропускаются.
+> - MFG Unlocker: загружается DLL, выбранная в лаунчере (0.49.0 искала файл с именем «1»).
+> - В журнале раз в 30 с — сколько ПК занимает фоновая перекомпиляция шейдеров драйвером, пока она идёт.
+> - Первый запуск после обновления снова готовит шейдеры (у нас около 8 минут); кэш сохраняется.
 
 > **0.49.0: новая основа, VODKA 0.7.7: кадров больше, рывков меньше. Для одиночной игры; РП на этой сборке ещё доделывается.**
 > - Сборка пересобрана на [VODKA](https://github.com/skuza-oss/vodka) 0.7.7 (форк larp от skuza), сверху — всё от

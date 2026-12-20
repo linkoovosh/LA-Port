@@ -1,14 +1,27 @@
-﻿LinkoArts build 0.49.0 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
+﻿LinkoArts build 0.49.1 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
 =======================================================================
 Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета). Игры и файлов NVIDIA здесь нет.
 
-Основа:   VODKA 0.7.7 (skuza) - https://github.com/skuza-oss/vodka, коммит 6a4f304a7 (main от 17.12.2026).
+Основа:   VODKA 0.8.1 (skuza) - https://github.com/skuza-oss/vodka, коммит da4549a76 (тег v0.8.1, 19.12.2026);
+          в 0.49.0 - VODKA 0.7.7, коммит 6a4f304a7.
           VODKA - форк larp (Community Enhanced Fork, https://github.com/larpcity/larp), GPL-3.0-or-later.
           До 0.48.36 включительно основой был сам larp (CNF build): в 0.48 - main 8a86de912 и PR, названные
           в заметках к тем билдам; их исходники - в теге v0.48.36 и в истории ветки larp.
-Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.0 - основа вместе с
+Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.1 - основа вместе с
           местными правками. Снимок исходников - sources\LinkoArts-build-<коммит>.zip.
-Правки отдельно от основы: git diff 6a4f304a7 v0.49.0
+Правки отдельно от основы: git diff da4549a76 v0.49.1
+
+БИЛД 0.49.1 - VODKA 0.8.1:
+- основа VODKA 0.8.1 влита целиком, кроме её собственных меню F10, панели F9, советчика и управления
+  (у LinkoArts свои): исправления вылетов, проход по процессору и видеопамяти, AMD RDNA, отражения,
+  нативная генерация DLSS на RTX 50 и 2x на RTX 40.
+- LARP_TITLE_WATCHDOG=0 (лаунчер ставит его для ещё не прогретой сборки) снова велит сторожу игры
+  выйти, как в 0.48: первый запуск не обрывается на +0x2215c35 / +0x23cf683.
+- FSR находит рантайм AMD FidelityFX без LARP_FSR_PATH: runner\fidelityfx и
+  %LOCALAPPDATA%\VIctory\amd-fidelityfx\<версия>; генерация кадров на RTX 20/30.
+- settings.ini из 0.48: mvfg/ditto/dittosr -> default, 5x/6x -> 4x, неизвестные ключи 0.48 без предупреждений.
+- MFG Unlocker: LARP_MFG_UNLOCKER=1 берёт DLL из LARP_MFG_UNLOCKER_DLL.
+- строка журнала о нагрузке «D3D Background Thread» раз в 30 с; журнал сохранений в F10.
 
 БИЛД 0.49.0 - новая основа:
 - сборка пересобрана на VODKA 0.7.7; поверх неё перенесено всё от LinkoArts: меню F10 и его настройки,

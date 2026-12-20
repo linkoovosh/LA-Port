@@ -20,7 +20,7 @@
 
 | Что | Версия | Главное |
 |---|---|---|
-| **LinkoArts build** | **0.49.0** | Новая основа — VODKA 0.7.7: на RTX 4060 в нашем замере на прогулке 38 кадров/с против 33 в 0.48.36 и вдвое меньше рывков, видеопамяти нужно примерно на 0,8 ГБ меньше; меню F10, управление и панели — наши, как раньше. Первый запуск после обновления готовит шейдеры 8–10 минут |
+| **LinkoArts build** | **0.49.1** | Основа — VODKA 0.8.1: на нашей прогулке 43 кадра/с против 38 в 0.49.0 и 33 в 0.48.36; первый запуск больше не обрывается сторожем игры; генерация кадров на RTX 20/30 (FSR); старые настройки 0.48 читаются без ошибок |
 | **LinkoArts Launcher** | **0.7.7** | перепутанные клавиши из старых билдов возвращаются к Classic PC (копия файла сохраняется); своё окно для зависания на старте; с 0.7.6 — журналы с концом, предупреждение о сборке шейдеров при первом запуске, проверка процессора; с 0.7.5: журналы игр и отчёты о вылетах разработчику по одному согласию; узнаёт вылет `+0x2279daa` (не хватило памяти под подгрузку); после потери видеокарты включает DRED; без ошибки «Warm-up failed»; ViceMon 1.1; переключатели «Строка статуса» и «Ники над игроками»; честно пишет, если видеокарта не подходит; скачивает с сервера MurCHAT, если GitHub не открывается |
 | **Kerosene Multi** (версия LinkoArts) | **1.1.1-linkoarts.1** | лобби — в F10 → Linkomods → «Пати», ники игроков над головой, плавное движение игроков, машины видно, приглашения через MurCHAT |
 
@@ -109,7 +109,7 @@
 **LinkoArts build** runs the Xbox version of the game on Windows from **your own game files**, on top of
 [VODKA](https://github.com/skuza-oss/vodka) (skuza's fork of [larp (LarpCity)](https://github.com/larpcity/larp)), with LinkoArts' fixes and its own **LinkoArts Launcher**, which
 picks settings for your PC, installs mods in one click, links to MurCHAT for online play and updates itself
-(from a signed mirror on the MurCHAT server when GitHub cannot be reached). Latest: build **0.49.0**, launcher **0.8.1**.
+(from a signed mirror on the MurCHAT server when GitHub cannot be reached). Latest: build **0.49.1**, launcher **0.8.1**.
 Get the launcher from [the latest release](https://github.com/linkoovosh/LinkoArts-build/releases/latest), point it at
 your own copy of the game, press Install, then Play. Needs an NVIDIA RTX 20+ or AMD RX 6000+ card (Intel Arc A series does not fit);
 GTX 10-series, RX 400–5000, Vega and Intel integrated graphics lack mesh shaders and cannot run it.
