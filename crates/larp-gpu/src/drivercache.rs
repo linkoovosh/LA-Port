@@ -390,11 +390,10 @@ fn asked() -> Option<Schedule> {
 }
 
 pub(crate) fn warm_at_startup() {
-    // LinkoArts 0.49.4: the startup warm-map also takes the views out of the working set; only
-    // when the trimmer is asked for.
-    if asked().is_none() {
-        return;
-    }
+    // LinkoArts 0.49.8: the warm-map (one probe pipeline, so that the driver maps its cache
+    // before the startup's pipelines) runs in every run again, as before 0.49.4; taking the views
+    // out of the working set stays with the trimmer, when `LARP_DRIVER_CACHE_TRIM` asks for it.
+    let trim = asked().is_some();
     let started = Instant::now();
     let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut views = find();
@@ -408,12 +407,12 @@ pub(crate) fn warm_at_startup() {
     }
     done.retain(|view| views.contains(view));
     let fresh: Vec<_> = views.iter().filter(|v| !done.contains(v)).collect();
-    let skipped = trim_views(&mut done, &fresh, false, take_out);
-    let mapped = !needs_probe(&done);
+    let skipped = if trim { trim_views(&mut done, &fresh, false, take_out) } else { 0 };
+    let mapped = if trim { !needs_probe(&done) } else { !needs_probe(&views) };
     WARM_MAPPED.store(mapped, Ordering::Relaxed);
     tracing::info!(
         forced, status, views = views.len(), mapped_mb = last_mapped_mb(), warm_mapped = mapped,
-        skipped, elapsed_ms = started.elapsed().as_millis(),
+        skipped, trimmed = trim, elapsed_ms = started.elapsed().as_millis(),
         "driver shader cache: startup warm-map"
     );
 }
