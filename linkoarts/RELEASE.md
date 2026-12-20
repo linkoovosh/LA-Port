@@ -2,7 +2,8 @@
 
 > **0.49.2: two crashes at the start fixed.**
 > - A crash a few seconds into the start on some PCs (an RTX 5070 Ti laptop: every start of 0.49.0 and 0.49.1): the
->   memory allocator's «commit pages on demand», which the new base turned on, is off again, as in 0.48.
+>   memory allocator's settings the new base changed («commit pages on demand», a faster purge) are back to 0.48's.
+>   Crashes inside the allocator and the shader translator seen on 0.49.0 come from the same allocator.
 > - A start on «Series X» chosen in F10 that crashes before the world (an RTX 5070) makes the next starts Series S,
 >   said in the log, until Series X is chosen in F10 again.
 > - The log says when the game waits at its start screen for a key with every shader made, so that is not taken for
@@ -630,8 +631,8 @@
 
 > **0.49.2: исправлены два вылета на старте.**
 > - Вылет через несколько секунд после запуска на некоторых ПК (ноутбук с RTX 5070 Ti: каждый запуск 0.49.0 и
->   0.49.1): у распределителя памяти снова выключено «выделение страниц по требованию», которое включила новая
->   основа, как было в 0.48.
+>   0.49.1): настройки распределителя памяти, которые поменяла новая основа («выделение страниц по требованию» и
+>   быстрый возврат памяти), снова как в 0.48. Туда же — вылеты внутри распределителя и переводчика шейдеров на 0.49.0.
 > - Если запуск на «Series X», выбранной в F10, падает до появления мира (RTX 5070), следующие запуски идут на
 >   Series S — это пишется в журнал, — пока Series X не выбрана в F10 снова.
 > - Журнал пишет, когда игра со всеми готовыми шейдерами ждёт нажатия на заставке, чтобы это не путали с загрузкой.
