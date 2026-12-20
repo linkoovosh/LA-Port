@@ -1577,7 +1577,7 @@ mod tests {
         // Shown as written: numbers, sizes, ratios and the techniques' own names.
         let plain = |t: &str| {
             t.chars().all(|c| c.is_ascii_digit() || "+-./%x".contains(c))
-                || matches!(t, "dlss" | "fsr" | "xess" | "rcas" | "cas")
+                || matches!(t, "dlss" | "fsr" | "xess" | "rcas" | "cas" | "nis")
         };
         for s in SETTINGS {
             if s.target == Target::Language {
