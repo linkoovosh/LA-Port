@@ -58,16 +58,11 @@ pub(crate) use menu::{SWALLOW_MAX, Swallow};
 /// (37 players) held at 30 frames a second, cards that make more among them (a 5070, a 4070 Ti
 /// SUPER, a 5060 Ti), and none of 107 with 60. A cap chosen in F10 or `LARP_FRAME_RATE` wins.
 fn linko_default(key: &str) -> Option<f64> {
-    match key {
-        "frame_rate" => Some(60.0),
-        // The output size: the primary display's desktop size, where it is
-        // one of the option's sizes (else the title's own).
-        "resolution" => desktop_output().map(|(w, h)| size(w, h)),
-        _ => None,
-    }
+    (key == "frame_rate").then_some(60.0)
 }
 
-/// The primary display's desktop size, if the Resolution option offers it.
+/// The primary display's desktop size, if the Resolution option offers it: the menu lists it
+/// first, marked. Only a choice: left at default the output size is the title's own, as before.
 fn desktop_output() -> Option<(u32, u32)> {
     larp_gpu::monitor::desktop().filter(|&(w, h)| larp_game::settings::output_choice(&format!("{w}x{h}")).is_some())
 }
@@ -820,7 +815,21 @@ fn layer_value_in(text: &str, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod layer_tests {
-    use super::{LAYER_KEYS, SETTINGS, file, layer_value, layer_value_in, menu_value};
+    use super::{LAYER_KEYS, SETTINGS, file, layer_value, layer_value_in, menu_value, output_given};
+
+    /// Left at default the output size is the title's own (1920x1080 on Series S, as before):
+    /// nothing is asked for, whatever the desktop is; the variable goes before the file.
+    #[test]
+    fn the_output_size_left_at_default_is_the_titles_own() {
+        assert_eq!(super::linko_default("resolution"), None);
+        assert_eq!(output_given(None, None), None);
+        assert_eq!(output_given(None, Some("[picture]\nresolution = default\n")), None);
+        assert_eq!(output_given(None, Some("[picture]\ngamma = default\n")), None);
+        assert_eq!(output_given(None, Some("[picture]\nresolution = 2560x1440\n")), Some((2560, 1440)));
+        assert_eq!(output_given(Some("1280x720"), Some("[picture]\nresolution = 2560x1440\n")), Some((1280, 720)));
+        assert_eq!(output_given(Some("1234x567"), Some("resolution = 2560x1440\n")), Some((2560, 1440)));
+        assert_eq!(output_given(None, Some("resolution = 1234x567\n")), None);
+    }
 
     // (The keys here are this base's: `pipeline_cache_dir`, which LinkoArts' tests used, is not
     // one of them, as nothing of this base reads such a folder.)
@@ -1164,9 +1173,8 @@ fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
     });
 }
 
-/// The output size this run asks for: the environment's, else the file's,
-/// else the desktop's ([`linko_default`]); `None` where the title keeps its
-/// own saved one. Known from [`load`] on.
+/// The output size this run asks for: the environment's, else the file's;
+/// `None` where the title keeps its own saved one. Known from [`load`] on.
 pub fn output_size() -> Option<(u32, u32)> {
     let guard = state();
     let s = guard.as_ref()?;
@@ -1176,15 +1184,19 @@ pub fn output_size() -> Option<(u32, u32)> {
 
 /// [`output_size`] before the settings are loaded, from the settings file at
 /// `settings`: for `apps/larp`'s any-resolution patches, which start before
-/// the title. The same order: the variable's size, the file's, the desktop's.
+/// the title. The same order: the variable's size, then the file's.
 pub fn start_output_size(settings: &Path) -> Option<(u32, u32)> {
     let def = definitions().find(|s| matches!(s.target, Target::OutputSize { .. }))?;
     let from_env = def.env.and_then(|var| std::env::var(var).ok());
-    let from_file = || read_text(settings).ok().and_then(|text| layer_value_in(&text, def.key));
-    from_env
-        .and_then(|t| larp_game::settings::output_choice(&t))
+    output_given(from_env.as_deref(), read_text(settings).ok().as_deref())
+}
+
+/// The output size given by the variable's text, else by the settings file's `text`; `None`
+/// (the title's own) for neither, `default` or a size the option does not have.
+fn output_given(env: Option<&str>, text: Option<&str>) -> Option<(u32, u32)> {
+    let from_file = || text.and_then(|t| layer_value_in(t, "resolution"));
+    env.and_then(larp_game::settings::output_choice)
         .or_else(|| from_file().and_then(|t| larp_game::settings::output_choice(&t)))
-        .or_else(|| linko_default(def.key).map(size_of))
 }
 
 /// Whether this run keeps one of the title's screen effects (the variable's value, else the
