@@ -5,6 +5,8 @@
 >   loader finds them), not only through the list the launcher writes when you press Play.
 > - RP character creator, Clothes step: a picked «Look N» counts as a whole outfit, so Next no longer asks for a top,
 >   bottoms and shoes and new players get into the world.
+> - RP places on the map are named («Hospital», «Hotel», the server's names): the game's text labels look up our words for
+>   the online mod's marks.
 
 > **0.49.8: the game's own monitor in F10, and one crash guarded.**
 > - F10 → Resolution lists the sizes of the monitor the game's window is on (the primary one before the window
@@ -676,6 +678,7 @@
 >   только через список, который лаунчер пишет при «Играть».
 > - Редактор персонажа РП, шаг «Одежда»: выбранный «Образ N» считается полным комплектом — «Далее» больше не требует
 >   верх, низ и обувь, и новый игрок попадает в мир.
+> - Места РП на карте подписаны («Больница», «Отель», названия с сервера): игра берёт для меток онлайн-мода наши слова.
 
 > **0.49.8: монитор игры в F10 и защита от одного вылета.**
 > - F10 → «Разрешение» показывает размеры того монитора, где стоит окно игры (до появления окна — основного): игра на
