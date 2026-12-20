@@ -813,6 +813,10 @@ mod layer_tests {
     }
 }
 
+/// LinkoArts: beside the settings file, the mark of the console's start (`vodka::run`'s
+/// `console_fallback`): a Series X start under way, or Series S in its place after one crashed.
+pub const CONSOLE_MARK: &str = "linkoarts-console-start.txt";
+
 /// The console chosen in the settings menu for the next start: true for
 /// Series S, false for Series X, none if not chosen.
 pub fn chosen_console(settings: &Path) -> Option<bool> {

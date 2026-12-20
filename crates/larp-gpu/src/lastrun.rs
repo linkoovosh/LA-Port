@@ -405,6 +405,28 @@ pub fn in_world() {
         return;
     }
     update(|o| o.in_world = true);
+    if let Some(file) = GONE_IN_WORLD.get() {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// LinkoArts: a file to remove once the run reaches the world ([`remove_in_world`]).
+static GONE_IN_WORLD: OnceLock<PathBuf> = OnceLock::new();
+
+/// LinkoArts: `file` is removed when this run shows the world (the console's start mark,
+/// `vodka::run`).
+pub fn remove_in_world(file: PathBuf) {
+    let _ = GONE_IN_WORLD.set(file);
+}
+
+/// LinkoArts: whether the run before, by its file in the cache folder `cache_dir`, ended in an
+/// unhandled exception before it showed the world. Read before the game's device is made (the
+/// console is chosen first), from the file as the run before left it.
+pub fn crashed_before_world_in(cache_dir: &std::path::Path) -> bool {
+    std::fs::read_to_string(cache_dir.join(FILE))
+        .ok()
+        .and_then(|text| Outcome::parse(&text))
+        .is_some_and(|o| o.crashed && !o.in_world)
 }
 
 /// The host device is found removed: whether pipelines were being made, whether the GPU timeout

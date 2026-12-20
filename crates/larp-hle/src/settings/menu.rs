@@ -301,6 +301,11 @@ pub(super) fn switch_console(s: &mut State) {
     let to = !series_s(s);
     set_value(s, "console", Some(if to { "series-s" } else { "series-x" }));
     println!("settings       menu: console at the next start -> {}", if to { "Series S" } else { "Series X" });
+    // LinkoArts: Series X chosen again is tried again (`super::CONSOLE_MARK`).
+    if !to {
+        let mark = crate::runtime::title().settings_file().with_file_name(super::CONSOLE_MARK);
+        let _ = std::fs::remove_file(mark);
+    }
 }
 
 /// The other style, kept in its file.

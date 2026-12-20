@@ -122,6 +122,32 @@ pub fn run(
     let chosen = larp_hle::settings::chosen_console(&larp_hle::runtime::title().settings_file());
     larp_hle::settings::console_from_command_line(console.is_some());
     let console = console.unwrap_or(if chosen == Some(true) { Console::SeriesS } else { Console::SeriesX });
+    // LinkoArts: a Series X start that crashed before the world makes the starts after it Series S,
+    // until Series X is chosen again in F10 (`console_fallback`).
+    let mark = larp_hle::runtime::title().settings_file().with_file_name(larp_hle::settings::CONSOLE_MARK);
+    let console = match console_fallback(
+        matches!(console, Console::SeriesX),
+        std::fs::read_to_string(&mark).ok().as_deref(),
+        larp_gpu::lastrun::crashed_before_world_in(&cfg.cache_dir),
+    ) {
+        ConsoleStart::AsChosen => console,
+        ConsoleStart::Mark => {
+            let _ = std::fs::write(&mark, "series-x started\n");
+            larp_gpu::lastrun::remove_in_world(mark.clone());
+            console
+        }
+        ConsoleStart::SeriesS { first } => {
+            if first {
+                let _ = std::fs::write(&mark, "series-s: the last Series X start crashed before the world\n");
+            }
+            println!(
+                "console        Series S in place of Series X: a Series X start crashed before the world \
+                 (choose Series X in F10 again to try it; {})",
+                mark.display()
+            );
+            Console::SeriesS
+        }
+    };
     larp_hle::console::set(match console {
         Console::SeriesX => larp_hle::console::Console::SeriesX,
         Console::SeriesS => larp_hle::console::Console::SeriesS,
@@ -1090,3 +1116,46 @@ fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) -> Option<QuietTitleWa
     }
 }
 
+/// LinkoArts: what a start does about the console: as chosen; as chosen with the mark that a
+/// Series X start is under way (removed when the run reaches the world,
+/// `larp_gpu::lastrun::remove_in_world`); or Series S in its place. An RTX 5070's starts of 0.49.1
+/// after F10's Series X ended in the title's own breakpoint at Game Init (+0x31f50), one after
+/// the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConsoleStart {
+    AsChosen,
+    Mark,
+    SeriesS { first: bool },
+}
+
+/// `series_x`: the console this start would be; `mark`: the mark's text, if there is one;
+/// `crashed_before_world`: the run before ended in an unhandled exception before the world.
+fn console_fallback(series_x: bool, mark: Option<&str>, crashed_before_world: bool) -> ConsoleStart {
+    if !series_x {
+        return ConsoleStart::AsChosen;
+    }
+    match mark.map(str::trim) {
+        Some(m) if m.starts_with("series-s") => ConsoleStart::SeriesS { first: false },
+        Some(m) if m.starts_with("series-x") && crashed_before_world => ConsoleStart::SeriesS { first: true },
+        _ => ConsoleStart::Mark,
+    }
+}
+
+#[cfg(test)]
+mod console_fallback_tests {
+    use super::{ConsoleStart, console_fallback};
+
+    #[test]
+    fn a_series_x_start_that_crashed_before_the_world_makes_the_next_ones_series_s() {
+        // Series S chosen: nothing to do, whatever the mark.
+        assert_eq!(console_fallback(false, Some("series-s"), true), ConsoleStart::AsChosen);
+        // Series X, no mark: marked.
+        assert_eq!(console_fallback(true, None, true), ConsoleStart::Mark);
+        // Series X marked, and that run crashed before the world: Series S from now on.
+        assert_eq!(console_fallback(true, Some("series-x started"), true), ConsoleStart::SeriesS { first: true });
+        // Series X marked, but that run ended otherwise (closed at the title): marked again.
+        assert_eq!(console_fallback(true, Some("series-x started"), false), ConsoleStart::Mark);
+        // Already falling back: stays Series S, even after a good Series S run.
+        assert_eq!(console_fallback(true, Some("series-s: why"), false), ConsoleStart::SeriesS { first: false });
+    }
+}
