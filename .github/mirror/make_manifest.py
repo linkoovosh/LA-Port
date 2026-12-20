@@ -44,7 +44,7 @@ ITEMS = [
 # version was played with the build (the owner's word of 20 Dec 2026).
 TESTED = {
     "v0.49": {
-        "kerosene-solo": "v0.11.1-alpha",
+        "kerosene-solo": "v0.14.1-alpha",
         "vise": "v0.9.1",
         "modmee": "v0.41.1",
         "protagonist-swap": "alpha-2.3",
