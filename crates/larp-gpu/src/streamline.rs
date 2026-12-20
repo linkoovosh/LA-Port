@@ -421,7 +421,7 @@ pub(crate) fn init(device: &ID3D12Device) {
 pub(crate) fn load_mfg_unlocker() {
     static LOAD: std::sync::Once = std::sync::Once::new();
     LOAD.call_once(|| {
-        let Some(path) = std::env::var_os("LARP_MFG_UNLOCKER").filter(|p| !p.is_empty()) else { return };
+        let Some(path) = mfg_unlocker_path() else { return };
         if dlss_int8_wanted() && dlss_int8_fg() {
             tracing::info!(
                 "MFG Unlocker: not loaded; DLSS INT8 provides frame generation (the two crash together; LARP_DLSS_INT8_FG)"
@@ -503,8 +503,41 @@ fn dlss_int8_fg() -> bool {
     match std::env::var("LARP_DLSS_INT8_FG").as_deref().map(str::trim) {
         Ok("1") => true,
         Ok("0") => false,
-        _ => std::env::var_os("LARP_MFG_UNLOCKER").is_some_and(|p| !p.is_empty()),
+        _ => mfg_unlocker_path().is_some(),
     }
+}
+
+/// LinkoArts: the MFG Unlocker's DLL asked for, as [`unlocker_path_of`] reads the variables.
+fn mfg_unlocker_path() -> Option<std::ffi::OsString> {
+    unlocker_path_of(std::env::var_os("LARP_MFG_UNLOCKER"), std::env::var_os("LARP_MFG_UNLOCKER_DLL"))
+}
+
+/// The DLL to load from `LARP_MFG_UNLOCKER` and `LARP_MFG_UNLOCKER_DLL`. LinkoArts Launcher
+/// (0.8.x) sets the first to `1` and names the DLL in the second; 0.49.0 took the `1` for the
+/// path (`runner\1`, error 126). A switch (`1`, `on`, `true`, `yes`) takes the second variable;
+/// `0`, `off`, `false`, `no` or nothing loads none; any other value is the path itself, as before.
+fn unlocker_path_of(switch: Option<std::ffi::OsString>, dll: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    let switch = switch.filter(|v| !v.is_empty())?;
+    let text = switch.to_string_lossy().trim().to_ascii_lowercase();
+    match text.as_str() {
+        "0" | "off" | "false" | "no" => None,
+        "1" | "on" | "true" | "yes" => dll.filter(|d| !d.to_string_lossy().trim().is_empty()),
+        _ => Some(switch),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_launchers_switch_takes_the_dll_from_its_own_variable() {
+    use std::ffi::OsString;
+    let s = |v: &str| Some(OsString::from(v));
+    assert_eq!(unlocker_path_of(s("1"), s(r"C:\mfg\winmm.dll")), s(r"C:\mfg\winmm.dll"));
+    assert_eq!(unlocker_path_of(s(" On "), s(r"C:\mfg\winmm.dll")), s(r"C:\mfg\winmm.dll"));
+    assert_eq!(unlocker_path_of(s("1"), None), None, "a switch without a DLL loads none");
+    assert_eq!(unlocker_path_of(s("1"), s("  ")), None);
+    assert_eq!(unlocker_path_of(s("0"), s(r"C:\mfg\winmm.dll")), None);
+    assert_eq!(unlocker_path_of(None, s(r"C:\mfg\winmm.dll")), None);
+    assert_eq!(unlocker_path_of(s(r"D:\x\unlock.dll"), None), s(r"D:\x\unlock.dll"), "a path is a path");
 }
 
 /// Whether `LARP_DLSS_INT8` asks for a mode (the proxy will be loaded).
