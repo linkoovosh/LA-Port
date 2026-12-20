@@ -8,8 +8,13 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Their description, as the runtime names them.
+/// The start of their description: the runtime numbers them ("D3D Background Thread 4").
 const NAME: &str = "D3D Background Thread";
+
+/// Whether a thread's description is one of theirs.
+fn is_theirs(description: &str) -> bool {
+    description.starts_with(NAME)
+}
 
 /// How often their time is read and, when it is worth it, said.
 const EVERY: Duration = Duration::from_secs(30);
@@ -107,7 +112,7 @@ fn read() -> Vec<(u32, u64)> {
                         let len = (0..).take_while(|&i| *text.add(i) != 0).count();
                         let name = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
                         LocalFree(text.cast());
-                        if name == NAME {
+                        if is_theirs(&name) {
                             let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
                             let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
                             if GetThreadTimes(thread, &mut made, &mut ended, &mut kernel, &mut user) != 0 {
@@ -142,6 +147,14 @@ mod tests {
         // A thread gone since: not counted; none at all: nothing.
         assert_eq!(busy_since(&before, &[(2, 6_000)]), (1, 1_000));
         assert_eq!(busy_since(&[], &[]), (0, 0));
+    }
+
+    #[test]
+    fn the_runtimes_numbered_threads_are_theirs() {
+        assert!(super::is_theirs("D3D Background Thread 4"));
+        assert!(super::is_theirs("D3D Background Thread"));
+        assert!(!super::is_theirs("larp-list-0"));
+        assert!(!super::is_theirs(""));
     }
 
     #[test]
