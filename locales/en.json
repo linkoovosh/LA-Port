@@ -643,7 +643,7 @@
         "setting.fov_third_vehicle.label": "FOV: third person, vehicle",
         "setting.frame_generation.about": "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
         "setting.frame_generation.label": "Frame generation",
-        "setting.frame_generator.about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+        "setting.frame_generator.about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside LinkoArts-VI.exe; takes effect on restart).",
         "setting.frame_generator.label": "Frame generator",
         "setting.frame_rate.about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
         "setting.frame_rate.label": "Frame-rate cap",

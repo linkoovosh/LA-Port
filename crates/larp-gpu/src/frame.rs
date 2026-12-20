@@ -59,9 +59,19 @@ fn sleep_spin_split_by(wait: Duration, margin: Duration) -> (Duration, Duration)
 }
 
 /// Measure actual blocking against the original target, including coarse overshoot.
-fn wait_until(deadline: Instant, mut now: impl FnMut() -> Instant, sleep: impl FnOnce(Duration)) -> (Duration, Duration) {
+fn wait_until(deadline: Instant, now: impl FnMut() -> Instant, sleep: impl FnOnce(Duration)) -> (Duration, Duration) {
+    wait_until_by(deadline, now, sleep, spin_margin())
+}
+
+/// [`wait_until`] with the spun tail `margin` ([`sleep_spin_split_by`]).
+fn wait_until_by(
+    deadline: Instant,
+    mut now: impl FnMut() -> Instant,
+    sleep: impl FnOnce(Duration),
+    margin: Duration,
+) -> (Duration, Duration) {
     let began = now();
-    let (coarse, _) = sleep_spin_split(deadline.saturating_duration_since(began));
+    let (coarse, _) = sleep_spin_split_by(deadline.saturating_duration_since(began), margin);
     if !coarse.is_zero() {
         sleep(coarse);
     }
@@ -476,17 +486,22 @@ mod tests {
             let p = plan(us(8000), us(16000), 0, 0, us(limit), PACED).unwrap();
             assert_eq!(p.hr, hr);
             let now = std::cell::Cell::new(epoch + us(8000 + delay));
-            let (actual, late) = wait_until(epoch + p.target, || {
+            let (actual, late) = wait_until_by(epoch + p.target, || {
                 let t = now.get();
                 now.set(t + us(1));
                 t
-            }, |d| now.set(now.get() + d));
+            }, |d| now.set(now.get() + d), SPIN_MARGIN);
             assert_eq!(actual, us(blocked));
             assert_eq!(late, us(delay).saturating_sub(p.planned));
         }
         let time = std::cell::Cell::new(epoch);
-        assert_eq!(wait_until(epoch + us(8000), || time.get(), |d| time.set(epoch + d + us(2000))),
+        assert_eq!(wait_until_by(epoch + us(8000), || time.get(), |d| time.set(epoch + d + us(2000)), SPIN_MARGIN),
             (us(8500), us(500)));
+        // LinkoArts 0.49.4, sleep only (the default): the whole wait is slept, and the
+        // sleep's own overshoot is the lateness.
+        let time = std::cell::Cell::new(epoch);
+        assert_eq!(wait_until_by(epoch + us(8000), || time.get(), |d| time.set(epoch + d + us(700)), Duration::ZERO),
+            (us(8700), us(700)));
     }
 
     #[test]
