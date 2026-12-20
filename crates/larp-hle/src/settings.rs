@@ -484,6 +484,39 @@ fn note_frame_cap(fps: Option<f64>) {
     larp_gpu::overlay::advisor::note_frame_cap(fps.map(|v| v.round() as u32));
 }
 
+/// LinkoArts 0.49.4: the texture detail where the player chose none (neither settings.ini nor
+/// `LARP_TEXTURE_DETAIL`): one level down on a PC with 16 GB of RAM or less, full above.
+/// On 16 GB, 0.49 at full detail took the PC's memory down to a few hundred MB free and Windows
+/// paged (an i5-11400F with an RTX 3060: freezes); a choice the player made stands.
+fn texture_drop_by_ram() -> u32 {
+    texture_drop_for_ram(crate::modules::dstorage::total_ram_gib())
+}
+
+/// [`texture_drop_by_ram`] for `ram_gib` of RAM (Windows' total, a little under the sticks').
+fn texture_drop_for_ram(ram_gib: Option<u64>) -> u32 {
+    let drop = u32::from(ram_gib.is_some_and(|gib| gib <= 16));
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        if drop > 0 {
+            tracing::info!(
+                ram_gib,
+                "settings: texture detail not chosen; one level down on a PC with 16 GB of RAM or less \
+                 (texture_detail = full in F10 keeps the title's)"
+            );
+        }
+    });
+    drop
+}
+
+#[cfg(test)]
+#[test]
+fn texture_detail_is_one_level_down_by_default_on_16_gb_or_less() {
+    assert_eq!(texture_drop_for_ram(Some(15)), 1);
+    assert_eq!(texture_drop_for_ram(Some(16)), 1);
+    assert_eq!(texture_drop_for_ram(Some(31)), 0);
+    assert_eq!(texture_drop_for_ram(None), 0);
+}
+
 /// Gives the layer the value of one of its own options that takes effect
 /// while the title runs (`None`: its default); nothing for the others.
 fn ours(def: &Setting, value: Option<f64>) {
@@ -510,7 +543,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
-        Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
+        Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.map_or_else(texture_drop_by_ram, |v| v as u32)),
         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
         // Read once, at the first translation; the aim vignette by `apps/larp` through

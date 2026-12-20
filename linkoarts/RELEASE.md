@@ -1,5 +1,14 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.4: fewer freezes and less CPU load on mid-range PCs.**
+> - Defaults back to 0.48.36's where 0.49 cost the CPU more: deferred command lists stay off in a run that starts with
+>   frame generation; the frame-rate cap sleeps instead of spinning its last 1.5 ms; the driver's shader cache is no
+>   longer pushed out of memory; translated shaders are kept after warm-up; background threads are no longer pinned to
+>   the E-cores of 12th–14th gen Intel CPUs. Each has a key for 0.49.3's behaviour (see CHANGES.txt).
+> - On a PC with 16 GB of RAM or less, texture detail defaults to one level down; a choice made in F10 stands.
+> - When less than about 1.2 GB of RAM is free, far textures stream one or two levels coarser (the near ones keep their
+>   detail), so a 16 GB PC at full texture detail no longer runs out of memory and pages (`LARP_RAM_PRESSURE=0` turns it off).
+
 > **0.49.3: F10 in a window of its own.**
 > - F10 is a window over the game in LinkoArts' colours, with the logo beside its title.
 > - A search among the settings: press / or Ctrl+F in F10 and type part of a name.
@@ -632,6 +641,16 @@
 ---
 
 ## Русский
+
+> **0.49.4: меньше фризов и нагрузки на процессор на средних ПК.**
+> - Умолчания, как в 0.48.36, там, где 0.49 нагружала процессор сильнее: отложенные списки выключены в запуске, где
+>   генерация кадров включена с начала; предел кадров спит, а не крутит процессор последние 1,5 мс; кэш шейдеров
+>   драйвера больше не выталкивается из памяти; переведённые шейдеры не сбрасываются после прогрева; фоновые потоки
+>   больше не прибиваются к E-ядрам Intel 12–14 поколений. У каждого есть ключ, возвращающий 0.49.3 (см. CHANGES.txt).
+> - На ПК с 16 ГБ ОЗУ и меньше детализация текстур по умолчанию — на уровень ниже; выбор в F10 остаётся.
+> - Когда свободной оперативной памяти меньше ~1,2 ГБ, дальние текстуры грузятся на 1–2 уровня грубее (ближние как
+>   были): на ПК с 16 ГБ при текстурах «full» память больше не кончается и Windows не уходит в подкачку
+>   (`LARP_RAM_PRESSURE=0` — выключить).
 
 > **0.49.3: F10 в своём окне.**
 > - F10 — окно поверх игры в цветах LinkoArts, с логотипом у заголовка.

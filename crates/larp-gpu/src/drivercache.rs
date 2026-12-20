@@ -137,8 +137,11 @@ enum Schedule {
 }
 
 impl Schedule {
+    /// LinkoArts 0.49.4: unset is off, as in 0.48.36, which had no trimmer. Trimmed views fault
+    /// back in while the driver compiles in the world, a hitch on a PC with little RAM to spare;
+    /// `LARP_DRIVER_CACHE_TRIM=1` (or a schedule) asks for it.
     fn parse(value: Option<&str>) -> Option<Self> {
-        match value.unwrap_or("1").trim() {
+        match value?.trim() {
             "report" => Some(Self::Report),
             "pressure" => Some(Self::Pressure),
             "1" => Some(Self::Automatic),
@@ -270,8 +273,7 @@ fn cache_prefix(nt: &str) -> Option<String> {
 pub(crate) fn start() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
-        let value = std::env::var("LARP_DRIVER_CACHE_TRIM").ok();
-        let Some(schedule) = Schedule::parse(value.as_deref()) else {
+        let Some(schedule) = asked() else {
             return;
         };
         let adaptive = schedule.adaptive(crate::vendor::policy().adaptive_driver_cache);
@@ -382,7 +384,17 @@ fn probe() -> &'static str {
     }
 }
 
+/// The schedule `LARP_DRIVER_CACHE_TRIM` asks for; none when it is unset or off.
+fn asked() -> Option<Schedule> {
+    Schedule::parse(std::env::var("LARP_DRIVER_CACHE_TRIM").ok().as_deref())
+}
+
 pub(crate) fn warm_at_startup() {
+    // LinkoArts 0.49.4: the startup warm-map also takes the views out of the working set; only
+    // when the trimmer is asked for.
+    if asked().is_none() {
+        return;
+    }
     let started = Instant::now();
     let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut views = find();
@@ -926,7 +938,7 @@ mod tests {
 
     #[test]
     fn early_check_preserves_explicit_schedules_and_non_native_paths() {
-        assert_eq!(Schedule::parse(None), Some(Schedule::Automatic));
+        assert_eq!(Schedule::parse(None), None);
         assert_eq!(Schedule::parse(Some(" 1 ")), Some(Schedule::Automatic));
         for schedule in [Schedule::Automatic, Schedule::Pressure] {
             assert!(schedule.adaptive(true));

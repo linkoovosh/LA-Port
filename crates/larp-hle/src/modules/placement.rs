@@ -295,12 +295,16 @@ fn spare_cores(allowed: u64, fast: u64) -> u64 {
     if slow.count_ones() >= 4 && (allowed & fast).count_ones() >= 4 { slow } else { 0 }
 }
 
+/// LinkoArts 0.49.4: off unless `LARP_BG_ECORES=1` (or on/true/yes), as in 0.48.36, where
+/// background work ran on every processor. Pinned to the E-cores (four on an i5-14400F),
+/// streaming and the world's pipeline builds queued up behind each other there and the title
+/// waited on them.
 fn background_ecores_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        !matches!(
-            std::env::var("LARP_BG_ECORES").ok().as_deref().map(str::trim),
-            Some("0" | "off" | "false" | "OFF" | "FALSE")
+        matches!(
+            std::env::var("LARP_BG_ECORES").ok().as_deref().map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+            Some("1" | "on" | "true" | "yes")
         )
     })
 }

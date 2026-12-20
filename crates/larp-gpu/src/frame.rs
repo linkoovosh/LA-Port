@@ -31,14 +31,28 @@ const SIXTIETH: Duration = Duration::from_micros(16_667);
 /// cap frame pacing.
 const SPIN_MARGIN: Duration = Duration::from_micros(1500);
 
+/// LinkoArts 0.49.4: the tail of a frame wait is spun only with `LARP_FRAME_SPIN=1`. By default
+/// the whole wait is a sleep, as in LinkoArts 0.48.36: the spin kept a core busy for the last
+/// 1.5 ms of every paced wait, which a 6-core PC with the title's threads on it misses.
+fn spin_margin() -> Duration {
+    static MARGIN: OnceLock<Duration> = OnceLock::new();
+    *MARGIN.get_or_init(|| {
+        if crate::guards::off_unless_on("LARP_FRAME_SPIN") { SPIN_MARGIN } else { Duration::ZERO }
+    })
+}
+
 /// Splits a wait duration into `(coarse_sleep, spin_tail)`: sleeps up to
-/// [`SPIN_MARGIN`] before the deadline and spins the remaining tail.
+/// [`spin_margin`] before the deadline and spins the remaining tail.
 fn sleep_spin_split(wait: Duration) -> (Duration, Duration) {
+    sleep_spin_split_by(wait, spin_margin())
+}
+
+fn sleep_spin_split_by(wait: Duration, margin: Duration) -> (Duration, Duration) {
     if wait.is_zero() {
         return (Duration::ZERO, Duration::ZERO);
     }
-    if wait > SPIN_MARGIN {
-        (wait - SPIN_MARGIN, SPIN_MARGIN)
+    if wait > margin {
+        (wait - margin, margin)
     } else {
         (Duration::ZERO, wait)
     }
@@ -642,21 +656,21 @@ mod tests {
 
     #[test]
     fn sleep_spin_split_keeps_zero_overhead_and_caps_spin_tail_at_1500us() {
-        assert_eq!(sleep_spin_split(Duration::ZERO), (Duration::ZERO, Duration::ZERO));
+        assert_eq!(sleep_spin_split_by(Duration::ZERO, SPIN_MARGIN), (Duration::ZERO, Duration::ZERO));
         assert_eq!(
-            sleep_spin_split(Duration::from_micros(500)),
+            sleep_spin_split_by(Duration::from_micros(500), SPIN_MARGIN),
             (Duration::ZERO, Duration::from_micros(500))
         );
         assert_eq!(
-            sleep_spin_split(Duration::from_micros(1500)),
+            sleep_spin_split_by(Duration::from_micros(1500), SPIN_MARGIN),
             (Duration::ZERO, Duration::from_micros(1500))
         );
         assert_eq!(
-            sleep_spin_split(Duration::from_micros(1501)),
+            sleep_spin_split_by(Duration::from_micros(1501), SPIN_MARGIN),
             (Duration::from_micros(1), Duration::from_micros(1500))
         );
         assert_eq!(
-            sleep_spin_split(SIXTIETH),
+            sleep_spin_split_by(SIXTIETH, SPIN_MARGIN),
             (Duration::from_micros(16_667 - 1500), Duration::from_micros(1500))
         );
 

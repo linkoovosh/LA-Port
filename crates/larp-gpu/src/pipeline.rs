@@ -156,10 +156,11 @@ pub(crate) fn kept() -> [u64; 4] {
     ]
 }
 
-/// Whether translated DXIL blobs are shed once warmup finishes (default on;
-/// `LARP_SHED_DXIL=0` disables). Ported from DarlingLucia `03ad2d8`.
+/// Whether translated DXIL blobs are shed once warmup finishes. Ported from DarlingLucia
+/// `03ad2d8`. LinkoArts 0.49.4: off unless `LARP_SHED_DXIL=1` (or on/true/yes), as in 0.48.36,
+/// which kept them: a pipeline met late in the world then reads and decodes its DXIL again.
 fn shed_dxil_enabled_from(val: Option<&str>) -> bool {
-    !val.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
+    val.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
 }
 fn shed_dxil_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -1796,7 +1797,7 @@ mod shed_tests {
 
     #[test]
     fn shed_dxil_flag_parser_defaults_on_and_accepts_off_values() {
-        assert!(shed_dxil_enabled_from(None));
+        assert!(!shed_dxil_enabled_from(None));
         assert!(shed_dxil_enabled_from(Some("1")));
         assert!(shed_dxil_enabled_from(Some("true")));
         assert!(!shed_dxil_enabled_from(Some("0")));

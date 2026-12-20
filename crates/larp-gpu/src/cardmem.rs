@@ -543,7 +543,8 @@ pub(crate) fn pressure_tick(frame: u64) {
     let valid_card = pressure_figures(card);
     let next_budget = valid_card
         .and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), f.target(), delta.budget));
-    let card_floor = valid_card.map(|f| f.pressure_floor());
+    let ram_floor = ram_floor(frame);
+    let card_floor = with_ram_floor(valid_card.map(|f| f.pressure_floor()), ram_floor);
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
     if let Some(level) = p.step(Sample { refused: shortage, pool_milli, card_floor }) {
@@ -556,6 +557,7 @@ pub(crate) fn pressure_tick(frame: u64) {
             shortage,
             card_over = card_floor.is_some_and(|floor| floor != 0),
             card_over_budget = card_floor == Some(MOST_PRESSURE),
+            ram_floor,
             "streaming pressure: far streamed textures thinned to level {level} of {MOST_PRESSURE} (0: as the title \
              chooses); the nearest keep their detail longest"
         );
@@ -569,6 +571,74 @@ pub(crate) fn pressure_tick(frame: u64) {
         interval.world.publish();
         summary(level, used, budget, refused, f, interval);
     }
+}
+
+/// LinkoArts 0.49.4: the PC's own memory as a floor for the streaming pressure. On a PC with
+/// 16 GB the title, its streamed textures and the layer's copies can take all but a few hundred
+/// MB of RAM (an i5-11400F with an RTX 3060 at full texture detail: 373 MB free, 20 GB
+/// committed), and Windows then pages: freezes of a second and more. Below [`RAM_LOW_MB`] free
+/// the far textures are thinned one level, below [`RAM_VERY_LOW_MB`] two, by the same steps as
+/// the card's own pressure; the nearest keep their detail. `LARP_RAM_PRESSURE=0` turns it off.
+fn ram_floor(frame: u64) -> u32 {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static FLOOR: AtomicU64 = AtomicU64::new(0);
+    if !*ON.get_or_init(|| crate::guards::on_unless_off("LARP_RAM_PRESSURE")) {
+        return 0;
+    }
+    if frame.is_multiple_of(RAM_LOOK_FRAMES) {
+        if let Some(free_mb) = free_ram_mb() {
+            let floor = ram_floor_for(free_mb);
+            if FLOOR.swap(u64::from(floor), Relaxed) != u64::from(floor) {
+                tracing::info!(
+                    free_mb,
+                    floor,
+                    "PC memory: {free_mb} MB free; far streamed textures held at least at level {floor} \
+                     (LARP_RAM_PRESSURE=0 turns this off)"
+                );
+            }
+        }
+    }
+    FLOOR.load(Relaxed) as u32
+}
+
+/// Frames between two looks at the PC's free memory.
+const RAM_LOOK_FRAMES: u64 = 30;
+/// Free RAM below which the far textures are thinned one level.
+const RAM_LOW_MB: u64 = 1280;
+/// Free RAM below which they are thinned two.
+const RAM_VERY_LOW_MB: u64 = 768;
+
+fn ram_floor_for(free_mb: u64) -> u32 {
+    if free_mb < RAM_VERY_LOW_MB {
+        2
+    } else if free_mb < RAM_LOW_MB {
+        1
+    } else {
+        0
+    }
+}
+
+/// The card's floor with the PC memory's: the higher. A RAM floor of 0 leaves the card's as it
+/// is, so a card without usable figures still reads as one.
+fn with_ram_floor(card: Option<u32>, ram: u32) -> Option<u32> {
+    match (card, ram) {
+        (card, 0) => card,
+        (Some(card), ram) => Some(card.max(ram)),
+        (None, ram) => Some(ram),
+    }
+}
+
+#[cfg(windows)]
+fn free_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut system = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: dwLength names the size of the provided output structure.
+    (unsafe { GlobalMemoryStatusEx(&mut system) } != 0).then_some(system.ullAvailPhys >> 20)
+}
+
+#[cfg(not(windows))]
+fn free_ram_mb() -> Option<u64> {
+    None
 }
 
 /// Free space in the texture heaps the pool's next textures are placed in,
@@ -1003,6 +1073,20 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// LinkoArts 0.49.4: the PC's free memory thins the far textures one level below 1280 MB
+    /// and two below 768 MB, and raises the card's floor without lowering it.
+    #[test]
+    fn little_free_ram_thins_the_far_textures() {
+        assert_eq!(ram_floor_for(373), 2);
+        assert_eq!(ram_floor_for(1000), 1);
+        assert_eq!(ram_floor_for(4096), 0);
+        assert_eq!(with_ram_floor(Some(3), 2), Some(3));
+        assert_eq!(with_ram_floor(Some(0), 2), Some(2));
+        assert_eq!(with_ram_floor(None, 1), Some(1));
+        assert_eq!(with_ram_floor(None, 0), None);
+        assert_eq!(with_ram_floor(Some(0), 0), Some(0));
+    }
 
     mod spare {
         use super::super::*;

@@ -44,7 +44,8 @@
 //!
 //! Size translators against the frame CPU pool and yield to streaming bursts.
 //!
-//! LinkoArts, `LARP_DEFER_LISTS_FG_GATE=1` (off by default): with
+//! LinkoArts, `LARP_DEFER_LISTS_FG_GATE` (on by default since 0.49.4, as in 0.48.36;
+//! `LARP_DEFER_LISTS_FG_GATE=0` turns it off): with
 //! `LARP_DEFER_LISTS` unset, the lists are not written down in a run that
 //! starts with frame generation asked for, and the title's threads translate
 //! while frame generation is turned on later in the run ([`FgGate`]). In
@@ -109,15 +110,16 @@ pub(crate) fn on() -> bool {
         if !enabled {
             return false;
         }
-        // LinkoArts: the frame-generation gate (`LARP_DEFER_LISTS_FG_GATE=1`, off by default).
+        // LinkoArts: the frame-generation gate (`LARP_DEFER_LISTS_FG_GATE`, on by default since
+        // 0.49.4 as in 0.48.36; `=0` turns it off).
         let gate = fg_gate(
-            crate::guards::off_unless_on("LARP_DEFER_LISTS_FG_GATE"),
+            crate::guards::on_unless_off("LARP_DEFER_LISTS_FG_GATE"),
             asked.as_deref(),
             || crate::dlssfg::asked_count() > 0 || crate::xefg::asked_now(),
         );
         if gate == FgGate::OffForRun {
             tracing::info!(
-                "deferred lists: off for this run, frame generation is asked for at the start (LARP_DEFER_LISTS_FG_GATE=1; LARP_DEFER_LISTS=1 keeps them)"
+                "deferred lists: off for this run, frame generation is asked for at the start (LARP_DEFER_LISTS=1 or LARP_DEFER_LISTS_FG_GATE=0 keeps them)"
             );
             return false;
         }
@@ -132,7 +134,7 @@ pub(crate) fn on() -> bool {
         crate::lastrun::deferred_lists();
         if gate == FgGate::Watch {
             tracing::info!(
-                "deferred lists: on, frame generation is off at the start; the title's threads translate while it is turned on (LARP_DEFER_LISTS_FG_GATE=1)"
+                "deferred lists: on, frame generation is off at the start; the title's threads translate while it is turned on (LARP_DEFER_LISTS_FG_GATE=0 keeps ours)"
             );
             let _ = FG_GATE.set(true);
         }
