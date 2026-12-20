@@ -68,6 +68,12 @@ pub(super) struct Place {
     pub(super) pad: bool,
     /// LinkoArts: a lobby code being typed (F10 → Linkomods → Join by code).
     pub(super) typing: Option<String>,
+    /// LinkoArts: what is being looked for (`/` or Ctrl+F opened it): the tabs are then one, of
+    /// the rows whose names have it ([`search_tab`]).
+    pub(super) search: Option<String>,
+    /// The tab shown before the search, and each tab's row and scroll then, to go back to.
+    pub(super) search_from: usize,
+    search_kept: (Vec<usize>, Vec<f32>),
     /// LinkoArts: whose open lobby "Join a friend" points at, among those open now.
     pub(super) join_pick: usize,
     /// LinkoArts: "New lobby": private (0) or public (1).
@@ -464,7 +470,110 @@ fn tabs(s: &State) -> Vec<Tab> {
         t.sections.retain(|s| !s.items.is_empty());
     }
     tabs.retain(|t| !t.sections.is_empty());
-    tabs
+    match s.menu.look.search.as_deref() {
+        Some(q) => vec![search_tab(s, &tabs, q)],
+        None => tabs,
+    }
+}
+
+/// LinkoArts: the name a row is looked for by, for the rows that are settings (not the party,
+/// the friends or the server's pages).
+fn search_label(s: &State, item: Item) -> Option<String> {
+    let key = match item {
+        Item::Opt(o) => return Some(menu::setting_label(s.opts[o].def).to_owned()),
+        Item::KeyBind(i) => return mouse::CONTROLS.get(i).map(|c| key_label(c.key).to_owned()),
+        Item::Style => "look.menu_style.label",
+        Item::Text => "look.text.label",
+        Item::Heap => "look.heap.label",
+        Item::See => "look.see.label",
+        Item::Console => "look.console.label",
+        Item::Export => "look.share.export.label",
+        Item::Import => "look.share.import.label",
+        Item::Recommend => "recommend.row.label",
+        Item::Restart => "look.restart.label",
+        Item::KeyboardDriving => "controls.keyboard_driving.label",
+        _ => return None,
+    };
+    Some(t(key).to_owned())
+}
+
+/// LinkoArts: the search's one tab: for each tab, the rows whose name has `q` (letters' case
+/// aside), under the tab's name. With nothing typed yet, or nothing found, one empty section says
+/// so.
+fn search_tab(s: &State, tabs: &[Tab], q: &str) -> Tab {
+    let q = q.trim().to_lowercase();
+    let mut sections = Vec::new();
+    if !q.is_empty() {
+        for tab in tabs {
+            let items: Vec<Item> = tab
+                .sections
+                .iter()
+                .flat_map(|section| section.items.iter().copied())
+                .filter(|&item| search_label(s, item).is_some_and(|l| l.to_lowercase().contains(&q)))
+                .collect();
+            if !items.is_empty() {
+                sections.push(Section { title: t(tab.name).to_owned(), items });
+            }
+        }
+    }
+    if sections.is_empty() {
+        let key = if q.is_empty() { "look.search.empty" } else { "look.search.none" };
+        sections.push(Section { title: t(key).to_owned(), items: Vec::new() });
+    }
+    Tab { name: "look.search.tab", sections }
+}
+
+/// LinkoArts: `/` or Ctrl+F on the menu's tabs starts a search; while one is open the letters
+/// typed (in the player's keyboard layout) go into it, Backspace takes one back, and Esc (or a
+/// pad's B) ends it, back on the tab it began from. The arrows and Enter still move and pick.
+/// Whether the keys were taken (then the menu does nothing else with them).
+pub(super) fn search_keys(s: &mut State, fresh: &[u8], ctrl: bool, shift: bool, back: bool) -> bool {
+    let Some(mut q) = s.menu.look.search.take() else {
+        let start = fresh.contains(&0xBF) || fresh.contains(&0x6F) || (ctrl && fresh.contains(&0x46));
+        if start {
+            let look = &mut s.menu.look;
+            look.search_from = look.tab;
+            look.search_kept = (std::mem::take(&mut look.row), std::mem::take(&mut look.scroll));
+            look.search = Some(String::new());
+            look.tab = 0;
+            look.choosing = None;
+        }
+        return start;
+    };
+    if back || fresh.contains(&0x1B) {
+        let look = &mut s.menu.look;
+        look.tab = look.search_from;
+        (look.row, look.scroll) = std::mem::take(&mut look.search_kept);
+        look.choosing = None;
+        return true;
+    }
+    let mut took = false;
+    for &vk in fresh {
+        match vk {
+            0x08 => {
+                q.pop();
+                took = true;
+            }
+            // Moving and picking stay the menu's.
+            0x0D | 0x25..=0x28 | 0x09 => {}
+            _ if ctrl => {}
+            _ => {
+                if let Some(c) = hud::typed_char(vk, shift).filter(|c| !c.is_control())
+                    && q.chars().count() < 30
+                {
+                    q.push(c);
+                    took = true;
+                }
+            }
+        }
+    }
+    if took {
+        // A new search: from its first row.
+        s.menu.look.row = vec![0];
+        s.menu.look.scroll = vec![0.0];
+    }
+    s.menu.look.search = Some(q);
+    took
 }
 
 /// LinkoArts: option `o` given the value `to` as it is picked: written and given to the game at
@@ -658,6 +767,10 @@ pub(super) fn act_on(s: &mut State, act: u32) {
         } else if act & BACK != 0 {
             s.menu.look.choosing = None;
         }
+        return;
+    }
+    // A search that found nothing has no rows to move over.
+    if act & (UP | DOWN) != 0 && list.is_empty() {
         return;
     }
     if act & UP != 0 {
@@ -1999,10 +2112,12 @@ fn view(s: &mut State) -> View {
     if tabs[tab].sections.iter().any(|s| s.title == t("look.section.untested")) {
         notes.push(format!("\t{}", t("menu.page_about.untested")));
     }
-    let foot_note = match &s.menu.note {
-        Some(note) => Some(note.clone()),
-        None if pending_any => Some(t("look.pending_restart").to_owned()),
-        None => None,
+    let foot_note = match (&s.menu.look.search, &s.menu.note) {
+        // LinkoArts: while searching, what is typed, and how it ends.
+        (Some(q), _) => Some(larp_core::i18n::format("look.search.typing", &[&q.as_str()])),
+        (None, Some(note)) => Some(note.clone()),
+        (None, None) if pending_any => Some(t("look.pending_restart").to_owned()),
+        (None, None) => None,
     };
     s.menu.look.scroll.resize(tabs.len(), 0.0);
     let layout = ListLayout::new(&lines, picked, s.menu.look.scroll[tab]);
@@ -3826,6 +3941,63 @@ pub(super) mod tests {
         act_on(&mut state, PREV_PAGE);
         let back = view(&mut state);
         assert_eq!((back.picked, back.layout.scroll), (up.picked, up.layout.scroll));
+    }
+
+    fn bare_state() -> State {
+        use crate::settings::{Opt, SETTINGS, file};
+        State {
+            path: Default::default(),
+            file: file::File::parse(""),
+            opts: SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, queued: None, title: None, env: None }).collect(),
+            menu: Default::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        }
+    }
+
+    #[test]
+    fn the_search_shows_the_settings_whose_names_have_the_text_from_every_tab() {
+        let mut state = bare_state();
+        // Somewhere past the first tab, to come back to.
+        act_on(&mut state, NEXT_PAGE);
+        act_on(&mut state, DOWN);
+        let (tab, row) = (state.menu.look.tab, state.menu.look.row.clone());
+        // `/` opens it: one tab, saying to type.
+        assert!(search_keys(&mut state, &[0xBF], false, false, false));
+        let found = tabs(&state);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "look.search.tab");
+        assert!(rows(&found[0]).is_empty());
+        // A setting's name, part of it and in other letters' case, finds that setting.
+        let o = state.opts.len() - 1;
+        let label = menu::setting_label(state.opts[o].def).to_owned();
+        let part: String = label.chars().take(5).collect::<String>().to_uppercase();
+        state.menu.look.search = Some(part.clone());
+        let found = tabs(&state);
+        assert!(rows(&found[0]).contains(&Item::Opt(o)), "{part}");
+        // Every row found has the text in its name, under the name of the tab it is on.
+        for item in rows(&found[0]) {
+            assert!(search_label(&state, item).unwrap().to_lowercase().contains(&part.to_lowercase()));
+        }
+        // Nothing found: the menu still moves, picks and draws.
+        state.menu.look.search = Some("qqqqzzzz".into());
+        for act in [UP, DOWN, LEFT, RIGHT, CONFIRM, NEXT_PAGE] {
+            act_on(&mut state, act);
+        }
+        let v = view(&mut state);
+        assert!(v.foot_note.as_deref().is_some_and(|n| n.contains("qqqqzzzz")));
+        // Backspace takes a letter back.
+        assert!(search_keys(&mut state, &[0x08], false, false, false));
+        assert_eq!(state.menu.look.search.as_deref(), Some("qqqqzzz"));
+        // Esc ends it, back on the tab and the row it began from.
+        assert!(search_keys(&mut state, &[0x1B], false, false, false));
+        assert_eq!(state.menu.look.search, None);
+        assert_eq!((state.menu.look.tab, state.menu.look.row.clone()), (tab, row));
+        // Ctrl+F opens it too; F alone is the menu's (reset the tab).
+        assert!(!search_keys(&mut state, &[0x46], false, false, false));
+        assert!(search_keys(&mut state, &[0x46], true, false, false));
+        assert!(state.menu.look.search.is_some());
     }
 
     #[test]

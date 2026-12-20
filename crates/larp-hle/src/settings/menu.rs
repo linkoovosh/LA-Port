@@ -871,6 +871,29 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
         }
         return true;
     }
+    // LinkoArts: the search among the settings (`/` or Ctrl+F) takes the letters typed while it is
+    // open, and Esc or a pad's B ends it; on the settings' own page only.
+    if s.menu.open
+        && !classic(s)
+        && s.menu.rebind.is_none()
+        && !s.menu.look.player.open
+        && !s.menu.look.greet.open
+        && !s.menu.look.heap.open
+        && !s.menu.look.rp.open
+        && !s.menu.look.platform.open
+        && !s.menu.look.hud.chat_open
+    {
+        let fresh: Vec<u8> = raw_vks.iter().copied().filter(|vk| !before.contains(vk)).collect();
+        let ctrl = raw_vks.iter().any(|vk| matches!(vk, 0x11 | 0xA2 | 0xA3));
+        let shift = raw_vks.iter().any(|vk| matches!(vk, 0x10 | 0xA0 | 0xA1));
+        let back = s.menu.look.search.is_some() && held & !s.menu.held & BACK != 0;
+        if (!fresh.is_empty() || back) && super::look::search_keys(s, &fresh, ctrl, shift, back) {
+            // What the keys would also do in the menu (Esc's closing, a letter's tab) is not done.
+            s.menu.held = held;
+            show(s);
+            return true;
+        }
+    }
     let pressed = held & !s.menu.held;
     s.menu.held = held;
     if pressed & FIRST_PERSON != 0
