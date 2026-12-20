@@ -185,6 +185,9 @@ const _: () = assert!(offset_of!(List, pipeline_shadow) + 32 == 0x560);
 /// `thin::for_external` or mutex overhead.
 #[inline]
 fn with_back_state(back: &mut Recorded, f: impl FnOnce(&crate::host::HostList, &mut crate::draw::State)) {
+    if !state_sane(&back.state) {
+        return;
+    }
     let Some(list) = back.host.as_ref() else { return };
     debug_assert!(!back.pristine, "a host is given only by a reset, which takes the mark");
     #[cfg(feature = "diagnostics")]
@@ -192,6 +195,35 @@ fn with_back_state(back: &mut Recorded, f: impl FnOnce(&crate::host::HostList, &
     f(list, &mut back.state);
     #[cfg(feature = "diagnostics")]
     crate::copystat::recorded(started);
+}
+
+/// LinkoArts 0.49.8: whether a recording's draw state is at an address that can be one. A
+/// player's 0.49.4 crashed in `draw::Sent::set` writing to 0x890: the state read as null through
+/// a list the title had freed or whose memory was overwritten (on a PC with other crashes at
+/// random addresses). Such a list's work is left out, said once, rather than written through.
+#[inline]
+fn state_sane(state: &Box<crate::draw::State>) -> bool {
+    // SAFETY: a `Box` of a sized type is one pointer; read as bits, volatile, so that the
+    // compiler does not take the box's non-null invariant for granted here.
+    let raw = unsafe { std::ptr::read_volatile(std::ptr::from_ref(state).cast::<usize>()) };
+    let sane = address_sane(raw);
+    if !sane {
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            tracing::warn!(
+                address = format_args!("{raw:#x}"),
+                "command list: its draw state is at an address no state can be (a freed or overwritten list); \
+                 its work left out"
+            );
+        }
+    }
+    sane
+}
+
+/// An address a heap object can be at: not in the first 64 KB, which Windows never maps, and
+/// aligned to eight bytes.
+fn address_sane(raw: usize) -> bool {
+    raw >= 0x1_0000 && raw % 8 == 0
 }
 
 /// Runs `f` with the host list and draw state of a title list, if there
@@ -331,6 +363,9 @@ pub(crate) fn with_recording<R>(
     }
     // SAFETY: one of our lists, by its table; exclusively recorded on this thread.
     let list = unsafe { recording(this) };
+    if !state_sane(&list.state) {
+        return None;
+    }
     let host = list.host.as_ref()?;
     host.note_gpu_work();
     host.bump_indirect_epoch();
@@ -3593,6 +3628,19 @@ pub(crate) fn submitted_as(this: This) -> This {
 #[cfg(test)]
 mod legacy_tests {
     use super::*;
+
+    /// LinkoArts 0.49.8: a draw state read as null or near it (0.49.4 wrote to 0x890 through
+    /// one) is not one; a real one is.
+    #[test]
+    fn a_draw_state_at_an_impossible_address_is_left_out() {
+        for raw in [0, 8, 0x890, 0xffff, 0x1_0001] {
+            assert!(!address_sane(raw), "{raw:#x}");
+        }
+        assert!(address_sane(0x1_0000));
+        assert!(address_sane(0x20ca_52e2_a10));
+        let real = Box::<crate::draw::State>::default();
+        assert!(state_sane(&real));
+    }
 
     #[test]
     fn alias_resolution_commits_both_owners_or_neither() {
