@@ -1035,3 +1035,22 @@ impl App {
         }
     }
 }
+
+/// The window's snapshot never takes a lock twice: one taken inside `Snapshot { .. }` is held to
+/// its end, and 0.8.32's window hung at its first snapshot so (`system` locked there, then
+/// `hardware()` locking it again). What the snapshot needs of those locks is taken before it.
+#[cfg(test)]
+#[test]
+fn the_snapshot_takes_no_lock_it_holds_again() {
+    // (Either line ending: a checkout on Windows may have CRLF.)
+    let src = include_str!("view.rs").replace("\r\n", "\n");
+    let start = src
+        .find("        Snapshot {")
+        .expect("the snapshot's literal");
+    let body = &src[start..];
+    let end = body.find("\n        }\n    }").expect("its end");
+    let body = &body[..end];
+    for held in ["self.system.lock()", "self.hardware()"] {
+        assert!(!body.contains(held), "{held} inside the snapshot's literal");
+    }
+}
