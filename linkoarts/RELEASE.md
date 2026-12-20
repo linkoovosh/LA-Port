@@ -1,5 +1,11 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.8: the game's own monitor in F10, and one crash guarded.**
+> - F10 → Resolution lists the sizes of the monitor the game's window is on (the primary one before the window
+>   appears), so a game on a second monitor is offered that monitor's sizes.
+> - A command list whose draw state turns up at an impossible address (freed or overwritten) is left out with one log
+>   line instead of crashing the game (a 0.49.4 crash in the draw code, writing to 0x890).
+
 > **0.49.7: no paging on 16 GB PCs.**
 > - When less than 1.5 GB of RAM is free, far textures stream two levels coarser at once (three under 768 MB) and the
 >   game's streamed texture pool stops growing and shrinks to what it uses, so a 16 GB PC no longer runs out of memory
@@ -658,6 +664,12 @@
 ---
 
 ## Русский
+
+> **0.49.8: монитор игры в F10 и защита от одного вылета.**
+> - F10 → «Разрешение» показывает размеры того монитора, где стоит окно игры (до появления окна — основного): игра на
+>   втором мониторе предлагает его размеры.
+> - Список команд, у которого состояние отрисовки оказалось по невозможному адресу (освобождённый или затёртый),
+>   пропускается с одной строкой в журнале, а не роняет игру (вылет 0.49.4 в коде отрисовки, запись по 0x890).
 
 > **0.49.7: ПК с 16 ГБ больше не уходят в подкачку.**
 > - Когда свободной оперативной памяти меньше 1,5 ГБ, дальние текстуры сразу грузятся на 2 уровня грубее (меньше 768 МБ —
