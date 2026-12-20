@@ -1396,8 +1396,23 @@ pub(crate) struct PipelineBuild {
 impl PipelineBuild {
     /// Takes one line of the game's: `pipelines: those of the title's creations ... queued=83616`
     /// (the queue at its start), `pipelines since the last line: 580 made, ... 52569 queued`
-    /// (every 5 s), `pipelines: every queued one is made` (the end).
+    /// (every 5 s), `pipelines: every queued one is made` (the end); on the builds of the new base
+    /// (0.49, which have neither), the renderer's line every 5 s: `... 1 draws/frame; dropped per
+    /// frame: 0 without a host pipeline (8175 being made), ...`.
     pub(crate) fn take(&mut self, line: &str) {
+        if let Some(made) = line.split_once(" being made)") {
+            let queued = made
+                .0
+                .rsplit('(')
+                .next()
+                .and_then(|n| n.trim().parse::<u64>().ok());
+            if let Some(queued) = queued {
+                self.queued = queued;
+                self.peak = self.peak.max(queued);
+                self.done = queued == 0 && self.peak > 0;
+            }
+            return;
+        }
         if !line.contains("pipelines") {
             return;
         }
@@ -2512,6 +2527,21 @@ mod tests {
         b.take("2026-12-19T04:09:05Z  INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=84065");
         assert!(b.done);
         assert_eq!(b.percent(), Some(100));
+        // The new base's builds (0.49) say it on the renderer's line only (a run of 20 Dec 2026).
+        let frame = |left: u32| {
+            format!("2026-12-20T04:07:38Z \u{1b}[32m INFO\u{1b}[0m \u{1b}[2mlarp_gpu::host\u{1b}[0m: 60.0 fps, 16.7 ms/frame (0.2 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 1 draws/frame; dropped per frame: 0 without a host pipeline ({left} being made), 0 indirect executions")
+        };
+        let mut new = PipelineBuild::default();
+        new.take(&frame(8760));
+        new.take(&frame(8175));
+        assert_eq!((new.peak, new.queued, new.percent()), (8760, 8175, Some(6)));
+        new.take(&frame(0));
+        assert!(new.done);
+        assert_eq!(new.percent(), Some(100));
+        // A run whose shaders are all there never had a queue: no bar.
+        let mut warm = PipelineBuild::default();
+        warm.take(&frame(0));
+        assert_eq!(warm.percent(), None);
         // A queue of a few is no build to show.
         let mut small = PipelineBuild::default();
         small.take(&host(1, 12));

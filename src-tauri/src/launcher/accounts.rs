@@ -1130,11 +1130,30 @@ pub(crate) fn kept(address: &str) -> Entry {
 
 /// Writes the sign-in for the server the mod is pointed at (`address`): the kept token, and the
 /// MurCHAT token `mur` for the official server.
+/// The `mur_token_server=` the online mod takes a MurCHAT token by: the word MurCHAT gave it
+/// for (`official`, `rp`) while the server is at the address the mod knows by that word, else the
+/// server's own address. The mod sends a token named `rp` only to
+/// `https://linkoarst-murchat.ru/linkoarts/rp` and one named `official` only to the official
+/// server (Kerosene Multi, `account::named_address`): an RP server at another address (MurCHAT's
+/// `rp-server.json`, a test one) got no sign-in at all (the online launcher's check of
+/// 20 Dec 2026: `auth_error=no_token`, the token in the mod's settings).
+fn token_server_name(word: &str, address: &str) -> String {
+    let known = match word {
+        OFFICIAL_SERVER => Some(super::host::OFFICIAL_ADDRESS),
+        RP_SERVER => Some(super::host::RP_ADDRESS),
+        _ => None,
+    };
+    match known {
+        Some(at) if super::mods::same_server(address, at) => word.to_owned(),
+        _ => address.to_owned(),
+    }
+}
+
 fn put_sign_in(address: &str, mur: Option<&super::murchat::GameToken>) {
     let token = with_store(|s| s.token(address).map(str::to_owned));
     let sign = super::mods::SignIn {
         token: token.map(|t| (t, address.to_owned())),
-        mur: mur.map(|g| (g.token.clone(), g.server.clone())),
+        mur: mur.map(|g| (g.token.clone(), token_server_name(&g.server, address))),
     };
     if let Err(e) = super::mods::write_sign_in(&sign) {
         log(&format!("the sign-in was not written: {e}"));
@@ -1263,6 +1282,30 @@ fn keep_mod_token() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A MurCHAT token goes to the online mod named so the mod gives it to that server: by the
+    /// word where the server is at the mod's own address for it, else by its address.
+    #[test]
+    fn the_token_s_server_is_named_so_the_mod_takes_it() {
+        assert_eq!(
+            token_server_name("rp", super::super::host::RP_ADDRESS),
+            "rp"
+        );
+        assert_eq!(
+            token_server_name("rp", "https://linkoarst-murchat.ru/linkoarts/rp/"),
+            "rp"
+        );
+        assert_eq!(
+            token_server_name("official", super::super::host::OFFICIAL_ADDRESS),
+            "official"
+        );
+        // An RP server MurCHAT moved, a test one: the mod matches the address with its node list.
+        assert_eq!(token_server_name("rp", "127.0.0.2:7805"), "127.0.0.2:7805");
+        assert_eq!(
+            token_server_name("rp", "https://rp.example.org/linkoarts/rp"),
+            "https://rp.example.org/linkoarts/rp"
+        );
+    }
 
     const A: &str = "95.12.34.56:7790";
 

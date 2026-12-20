@@ -144,7 +144,7 @@ fn official() -> Saved {
 /// one, not removable. Its address and lobby code are `<workspace>\rp-server.json`
 /// (`{"address": ..., "code": ...}`) once MurCHAT gives them, else the placeholder below.
 pub(crate) const RP_NAME: &str = "LinkoArts RP";
-const RP_ADDRESS: &str = "https://linkoarst-murchat.ru/linkoarts/rp";
+pub(crate) const RP_ADDRESS: &str = "https://linkoarst-murchat.ru/linkoarts/rp";
 const RP_CODE: &str = "ONLINE";
 
 fn rp_file() -> std::path::PathBuf {
