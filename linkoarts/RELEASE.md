@@ -1,5 +1,8 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.6: the F10 fullscreen choice in every language.**
+> - «Fullscreen» in Window mode is translated in all the menu's languages (0.49.5 had it in English and Russian only).
+
 > **0.49.5: screen settings in F10, and no false memory alerts.**
 > - F10 → Display: «Resolution» lists the sizes your monitor supports and is saved in settings.ini (from the next start;
 >   the game's 1920x1080 stays the default, the desktop's size is listed first). «Window mode» adds Fullscreen: a
@@ -650,6 +653,9 @@
 ---
 
 ## Русский
+
+> **0.49.6: пункт «полноэкранный» в F10 на всех языках.**
+> - «Полноэкранный» в «Режиме окна» переведён на все языки меню (в 0.49.5 он был только на английском и русском).
 
 > **0.49.5: экран в F10 и предупреждения о памяти без ложных тревог.**
 > - F10 → Экран: «Разрешение» — список размеров, которые умеет монитор, сохраняется в settings.ini (со следующего

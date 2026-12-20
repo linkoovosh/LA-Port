@@ -610,7 +610,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "resolution",
         page: Page::Picture,
         label: "Resolution",
-        about: "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+        about: "Output resolution: the size of the game's window and back buffers (the render size is a part of it). The list has the primary monitor's modes, the desktop's resolution first; default is the game's own (1920x1080). Takes effect at the next start of the game (\"Restart game\" below).",
         // video.resolutionFullscreen: frame_settings_fill_device_cfg copies
         // it into the device config and takes the mode of that size from
         // the title's own fixed list ([`TITLE_SIZES`]; one not in it
@@ -656,7 +656,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "display_mode",
         page: Page::Picture,
         label: "Window mode",
-        about: "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Fullscreen: borderless with the monitor switched to the game's resolution while the game is in front. Alt+Enter toggles while playing.",
+        about: "Borderless: fills the whole monitor, instant Alt+Tab (default). Windowed: a standard window with a frame. Fullscreen: borderless, with the monitor switched to the game's resolution while the game is in front; Alt+Tab puts the desktop back. DLSS, FSR and frame generation work in all three. Alt+Enter toggles the window and the last of the other two.",
         target: Target::DisplayMode,
         choices: &[c("borderless", 1.0), c("windowed", 0.0), c("fullscreen", 2.0)],
         when: When::Now,
