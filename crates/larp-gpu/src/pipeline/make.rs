@@ -2175,6 +2175,19 @@ const HOLD_EMPTY: Duration = Duration::from_secs(3);
 /// fed meanwhile, [`feeder`]).
 static AT_PHASES: AtomicBool = AtomicBool::new(false);
 
+/// LinkoArts: the title has built its render phases ([`wait_until_all_made`] returned): it is past
+/// its start screen.
+static PHASES_BUILT: AtomicBool = AtomicBool::new(false);
+
+/// LinkoArts: what to say, if anything, about the title still at its start screen `since_ready`
+/// after the start's pipelines were made, `said` lines in: a line at each whole minute. A UI
+/// session's start of 0.49.1 stood 16 minutes at «press a key» with every pipeline made, and its
+/// log read like a long load.
+fn start_screen_line(since_ready: Duration, said: u64) -> Option<u64> {
+    let minutes = since_ready.as_secs() / 60;
+    (minutes > said).then_some(minutes)
+}
+
 // A worker may pick up a previously drawn pipeline during the constructor,
 // before AT_PHASES is set. The scope only enables memory recovery. Keep the
 // worker caps, menu gate, priorities and watchdog tied to their own phases.
@@ -2254,6 +2267,7 @@ pub fn wait_until_all_made() {
         std::thread::sleep(Duration::from_millis(50));
     }
     set_worker_phase(&AT_PHASES, false);
+    PHASES_BUILT.store(true, Ordering::Relaxed);
     sync_driver_compiler_priority(false);
     if let Some(h) = crate::host::host() {
         crate::host::apply_background_mode(h);
@@ -2539,8 +2553,19 @@ fn progress(baseline: ProgressCounts) {
         // thousand then 16-21 thousand, over 18-43 minutes; their logs had no count).
         let mut logged_at: Option<Instant> = None;
         let mut batch_logged = false;
+        let mut start_screen_said = 0;
         loop {
             std::thread::sleep(Duration::from_millis(250));
+            if let Some(ready) = HOLD_ENDED.get().filter(|_| !PHASES_BUILT.load(Ordering::Relaxed))
+                && let Some(minutes) = start_screen_line(ready.elapsed(), start_screen_said)
+            {
+                start_screen_said = minutes;
+                tracing::info!(
+                    minutes,
+                    "pipelines: all made {minutes} min ago; the title is still at its start screen, waiting for a key \
+                     (Enter, A or a click), not loading"
+                );
+            }
             let waiting = WAITING.load(Ordering::Relaxed);
             let finished = FINISHED.load(Ordering::Relaxed);
             let made = finished.saturating_sub(batch_from);
@@ -4528,6 +4553,18 @@ mod tests {
     /// LinkoArts: the banner is laid out as its build's was: what is being done with the
     /// count against the right edge, the cache's counts under it, then the bar, and the panel
     /// widened where the first line and the count do not fit its forty columns.
+    #[test]
+    fn the_start_screen_is_said_once_a_whole_minute() {
+        let s = Duration::from_secs;
+        assert_eq!(start_screen_line(s(59), 0), None);
+        assert_eq!(start_screen_line(s(60), 0), Some(1));
+        assert_eq!(start_screen_line(s(61), 1), None);
+        assert_eq!(start_screen_line(s(125), 1), Some(2));
+        // A late look says the minute it is, once.
+        assert_eq!(start_screen_line(s(16 * 60 + 5), 2), Some(16));
+        assert_eq!(start_screen_line(s(16 * 60 + 30), 16), None);
+    }
+
     #[test]
     fn pipeline_banner_has_its_count_beside_the_headline_and_the_caches_counts_under_it() {
         use crate::overlay::{Band, Tone};
