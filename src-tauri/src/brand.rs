@@ -30,7 +30,7 @@ pub const SP: bool = cfg!(feature = "sp");
 pub const SP_CHANNEL: &str =
     "https://raw.githubusercontent.com/linkoovosh/LinkoArts-build/launcher/sp-channel.txt";
 /// The build the SP edition keeps until its channel has been read.
-pub const SP_BUILD: &str = "v0.49.0";
+pub const SP_BUILD: &str = "v0.49.1";
 
 /// The launcher's name, in the title bar and the updater.
 #[cfg(all(not(feature = "testbuild"), feature = "sp"))]
