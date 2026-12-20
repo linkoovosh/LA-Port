@@ -1,5 +1,6 @@
 //! The monitor's display modes: the sizes the Resolution option offers (those
-//! of the primary display), the desktop's size it starts from, and the switch
+//! of the display the game's window is on, the primary one before the window
+//! is made), that display's desktop size, and the switch
 //! of a monitor to the game's output size that the fullscreen window mode
 //! makes (`host`'s display modes).
 //!
@@ -9,7 +10,7 @@
 //! Streamline and the overlays keep the same flip-model window as borderless,
 //! which then covers a monitor of the picture's own size.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
@@ -41,27 +42,76 @@ pub fn pick(modes: &[Mode], width: u32, height: u32, now: u32) -> Option<Mode> {
         .copied()
 }
 
-/// The primary display's modes, read once (the list does not change while the
-/// game runs); empty if Windows gives none.
-fn primary_modes() -> &'static [Mode] {
-    static MODES: OnceLock<Vec<Mode>> = OnceLock::new();
-    MODES.get_or_init(|| modes_of(PCWSTR::null()))
+/// What is known of one display, read once (its modes do not change while the
+/// game runs).
+struct Display {
+    /// Its name, nul-ended; all zero for the primary display named by none.
+    device: [u16; 32],
+    /// Its modes; empty if Windows gives none.
+    modes: Vec<Mode>,
+    /// Its desktop size, as Windows keeps it for the desktop (its registry
+    /// settings): not the size a fullscreen switch put it at.
+    desktop: Option<(u32, u32)>,
 }
 
-/// Whether the primary display has a mode of `width` x `height`. True when its
-/// modes are not known (none read), so that nothing is taken away for that.
-pub fn primary_has(width: u32, height: u32) -> bool {
-    let modes = primary_modes();
+/// The displays read so far.
+static DISPLAYS: Mutex<Vec<Display>> = Mutex::new(Vec::new());
+
+/// What `read` gives of `device`, read the first time only.
+fn known(
+    displays: &mut Vec<Display>,
+    device: [u16; 32],
+    read: impl FnOnce() -> (Vec<Mode>, Option<(u32, u32)>),
+) -> &Display {
+    let at = match displays.iter().position(|d| d.device == device) {
+        Some(at) => at,
+        None => {
+            let (modes, desktop) = read();
+            displays.push(Display {
+                device,
+                modes,
+                desktop,
+            });
+            displays.len() - 1
+        }
+    };
+    &displays[at]
+}
+
+/// `f` of the display the game's window is on, the primary one before the
+/// window is made.
+fn of_game_display<T>(f: impl FnOnce(&Display) -> T) -> T {
+    let device = crate::host::shown_window()
+        .and_then(device_of)
+        .unwrap_or([0; 32]);
+    let name = if device[0] == 0 {
+        PCWSTR::null()
+    } else {
+        PCWSTR(device.as_ptr())
+    };
+    let mut displays = DISPLAYS.lock().unwrap_or_else(|e| e.into_inner());
+    f(known(&mut displays, device, || {
+        let desktop = setting_of(name, ENUM_REGISTRY_SETTINGS).map(|m| (m.width, m.height));
+        (modes_of(name), desktop)
+    }))
+}
+
+/// Whether `modes` has one of `width` x `height`; true when none are known, so
+/// that nothing is taken away for that.
+fn has_size(modes: &[Mode], width: u32, height: u32) -> bool {
     modes.is_empty() || modes.iter().any(|m| m.width == width && m.height == height)
 }
 
-/// The primary display's desktop size, as Windows keeps it for the desktop
-/// (its registry settings): not the size a fullscreen switch put it at.
+/// Whether the display the game is shown on (the primary one before its
+/// window is made) has a mode of `width` x `height`.
+pub fn offers(width: u32, height: u32) -> bool {
+    of_game_display(|d| has_size(&d.modes, width, height))
+}
+
+/// The desktop size of the display the game is shown on (the primary one
+/// before its window is made).
 pub fn desktop() -> Option<(u32, u32)> {
-    static DESKTOP: OnceLock<Option<(u32, u32)>> = OnceLock::new();
-    *DESKTOP.get_or_init(|| {
-        setting_of(PCWSTR::null(), ENUM_REGISTRY_SETTINGS).map(|m| (m.width, m.height))
-    })
+    of_game_display(|d| d.desktop)
 }
 
 fn devmode() -> DEVMODEW {
@@ -188,7 +238,54 @@ pub fn switched() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mode, pick};
+    use super::{Mode, has_size, known, pick};
+
+    fn name(text: &str) -> [u16; 32] {
+        let mut device = [0; 32];
+        for (d, c) in device.iter_mut().zip(text.encode_utf16()) {
+            *d = c;
+        }
+        device
+    }
+
+    /// Each display is read once and keeps its own modes: a size the primary display has is
+    /// not offered on a second one without it.
+    #[test]
+    fn each_display_offers_its_own_sizes() {
+        let mut displays = Vec::new();
+        let mut reads = 0;
+        let (primary, second) = (name(r"\\.\DISPLAY1"), name(r"\\.\DISPLAY2"));
+        let modes_of = |device: [u16; 32]| {
+            if device == primary {
+                (
+                    vec![m(2560, 1440, 144), m(1920, 1080, 144)],
+                    Some((2560, 1440)),
+                )
+            } else {
+                (
+                    vec![m(1920, 1080, 60), m(1280, 720, 60)],
+                    Some((1920, 1080)),
+                )
+            }
+        };
+        let mut seen = |device: [u16; 32]| {
+            let d = known(&mut displays, device, || {
+                reads += 1;
+                modes_of(device)
+            });
+            (
+                has_size(&d.modes, 2560, 1440),
+                has_size(&d.modes, 1920, 1080),
+                d.desktop,
+            )
+        };
+        assert_eq!(seen(primary), (true, true, Some((2560, 1440))));
+        assert_eq!(seen(second), (false, true, Some((1920, 1080))));
+        assert_eq!(seen(primary), (true, true, Some((2560, 1440))));
+        assert_eq!(seen(second), (false, true, Some((1920, 1080))));
+        assert_eq!(reads, 2, "each display is read once");
+        assert!(has_size(&[], 2560, 1440), "unknown modes take nothing away");
+    }
 
     const fn m(width: u32, height: u32, hz: u32) -> Mode {
         Mode { width, height, hz }

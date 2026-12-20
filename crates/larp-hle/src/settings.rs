@@ -61,7 +61,7 @@ fn linko_default(key: &str) -> Option<f64> {
     (key == "frame_rate").then_some(60.0)
 }
 
-/// The primary display's desktop size, if the Resolution option offers it: the menu lists it
+/// The desktop size of the display the game is shown on, if the Resolution option offers it: the menu lists it
 /// first, marked. Only a choice: left at default the output size is the title's own, as before.
 fn desktop_output() -> Option<(u32, u32)> {
     larp_gpu::monitor::desktop().filter(|&(w, h)| larp_game::settings::output_choice(&format!("{w}x{h}")).is_some())

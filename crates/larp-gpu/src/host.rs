@@ -19625,6 +19625,12 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
 
 static SHOWN_IN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// The window the picture is shown in, once made.
+pub(crate) fn shown_window() -> Option<HWND> {
+    let hwnd = SHOWN_IN.load(Ordering::Acquire);
+    (hwnd != 0).then(|| HWND(hwnd as *mut std::ffi::c_void))
+}
+
 /// The title hooks every window it creates. Only a close of the presentation
 /// window ends the run. Before the first frame, accept visible root windows.
 pub fn closes_game_window(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize) -> bool {
