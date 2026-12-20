@@ -79,8 +79,19 @@ const VRAM_FULL_LEVEL: u32 = 2;
 const VRAM_NEAR_SHARE: f64 = 0.98;
 /// With streaming pressure already rising, warn sooner if frames suffer.
 const VRAM_PRESSURE_SHARE: f64 = 0.95;
+/// LinkoArts 0.49.5: the card's memory in use, as a share of its budget, from which streaming
+/// pressure at [`VRAM_FULL_LEVEL`] means the card is full. The pressure also rises for what is
+/// not the card: the title's own streamed pool at its budget, and since 0.49.4 the PC's free RAM
+/// (`crate::cardmem` `ram_floor`); a player saw «VRAM NEARLY FULL (1.0 / 11.1 GB)».
+const VRAM_PRESSURE_FULL_SHARE: f64 = 0.90;
 /// RAM and pagefile left (commit headroom) under which memory is low.
 const LOW_COMMIT: u64 = 2 << 30;
+/// LinkoArts 0.49.5: free physical RAM under which memory is low, with [`LOW_COMMIT`]. Commit
+/// headroom alone ran low while the pipelines were built at the start with RAM to spare.
+const LOW_RAM: u64 = 1 << 30;
+/// LinkoArts 0.49.5: no alert at all while the startup's pipelines are built and this long
+/// after, while the world streams in and the driver compiles.
+const WARMUP: Duration = Duration::from_secs(180);
 /// The shared GPU memory in use, as a share of its budget, that is full.
 const SHARED_FULL_SHARE: f64 = 0.90;
 /// Pipelines queued that are the limiter while the frame rate suffers.
@@ -201,6 +212,10 @@ pub struct AdvisorSample {
     pub pressure_level: u32,
     /// What the system could still commit (RAM + pagefile), bytes.
     pub commit_left: Option<u64>,
+    /// The PC's free physical RAM, bytes (LinkoArts 0.49.5).
+    pub ram_free: Option<u64>,
+    /// The startup's pipelines are built, or were until [`WARMUP`] ago (LinkoArts 0.49.5).
+    pub warming: bool,
     /// Pipelines being made and queued.
     pub compiling: u64,
     /// The startup hold is on (its own progress bar shows).
@@ -228,7 +243,11 @@ fn impaired(s: &AdvisorSample) -> bool {
 /// past its target, or the card past its budget, which Windows makes up
 /// for by moving the rest into shared GPU memory.
 fn vram_spills(s: &AdvisorSample) -> bool {
-    s.pressure_level >= VRAM_FULL_LEVEL || s.vram.is_some_and(|v| v.used > v.budget)
+    // LinkoArts 0.49.5: only with the card's own figures, and only near its budget; without them
+    // no figures are made up and nothing is said.
+    s.vram.is_some_and(|v| {
+        v.used > v.budget || (s.pressure_level >= VRAM_FULL_LEVEL && v.share_at_least(VRAM_PRESSURE_FULL_SHARE))
+    })
 }
 
 fn vram_full(s: &AdvisorSample) -> bool {
@@ -241,7 +260,8 @@ fn vram_full(s: &AdvisorSample) -> bool {
 }
 
 fn low_commit(s: &AdvisorSample) -> Option<u64> {
-    s.commit_left.filter(|&left| left < LOW_COMMIT)
+    let ram_low = s.ram_free.is_some_and(|free| free < LOW_RAM);
+    s.commit_left.filter(|&left| left < LOW_COMMIT && ram_low)
 }
 
 fn shared_full(s: &AdvisorSample) -> Option<Usage> {
@@ -617,8 +637,8 @@ impl AlertKind {
 pub enum Cause {
     /// The card's memory; `usage` `None` when DXGI did not say.
     Vram { usage: Option<Usage>, fix: VramFix },
-    /// RAM and pagefile: what could still be committed.
-    LowCommit { left: u64 },
+    /// RAM and pagefile: what could still be committed, and the free RAM.
+    LowCommit { left: u64, ram: u64 },
     /// The shared GPU memory.
     SharedFull { usage: Usage },
     /// Pipelines queued.
@@ -628,10 +648,13 @@ pub enum Cause {
 /// Which alerts' problems `s` has, by [`AlertKind`], and their figures.
 /// Pipeline preparation under the startup hold has its own progress bar.
 pub fn conditions(s: &AdvisorSample) -> [Option<Cause>; KINDS.len()] {
+    if s.warming {
+        return [None; KINDS.len()];
+    }
     let vram = vram_full(s).then_some(Cause::Vram { usage: s.vram, fix: vram_fix(s) });
     // Each cause sustains and recovers independently. A single shared-memory
     // spike must not replace a recovering commit warning or inherit its timer.
-    let memory = low_commit(s).map(|left| Cause::LowCommit { left });
+    let memory = low_commit(s).map(|left| Cause::LowCommit { left, ram: s.ram_free.unwrap_or(0) });
     let shared = shared_full(s).map(|usage| Cause::SharedFull { usage });
     let heavy = s.compiling >= FLOOD_COMPILE || (s.compiling >= HEAVY_COMPILE && impaired(s));
     let shaders = (!s.startup && heavy).then_some(Cause::Shaders { left: s.compiling });
@@ -700,6 +723,9 @@ pub struct Alerts {
     bar_hidden: bool,
     /// The alert shown after the last step.
     shown: Option<AlertKind>,
+    /// LinkoArts 0.49.5: the alerts shown so far this session. With `auto` each shows once: one
+    /// that cleared does not come back.
+    shown_before: [bool; KINDS.len()],
 }
 
 impl Default for Alerts {
@@ -710,7 +736,13 @@ impl Default for Alerts {
 
 impl Alerts {
     pub const fn new() -> Alerts {
-        Alerts { tracks: [Track::NEW; KINDS.len()], dismissed: false, bar_hidden: false, shown: None }
+        Alerts {
+            tracks: [Track::NEW; KINDS.len()],
+            dismissed: false,
+            bar_hidden: false,
+            shown: None,
+            shown_before: [false; KINDS.len()],
+        }
     }
 
     fn step_sample(&mut self, now: Instant, sample: &AdvisorSample, mode: Mode) {
@@ -728,12 +760,21 @@ impl Alerts {
         for (track, (kind, cause)) in self.tracks.iter_mut().zip(KINDS.into_iter().zip(on)) {
             track.step(now, cause, kind.sustain());
         }
+        let (shown, before) = (self.shown, self.shown_before);
         self.shown = match mode {
             Mode::Off => None,
-            Mode::Auto if self.dismissed => None,
+            Mode::Auto | Mode::Always if self.dismissed => None,
             Mode::Always if self.bar_hidden => None,
-            Mode::Auto | Mode::Always => KINDS.into_iter().zip(self.tracks).find(|(_, t)| t.active).map(|(k, _)| k),
+            Mode::Auto => KINDS
+                .into_iter()
+                .zip(self.tracks)
+                .find(|(k, t)| t.active && (shown == Some(*k) || !before[*k as usize]))
+                .map(|(k, _)| k),
+            Mode::Always => KINDS.into_iter().zip(self.tracks).find(|(_, t)| t.active).map(|(k, _)| k),
         };
+        if let Some(kind) = self.shown {
+            self.shown_before[kind as usize] = true;
+        }
         self.shown
     }
 
@@ -754,6 +795,13 @@ impl Alerts {
     /// Whether the press did anything (else the title keeps the key).
     pub fn hotkey(&mut self, mode: Mode) -> bool {
         match mode {
+            // LinkoArts 0.49.5: an alert shown is dismissed for the session in `always` too; the
+            // bar stays and F11 hides and shows it as before.
+            Mode::Always if self.shown.is_some() => {
+                self.dismissed = true;
+                self.shown = None;
+                true
+            }
             Mode::Always => {
                 self.bar_hidden = !self.bar_hidden;
                 if self.bar_hidden {
@@ -804,9 +852,10 @@ pub fn alert_lines(cause: Cause) -> [String; 3] {
                 }
             },
         ),
-        Cause::LowCommit { left } => {
-            (format!("LOW MEMORY ({:.1} GB RAM + pagefile left) - {MEMORY_EFFECT}", gb(left)), MEMORY_FIX)
-        }
+        Cause::LowCommit { left, ram } => (
+            format!("LOW MEMORY ({:.1} GB RAM free, {:.1} GB with pagefile) - {MEMORY_EFFECT}", gb(ram), gb(left)),
+            MEMORY_FIX,
+        ),
         Cause::SharedFull { usage } => (
             format!(
                 "GPU SHARED MEMORY NEARLY FULL ({:.1} / {:.1} GB) - {MEMORY_EFFECT}",
@@ -1013,6 +1062,23 @@ fn tick(now: Instant, fps: Option<f32>) {
     }
 }
 
+/// Whether the alerts wait for the start to settle: while `startup` (the startup hold's
+/// pipelines) and for [`WARMUP`] after it last was. The first sample starts the clock too, so a
+/// run without a hold waits as long.
+fn warming(now: Instant, startup: bool) -> bool {
+    static SETTLED_FROM: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut from = SETTLED_FROM.lock().unwrap_or_else(|e| e.into_inner());
+    warming_at(&mut from, now, startup)
+}
+
+fn warming_at(from: &mut Option<Instant>, now: Instant, startup: bool) -> bool {
+    if startup {
+        *from = None;
+        return true;
+    }
+    now.duration_since(*from.get_or_insert(now)) < WARMUP
+}
+
 /// The figures of one sample: the system's memory queries and the layer's
 /// own atomics, on the worker.
 fn gather(fps: Option<f32>) -> AdvisorSample {
@@ -1028,6 +1094,8 @@ fn gather(fps: Option<f32>) -> AdvisorSample {
         shared: usage(1),
         pressure_level: crate::cardmem::pressure_level(),
         commit_left: crate::host::available_commit_headroom(),
+        ram_free: crate::host::available_physical_ram(),
+        warming: warming(Instant::now(), crate::pipeline::startup_active()),
         compiling: waiting,
         startup: crate::pipeline::startup_active(),
         cap: Some(FRAME_CAP.load(Ordering::Relaxed)).filter(|&c| c > 0),
@@ -1143,6 +1211,8 @@ mod tests {
             shared: usage(GB / 2, 16 * GB),
             pressure_level: 0,
             commit_left: Some(20 * GB),
+            ram_free: Some(GB / 2),
+            warming: false,
             compiling: 0,
             startup: false,
             cap: None,
@@ -1167,7 +1237,7 @@ mod tests {
         let [vram, memory, shared, shaders] = on;
         [
             vram.then_some(Cause::Vram { usage: usage(15 * GB, 15 * GB), fix: VramFix::TextureDetail }),
-            memory.then_some(Cause::LowCommit { left: GB }),
+            memory.then_some(Cause::LowCommit { left: GB, ram: GB / 2 }),
             shared.then_some(Cause::SharedFull { usage: Usage { used: 15 * GB, budget: 16 * GB } }),
             shaders.then_some(Cause::Shaders { left: 50 }),
         ]
@@ -1203,8 +1273,10 @@ mod tests {
         // Past its budget the card spills whatever the frame rate.
         let vram = AdvisorSample { vram: usage(15 * GB + 1, 15 * GB), ..commit };
         assert_eq!(diagnose(&vram), Diagnosis::VramFull { usage: vram.vram, fix: VramFix::TextureDetail });
-        let pressure = AdvisorSample { pressure_level: 2, ..s };
+        let pressure = AdvisorSample { pressure_level: 2, vram: usage(14 * GB, 15 * GB), ..s };
         assert!(matches!(diagnose(&pressure), Diagnosis::VramFull { .. }));
+        // LinkoArts 0.49.5: pressure with the card well under its budget is not full.
+        assert!(matches!(diagnose(&AdvisorSample { pressure_level: 2, ..s }), Diagnosis::GpuBound { .. }));
         let level_one = AdvisorSample { pressure_level: 1, ..s };
         assert!(matches!(diagnose(&level_one), Diagnosis::GpuBound { .. }));
         let unknown = AdvisorSample { gpu_busy: None, ..s };
@@ -1248,6 +1320,99 @@ mod tests {
         // GPU-bound from 85% busy.
         assert!(matches!(diagnose(&AdvisorSample { gpu_busy: Some(85.0), ..s }), Diagnosis::GpuBound { .. }));
         assert!(matches!(diagnose(&AdvisorSample { gpu_busy: Some(84.9), ..s }), Diagnosis::CpuBound { .. }));
+    }
+
+    /// LinkoArts 0.49.5: «VRAM NEARLY FULL (1.0 / 11.1 GB)» was streaming pressure with the card
+    /// nearly empty; the card's own figures decide, from 90% of its budget.
+    #[test]
+    fn vram_alert_needs_the_card_itself_near_its_budget() {
+        let s = healthy();
+        let near_empty = AdvisorSample { vram: usage(GB, 111 * GB / 10), pressure_level: 4, ..s };
+        assert!(!vram_full(&near_empty));
+        assert_eq!(conditions(&near_empty)[AlertKind::Vram as usize], None);
+        let at_90 = AdvisorSample { vram: usage(100 * GB / 10, 111 * GB / 10), pressure_level: 2, ..s };
+        assert!(vram_full(&at_90));
+        let under_90 = AdvisorSample { vram: usage(99 * GB / 10, 111 * GB / 10), ..at_90 };
+        assert!(!vram_full(&under_90));
+        // Without the card's figures nothing is said.
+        assert!(!vram_full(&AdvisorSample { vram: None, pressure_level: 4, ..s }));
+        // Past its budget the card spills whatever the pressure.
+        assert!(vram_full(&AdvisorSample { vram: usage(11 * GB + 1, 11 * GB), ..s }));
+    }
+
+    /// LinkoArts 0.49.5: low memory is both the commit headroom and the free RAM, and the alert
+    /// says both.
+    #[test]
+    fn low_memory_needs_little_commit_and_little_free_ram() {
+        let s = healthy();
+        let commit_only = AdvisorSample { commit_left: Some(GB), ram_free: Some(4 * GB), ..s };
+        assert_eq!(low_commit(&commit_only), None);
+        assert_eq!(low_commit(&AdvisorSample { ram_free: None, ..commit_only }), None);
+        let both = AdvisorSample { ram_free: Some(GB / 2), ..commit_only };
+        assert_eq!(low_commit(&both), Some(GB));
+        let Some(cause) = conditions(&both)[AlertKind::Memory as usize] else { panic!("no memory alert") };
+        assert_eq!(cause, Cause::LowCommit { left: GB, ram: GB / 2 });
+        assert!(alert_lines(cause)[0].contains("0.5 GB RAM free, 1.0 GB with pagefile"), "{:?}", alert_lines(cause));
+    }
+
+    /// LinkoArts 0.49.5: no alert while the startup's pipelines are built and for WARMUP after.
+    #[test]
+    fn no_alert_while_the_start_warms_up() {
+        let full = AdvisorSample { vram: usage(15 * GB + 1, 15 * GB), commit_left: Some(GB), ..healthy() };
+        assert_eq!(conditions(&AdvisorSample { warming: true, ..full }), [None; KINDS.len()]);
+        assert!(conditions(&full)[AlertKind::Vram as usize].is_some());
+        let t0 = Instant::now();
+        let mut from = None;
+        assert!(warming_at(&mut from, t0, true));
+        assert!(warming_at(&mut from, t0 + Duration::from_secs(60), false));
+        assert!(warming_at(&mut from, t0 + Duration::from_secs(60) + WARMUP - TICK, false));
+        assert!(!warming_at(&mut from, t0 + Duration::from_secs(60) + WARMUP, false));
+        // A hold again (a new load) starts the wait over.
+        assert!(warming_at(&mut from, t0 + Duration::from_secs(600), true));
+        assert!(warming_at(&mut from, t0 + Duration::from_secs(601), false));
+    }
+
+    /// LinkoArts 0.49.5: with `auto` an alert shows once a session: once it cleared, the same
+    /// problem again does not bring it back; another problem still shows once.
+    #[test]
+    fn auto_shows_each_alert_once_a_session() {
+        let full = AdvisorSample { vram: usage(15 * GB + 1, 15 * GB), ..healthy() };
+        let fine = healthy();
+        let low = AdvisorSample { commit_left: Some(GB), ..healthy() };
+        let mut alerts = Alerts::new();
+        let mut t = Instant::now();
+        let run = |alerts: &mut Alerts, sample: &AdvisorSample, ticks: u32, t: &mut Instant| {
+            let mut last = None;
+            for _ in 0..ticks {
+                *t += TICK;
+                last = alerts.step(*t, conditions(sample), Mode::Auto);
+            }
+            last
+        };
+        assert_eq!(run(&mut alerts, &full, 20, &mut t), Some(AlertKind::Vram));
+        assert_eq!(run(&mut alerts, &fine, 20, &mut t), None);
+        t += COOLDOWN;
+        assert_eq!(run(&mut alerts, &full, 40, &mut t), None);
+        assert_eq!(run(&mut alerts, &low, 40, &mut t), Some(AlertKind::Memory));
+    }
+
+    /// LinkoArts 0.49.5: F11 on an alert dismisses alerts for the session with `always` too; the
+    /// bar stays.
+    #[test]
+    fn f11_dismisses_alerts_for_the_session_in_always_too() {
+        let full = AdvisorSample { vram: usage(15 * GB + 1, 15 * GB), ..healthy() };
+        let mut alerts = Alerts::new();
+        let t0 = Instant::now();
+        let mut shown = None;
+        for n in 0..20 {
+            shown = alerts.step(t0 + TICK * n, conditions(&full), Mode::Always);
+        }
+        assert_eq!(shown, Some(AlertKind::Vram));
+        assert!(alerts.hotkey(Mode::Always));
+        for n in 20..400 {
+            assert_eq!(alerts.step(t0 + TICK * n, conditions(&full), Mode::Always), None);
+        }
+        assert!(matches!(alerts.banner(Mode::Always, &diagnose(&full)), Some(_)), "the bar stays");
     }
 
     #[test]
@@ -1344,7 +1509,7 @@ mod tests {
 
     #[test]
     fn recovered_alert_waits_out_cooldown_then_sustains_again_even_after_pause() {
-        let full = AdvisorSample { pressure_level: 2, ..healthy() };
+        let full = AdvisorSample { pressure_level: 2, vram: usage(14 * GB, 15 * GB), ..healthy() };
         let t0 = Instant::now();
         let recovering = t0 + SUSTAIN + TICK;
         let cleared = recovering + RECOVER;
@@ -1370,7 +1535,9 @@ mod tests {
             }
             assert_eq!(alerts.step(until, conditions(&full), mode), None);
             assert_eq!(alerts.step(until + SUSTAIN - TICK, conditions(&full), mode), None);
-            assert_eq!(alerts.step(until + SUSTAIN, conditions(&full), mode), Some(AlertKind::Vram));
+            // LinkoArts 0.49.5: `always` shows it again; `auto` showed it once this session.
+            let again = (mode == Mode::Always).then_some(AlertKind::Vram);
+            assert_eq!(alerts.step(until + SUSTAIN, conditions(&full), mode), again);
         }
     }
 
@@ -1395,7 +1562,7 @@ mod tests {
         }
         assert_eq!(alerts.shown, Some(AlertKind::Memory));
         let said = alerts.banner(Mode::Auto, &diagnose(&low)).unwrap().rows[0].spans[0].text.clone();
-        assert!(said.starts_with("LOW MEMORY (1.4 GB RAM + pagefile left)"), "{said}");
+        assert!(said.starts_with("LOW MEMORY (0.5 GB RAM free, 1.4 GB with pagefile)"), "{said}");
         // Solved: while the alert clears it says the same, never something
         // made of the healthy sample's figures.
         let fine = healthy();
@@ -1447,33 +1614,33 @@ mod tests {
             alerts.step(t0 + TICK * n, conditions(&full), Mode::Auto);
         }
         let banner = alerts.banner(Mode::Auto, &diagnose(&full)).unwrap();
-        let nr = AdvisorSample { vram: None, pressure_level: 2, neural_rendering: true, ..full };
-        alerts.step(t0 + TICK * 11, conditions(&nr), Mode::Auto);
-        assert_eq!(
-            alerts.tracks[AlertKind::Vram as usize].cause,
-            Some(Cause::Vram { usage: full.vram, fix: VramFix::NeuralRendering })
-        );
-        for (n, pressure_level) in [(12, 0), (13, 2), (14, 0), (19, 0)] {
+        // LinkoArts 0.49.5: without the card's figures nothing is full, whatever the pressure;
+        // the alert recovers with the last figures it had and then clears.
+        for (n, pressure_level) in [(11, 2), (12, 0), (13, 2), (14, 0), (16, 0)] {
             let sample = AdvisorSample { vram: None, pressure_level, ..healthy() };
             alerts.step_sample(t0 + TICK * n, &sample, Mode::Auto);
             assert_eq!(alerts.banner(Mode::Auto, &diagnose(&sample)).as_ref(), Some(&banner));
         }
+        let sample = AdvisorSample { vram: None, pressure_level: 2, ..healthy() };
+        alerts.step_sample(t0 + TICK * 17, &sample, Mode::Auto);
+        assert_eq!(alerts.banner(Mode::Auto, &diagnose(&sample)), None);
     }
 
     #[test]
     fn figures_dxgi_did_not_give_are_not_made_up() {
+        // LinkoArts 0.49.5: without the card's figures streaming pressure raises no alert.
         let s = AdvisorSample { vram: None, shared: None, pressure_level: 2, ..healthy() };
-        assert_eq!(diagnose(&s), Diagnosis::VramFull { usage: None, fix: VramFix::TextureDetail });
-        let [vram, memory, shared, _] = conditions(&s);
-        assert_eq!(vram, Some(Cause::Vram { usage: None, fix: VramFix::TextureDetail }));
-        assert_eq!((memory, shared), (None, None));
-        let d = diagnose(&s);
-        for text in alert_lines(vram.unwrap()).into_iter().chain([d.summary(), d.short()]) {
+        assert!(!matches!(diagnose(&s), Diagnosis::VramFull { .. }));
+        assert_eq!(conditions(&s), [None; KINDS.len()]);
+        // A VRAM cause without figures (kept from older samples) still makes none up.
+        let vram = Cause::Vram { usage: None, fix: VramFix::TextureDetail };
+        let d = Diagnosis::VramFull { usage: None, fix: VramFix::TextureDetail };
+        for text in alert_lines(vram).into_iter().chain([d.summary(), d.short()]) {
             assert!(!text.contains("0.0"), "{text}");
         }
         assert_eq!(d.summary(), "VRAM FULL - lower Texture detail or DLSS");
         assert_eq!(d.short(), "VRAM full");
-        assert!(alert_lines(vram.unwrap())[0].starts_with("VRAM NEARLY FULL - FPS drops"));
+        assert!(alert_lines(vram)[0].starts_with("VRAM NEARLY FULL - FPS drops"));
         // Without figures and without pressure nothing is full.
         let quiet = AdvisorSample { vram: None, shared: None, fps: Some(10.0), ..healthy() };
         assert_eq!(on(&quiet), [false; KINDS.len()]);
@@ -1566,7 +1733,7 @@ mod tests {
         assert!(alerts.hotkey(Mode::Always));
         assert_eq!(alerts.banner(Mode::Always, &d), None);
         // Hidden, alerts stay hidden too.
-        let full = AdvisorSample { pressure_level: 3, ..s };
+        let full = AdvisorSample { pressure_level: 3, vram: usage(14 * GB, 15 * GB), ..s };
         let shown: Vec<_> = (0..20).map(|n| alerts.step(t0 + TICK * n, conditions(&full), Mode::Always)).collect();
         assert!(shown.iter().all(Option::is_none));
         assert!(alerts.hotkey(Mode::Always));
@@ -1574,7 +1741,7 @@ mod tests {
         assert_eq!(alerts.step(t0 + TICK * 20, conditions(&full), Mode::Always), Some(AlertKind::Vram));
         let banner = alerts.banner(Mode::Always, &diagnose(&full)).unwrap();
         assert_eq!(banner.rows.len(), 3);
-        assert!(banner.rows[0].spans[0].text.starts_with("VRAM NEARLY FULL (9.0 / 15.0 GB)"));
+        assert!(banner.rows[0].spans[0].text.starts_with("VRAM NEARLY FULL (14.0 / 15.0 GB)"));
     }
 
     #[test]
@@ -1609,7 +1776,8 @@ mod tests {
             (true, false, VramFix::NeuralRendering),
             (true, true, VramFix::NeuralRendering),
         ] {
-            for vram in [usage(max, max), None] {
+            // LinkoArts 0.49.5: only with the card's figures (none: no alert).
+            for vram in [usage(max, max)] {
                 let s = AdvisorSample { vram, pressure_level: 2, neural_rendering, ray_reconstruction, ..healthy() };
                 let d = diagnose(&s);
                 assert_eq!(d, Diagnosis::VramFull { usage: vram, fix });
@@ -1647,8 +1815,8 @@ mod tests {
                 format!("{DISMISS_KEY} to dismiss  |  F10 -> HDR & FX -> Perf Alerts to disable"),
             ]
         );
-        let low = Cause::LowCommit { left: (1.4 * GB as f64) as u64 };
-        assert_eq!(alert_lines(low)[0], "LOW MEMORY (1.4 GB RAM + pagefile left) - risk of heavy stutters or crash");
+        let low = Cause::LowCommit { left: (1.4 * GB as f64) as u64, ram: GB / 2 };
+        assert_eq!(alert_lines(low)[0], "LOW MEMORY (0.5 GB RAM free, 1.4 GB with pagefile) - risk of heavy stutters or crash");
         let shared = Cause::SharedFull { usage: Usage { used: 15 * GB, budget: 16 * GB } };
         assert!(alert_lines(shared)[0].starts_with("GPU SHARED MEMORY NEARLY FULL (15.0 / 16.0 GB)"));
         let shaders = Cause::Shaders { left: 42 };
@@ -1661,7 +1829,7 @@ mod tests {
             shared,
             shaders,
             Cause::SharedFull { usage: big },
-            Cause::LowCommit { left: GB },
+            Cause::LowCommit { left: GB, ram: GB / 2 },
             Cause::Shaders { left: u64::MAX },
         ] {
             for line in alert_lines(cause) {

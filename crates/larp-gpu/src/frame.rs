@@ -41,12 +41,8 @@ fn spin_margin() -> Duration {
     })
 }
 
-/// Splits a wait duration into `(coarse_sleep, spin_tail)`: sleeps up to
-/// [`spin_margin`] before the deadline and spins the remaining tail.
-fn sleep_spin_split(wait: Duration) -> (Duration, Duration) {
-    sleep_spin_split_by(wait, spin_margin())
-}
-
+/// Splits a wait duration into `(coarse_sleep, spin_tail)`: sleeps up to `margin`
+/// ([`spin_margin`] in a run) before the deadline and spins the remaining tail.
 fn sleep_spin_split_by(wait: Duration, margin: Duration) -> (Duration, Duration) {
     if wait.is_zero() {
         return (Duration::ZERO, Duration::ZERO);
