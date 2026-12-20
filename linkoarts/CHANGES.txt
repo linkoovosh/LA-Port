@@ -1,4 +1,4 @@
-﻿LinkoArts build 0.49.1 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
+﻿LinkoArts build 0.49.2 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
 =======================================================================
 Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета). Игры и файлов NVIDIA здесь нет.
 
@@ -7,9 +7,16 @@
           VODKA - форк larp (Community Enhanced Fork, https://github.com/larpcity/larp), GPL-3.0-or-later.
           До 0.48.36 включительно основой был сам larp (CNF build): в 0.48 - main 8a86de912 и PR, названные
           в заметках к тем билдам; их исходники - в теге v0.48.36 и в истории ветки larp.
-Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.1 - основа вместе с
+Здесь:    https://github.com/linkoovosh/LinkoArts-build, ветка larp и тег v0.49.2 - основа вместе с
           местными правками. Снимок исходников - sources\LinkoArts-build-<коммит>.zip.
-Правки отдельно от основы: git diff da4549a76 v0.49.1
+Правки отдельно от основы: git diff da4549a76 v0.49.2
+
+БИЛД 0.49.2 - вылеты на старте:
+- mimalloc: page_commit_on_demand (VODKA 0.6.0) выключен, включается LARP_MI_COMMIT_ON_DEMAND=1;
+  вылет в mi_thread_init -> mi_heap_main (чтение 0x18) на новом потоке на ноутбуке RTX 5070 Ti.
+- консоль: старт на Series X, упавший до мира, переводит следующие старты на Series S до нового
+  выбора Series X в F10 (отметка linkoarts-console-start.txt рядом с settings.ini).
+- журнал: «all made N min ago; the title is still at its start screen, waiting for a key».
 
 БИЛД 0.49.1 - VODKA 0.8.1:
 - основа VODKA 0.8.1 влита целиком, кроме её собственных меню F10, панели F9, советчика и управления

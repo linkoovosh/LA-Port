@@ -1,5 +1,13 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.2: two crashes at the start fixed.**
+> - A crash a few seconds into the start on some PCs (an RTX 5070 Ti laptop: every start of 0.49.0 and 0.49.1): the
+>   memory allocator's «commit pages on demand», which the new base turned on, is off again, as in 0.48.
+> - A start on «Series X» chosen in F10 that crashes before the world (an RTX 5070) makes the next starts Series S,
+>   said in the log, until Series X is chosen in F10 again.
+> - The log says when the game waits at its start screen for a key with every shader made, so that is not taken for
+>   a long load.
+
 > **0.49.1: VODKA 0.8.1 inside; a first start that is not cut short; frame generation on RTX 20 and 30 again.**
 > - The base is VODKA 0.8.1 now: its crash fixes (a pool of draw records running out, compute work over D3D12's
 >   limit, textures evicted in batches on long drives, ray tracing kept off unfinished structures), its CPU and
@@ -619,6 +627,14 @@
 ---
 
 ## Русский
+
+> **0.49.2: исправлены два вылета на старте.**
+> - Вылет через несколько секунд после запуска на некоторых ПК (ноутбук с RTX 5070 Ti: каждый запуск 0.49.0 и
+>   0.49.1): у распределителя памяти снова выключено «выделение страниц по требованию», которое включила новая
+>   основа, как было в 0.48.
+> - Если запуск на «Series X», выбранной в F10, падает до появления мира (RTX 5070), следующие запуски идут на
+>   Series S — это пишется в журнал, — пока Series X не выбрана в F10 снова.
+> - Журнал пишет, когда игра со всеми готовыми шейдерами ждёт нажатия на заставке, чтобы это не путали с загрузкой.
 
 > **0.49.1: внутри VODKA 0.8.1; первый запуск не обрывается; генерация кадров на RTX 20 и 30 снова есть.**
 > - Основа теперь VODKA 0.8.1: её исправления вылетов (кончался пул записей отрисовки, вычисления за пределом D3D12,
