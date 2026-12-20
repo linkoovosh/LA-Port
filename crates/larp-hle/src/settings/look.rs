@@ -2558,6 +2558,10 @@ const DIALOG: Rgb = (0x12, 0x12, 0x12);
 const CHAIN: Rgb = (0x40, 0x40, 0x40);
 /// How much of the output the window takes, in each direction.
 const WINDOW: f32 = 0.72;
+/// The brand's square logo (`бренд-LinkoArts-20.12\логотип-квадрат.png`), 128 x 128, its RGBA
+/// pixels row by row: drawn left of the menu's title.
+const LOGO: &[u8; 128 * 128 * 4] = include_bytes!("look/logo-128.rgba");
+const LOGO_SIZE: usize = 128;
 
 // LinkoArts Online (stage 2): LinkoArts Launcher's own tokens (`LinkoArts-Online-дизайн.md`,
 // 2.0): one violet accent for the main action, the pick and the focus; green, amber and red
@@ -2883,6 +2887,41 @@ impl Canvas {
         });
     }
 
+    /// `src` (`side` x `side` RGBA pixels, row by row) drawn into the square from `(x0, y0)`,
+    /// `size` across, sampled between its pixels, with corners of radius `r`; solid.
+    fn picture(&mut self, x0: f32, y0: f32, size: f32, src: &[u8], side: usize, r: f32) {
+        let (w, h) = (self.w, self.h);
+        let px = self.px();
+        let (cx, cy, half) = (x0 + size / 2.0, y0 + size / 2.0, size / 2.0);
+        let at = |sx: usize, sy: usize, c: usize| f32::from(src[(sy * side + sx) * 4 + c]);
+        for y in (y0.floor() as i32).max(0)..((y0 + size).ceil() as i32).min(h) {
+            for x in (x0.floor() as i32).max(0)..((x0 + size).ceil() as i32).min(w) {
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let qx = (fx - cx).abs() - (half - r);
+                let qy = (fy - cy).abs() - (half - r);
+                let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+                let cover = (0.5 - d).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    continue;
+                }
+                // Where the pixel's middle falls in the source, between its pixels' middles.
+                let u = ((fx - x0) / size * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+                let v = ((fy - y0) / size * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+                let (ux, vy) = (u.floor() as usize, v.floor() as usize);
+                let (ux1, vy1) = ((ux + 1).min(side - 1), (vy + 1).min(side - 1));
+                let (fu, fv) = (u - ux as f32, v - vy as f32);
+                let sample = |c: usize| {
+                    let top = at(ux, vy, c) * (1.0 - fu) + at(ux1, vy, c) * fu;
+                    let bottom = at(ux, vy1, c) * (1.0 - fu) + at(ux1, vy1, c) * fu;
+                    top * (1.0 - fv) + bottom * fv
+                };
+                let a = sample(3) / 255.0 * cover;
+                let rgb = (sample(0).round() as u8, sample(1).round() as u8, sample(2).round() as u8);
+                Self::put(px, w, h, x, y, rgb, a, true);
+            }
+        }
+    }
+
     fn capsule(&mut self, x: f32, y: f32, w: f32, h: f32, rgb: Rgb) {
         let r = h / 2.0;
         let (ax, bx, cy) = (x + r, x + w - r, y + r);
@@ -3181,7 +3220,9 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
     let help_strong = (BODY_FACE, geo.px(25.0), 600);
 
     // The title and the tabs.
-    c.text(geo.x(33.0), geo.y(45.0), &v.title, (TITLE_FACE, geo.px(37.0), 400), PINK);
+    // LinkoArts: the logo, then the title in its yellow.
+    c.picture(geo.x(28.0), geo.y(13.0), geo.s(62.0), LOGO, LOGO_SIZE, geo.s(10.0));
+    c.text(geo.x(104.0), geo.y(45.0), &v.title, (TITLE_FACE, geo.px(37.0), 400), PINK);
     if let Some(line) = &v.playtime {
         let font = (BODY_FACE, geo.px(24.0), 400);
         let x = geo.x(1884.0) - c.width(line, font);

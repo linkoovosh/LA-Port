@@ -1,2 +1,5 @@
 # The online saves profile's shared base: the title's save files, byte for byte.
 linkoarts/online-base/** -text
+
+# Raw pixels the build embeds (the brand logo for F10).
+*.rgba -text
