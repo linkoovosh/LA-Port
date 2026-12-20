@@ -238,7 +238,7 @@ function MOCK_MODS(some: boolean): ModView[] {
       mod("modmee", "Modmee Character Editor", "https://github.com/Modmee/modmee-character-editor", "GPL-3.0", ["vise"], false, "v0.41.1", "v0.41.1"),
       mod("protagonist-swap", "Protagonist Swap", "https://github.com/Sweet-Victory/protagonist-swap-mod", "GPL-3.0", [], false, null, "alpha-2.3"),
       { ...mod("vicemon", "ViceMon", "https://github.com/PEVsufferer/ViceMon", "GPL-3.0", [], false, "v1.0.1", ""), latest: null },
-      mod("menyoo", "Menyoo DX12", "https://github.com/joeplenty/menyoo-dx12", "core closed, rest MIT", [], true, null, "v4.3.2"),
+      mod("menyoo", "Menyoo DX12", "https://github.com/joeplenty/menyoo-dx12", "MIT", [], true, null, "v4.3.2"),
       mod("meritline", "Meritline", "https://github.com/iamdopamine/Meritline", "MIT", [], false, "v1.7.0", "v1.7.0"),
     ]
   return [
@@ -250,7 +250,7 @@ function MOCK_MODS(some: boolean): ModView[] {
     mod("modmee", "Modmee Character Editor", "https://github.com/Modmee/modmee-character-editor", "GPL-3.0", ["vise"], false, null, "v0.22.8"),
     mod("protagonist-swap", "Protagonist Swap", "https://github.com/Sweet-Victory/protagonist-swap-mod", "GPL-3.0", [], false, null, "alpha-2.0"),
     mod("vicemon", "ViceMon", "https://github.com/PEVsufferer/ViceMon", "GPL-3.0", [], false, null, "v1.0.1"),
-    mod("menyoo", "Menyoo DX12", "https://github.com/joeplenty/menyoo-dx12", "core closed, rest MIT", [], true, null, "v3.4.2"),
+    mod("menyoo", "Menyoo DX12", "https://github.com/joeplenty/menyoo-dx12", "MIT", [], true, null, "v3.4.2"),
     mod("meritline", "Meritline", "https://github.com/iamdopamine/Meritline", "MIT", [], false, null, "v1.0.0"),
   ]
 }

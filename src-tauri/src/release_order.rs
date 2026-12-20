@@ -28,6 +28,18 @@ fn by_numbers(a: &[u64], b: &[u64]) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
+/// Whether `tag` is no newer than `ceiling`: its numbers no higher, one by one; a tag without a
+/// number (or a ceiling without one) only when it is the ceiling itself.
+pub(crate) fn not_newer(tag: &str, ceiling: &str) -> bool {
+    if tag == ceiling {
+        return true;
+    }
+    match (numbers(tag), numbers(ceiling)) {
+        (Some(t), Some(c)) => by_numbers(&t, &c) != Ordering::Greater,
+        _ => false,
+    }
+}
+
 /// The newest of `items` by their tags (`tag`) and creation times (`created`, ISO 8601, which
 /// compare as text): the highest version, the later of two with the same; one whose tag has no
 /// number counts by its creation time, and wins over the highest version if it was made later.
@@ -73,6 +85,23 @@ mod tests {
         let mut reversed = list;
         reversed.reverse();
         assert_eq!(pick(&reversed), Some("v1.1.1-linkoarts.12"));
+    }
+
+    #[test]
+    fn a_ceiling_lets_in_its_own_version_and_older_ones() {
+        assert!(not_newer("v0.11.1-alpha", "v0.11.1-alpha"));
+        assert!(not_newer("v0.11.0-alpha", "v0.11.1-alpha"));
+        assert!(not_newer("v0.10.2-alpha", "v0.11.1-alpha"));
+        assert!(!not_newer("v0.12.0-alpha", "v0.11.1-alpha"));
+        assert!(!not_newer("v0.14.1-alpha", "v0.11.1-alpha"));
+        assert!(not_newer("alpha-2.2", "alpha-2.3"));
+        assert!(!not_newer("v0.41.2", "v0.41.1"));
+        // A release candidate of a version below the ceiling.
+        assert!(not_newer("v0.39.0-rc.5", "v0.41.1"));
+        // Without numbers: only the ceiling itself.
+        assert!(not_newer("latest", "latest"));
+        assert!(!not_newer("nightly", "v1.0"));
+        assert!(!not_newer("v1.0", "nightly"));
     }
 
     #[test]

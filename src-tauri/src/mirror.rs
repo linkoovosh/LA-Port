@@ -45,6 +45,66 @@ impl Item {
 /// The list last read and checked, and when.
 static LIST: Mutex<Option<(Instant, Vec<Item>)>> = Mutex::new(None);
 
+/// The newest version of each mod checked with a series of the build (`"v0.49"`), by the mod's
+/// name in the list (`kerosene-solo`, `vise`): the list's `tested`, the owner's word of 20 Dec
+/// 2026 ("the launcher installs nothing newer"). Lists made before it have none.
+pub(crate) type Tested =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
+
+/// The `tested` of the list last read, and when it was asked for (a failure too: the mirror is
+/// not asked again for ten minutes, a start does not wait on it every time).
+static TESTED: Mutex<Option<(Instant, Option<Tested>)>> = Mutex::new(None);
+
+/// How long the `tested` read (or a failure to read it) is taken as it is.
+const TESTED_FRESH: Duration = Duration::from_secs(600);
+
+/// The list's `tested`, from a list whose signature held: series to (name, tag), with only plain
+/// names and tags; anything else in it is left out.
+fn tested_of(value: &Value) -> Tested {
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 60
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    let mut tested = Tested::new();
+    for (series, mods) in value["tested"].as_object().into_iter().flatten() {
+        let Some(mods) = mods.as_object() else {
+            continue;
+        };
+        let mods: std::collections::BTreeMap<String, String> = mods
+            .iter()
+            .filter_map(|(name, tag)| Some((name.clone(), tag.as_str()?.to_owned())))
+            .filter(|(name, tag)| plain(name) && plain(tag))
+            .collect();
+        if plain(series) {
+            tested.insert(series.clone(), mods);
+        }
+    }
+    tested
+}
+
+/// The mirror's `tested` (none when the mirror cannot be read or its list has none).
+pub(crate) fn tested() -> Option<Tested> {
+    if let Some((at, tested)) = TESTED.lock().unwrap().as_ref() {
+        if at.elapsed() < TESTED_FRESH {
+            return tested.clone();
+        }
+    }
+    let tested = list().ok().and_then(|_| {
+        TESTED
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|(_, tested)| tested.clone())
+    });
+    TESTED
+        .lock()
+        .unwrap()
+        .replace((Instant::now(), tested.clone()));
+    tested
+}
+
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(20))
@@ -74,6 +134,12 @@ fn list() -> Result<Vec<Item>, String> {
     LIST.lock()
         .unwrap()
         .replace((Instant::now(), items.1.clone()));
+    // Its `tested`, now that the signature held.
+    let tested = serde_json::from_slice::<Value>(&json)
+        .ok()
+        .map(|value| tested_of(&value))
+        .filter(|tested| !tested.is_empty());
+    TESTED.lock().unwrap().replace((Instant::now(), tested));
     remember_seen(&items.0);
     Ok(items.1)
 }
@@ -325,6 +391,22 @@ pub(crate) fn base64(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lists_tested_keeps_plain_names_and_tags_only() {
+        let value: Value = serde_json::from_str(
+            r#"{"version":1,"tested":{"v0.49":{"vise":"v0.9.1","kerosene-solo":"v0.11.1-alpha","bad name":"v1","x":"../up","n":3},"../x":{"a":"b"},"v0.50":"no"}}"#,
+        )
+        .unwrap();
+        let tested = tested_of(&value);
+        assert_eq!(tested.len(), 1);
+        let mods = &tested["v0.49"];
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods["vise"], "v0.9.1");
+        assert_eq!(mods["kerosene-solo"], "v0.11.1-alpha");
+        // A list made before it: none.
+        assert!(tested_of(&serde_json::from_str(r#"{"version":1}"#).unwrap()).is_empty());
+    }
 
     /// A list signed by the real key in GitHub Actions (taken from the first run).
     const JSON: &str = include_str!("../tests/mirror-manifest.json");

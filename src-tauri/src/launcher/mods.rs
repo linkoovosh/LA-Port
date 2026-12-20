@@ -287,7 +287,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         moves: &[],
         requires: &[],
         network: true,
-        licence: "core closed, rest MIT",
+        // All of it MIT since its 4.x (its README of 20 Dec 2026: "100% open-source").
+        licence: "MIT",
         conflicts: &["kerosene", "kerosene-multi"],
         // It opens on F7, which turns first person on and off in the build.
         ini: &[("mods/menyooStuff/menyooConfig.ini", "open_key", "F3")],
@@ -559,6 +560,8 @@ struct Found {
     size: u64,
     url: String,
     sha256: Option<String>,
+    /// Its name in the MurCHAT mirror's list (`mod:<name>`); empty: the mod's id.
+    mirror: String,
 }
 
 fn agent() -> ureq::Agent {
@@ -590,11 +593,18 @@ fn plugin_asset(assets: &[ApiAsset]) -> Option<usize> {
 /// The newest release of `def` that carries its file.
 /// The newest release of `def` with its file, by version (`release_order`): GitHub's own order
 /// is not the versions' (it listed the online mod's .9 before .12).
+#[cfg(test)]
 fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
+    pick_within(def, releases, None)
+}
+
+/// [`pick`] among the releases no newer than `ceiling` (the newest checked with the build).
+fn pick_within(def: &ModDef, releases: Vec<ApiRelease>, ceiling: Option<&str>) -> Option<Found> {
     let generic = matches!(def.take, [Take::Plugins]);
     let found: Vec<(String, Found)> = releases
         .into_iter()
         .filter(|r| !r.draft && r.tag_name.starts_with(def.tag_prefix))
+        .filter(|r| ceiling.is_none_or(|c| crate::release_order::not_newer(&r.tag_name, c)))
         .filter_map(|r| {
             let mut assets = r.assets;
             let at = if generic {
@@ -618,6 +628,7 @@ fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
                     size: asset.size,
                     url: asset.browser_download_url,
                     sha256,
+                    mirror: String::new(),
                 },
             ))
         })
@@ -629,20 +640,28 @@ fn pick(def: &ModDef, releases: Vec<ApiRelease>) -> Option<Found> {
 /// The newest release of `def`: from GitHub, or when GitHub could not be read, from the MurCHAT
 /// mirror's signed list (`url` empty: [`download`] takes it from the mirror).
 fn look_up(def: &ModDef) -> Result<Found, String> {
-    match look_up_github(def) {
+    // LinkoArts' Kerosene where there is online, and under the online mod, which needs it.
+    let ours = super::solo::online() || (installed(MULTI) && enabled().contains(MULTI));
+    let (repo, name) = source(def, ours);
+    let ceiling = ceiling(name);
+    let mut found = match look_up_github(def, repo, ceiling.as_deref()) {
         Ok(found) => found.ok_or_else(|| {
             msg!(
                 "{name} has no release file for this build yet.",
                 name = def.name
             )
         }),
-        Err(error) => match crate::mirror::item(&format!("mod:{}", def.id)) {
+        Err(error) => match crate::mirror::item(&format!("mod:{name}")) {
             // Only a file this launcher takes the mod from (an older mirror list may still name
-            // a file of another shape, e.g. ViceMon's loose .asi of 1.0.1).
+            // a file of another shape, e.g. ViceMon's loose .asi of 1.0.1), and no newer than
+            // the newest checked with the build.
             Ok(item)
                 if item.size <= MAX_DOWNLOAD
                     && item.file.starts_with(def.asset_prefix)
-                    && item.file.ends_with(def.asset_suffix) =>
+                    && item.file.ends_with(def.asset_suffix)
+                    && ceiling
+                        .as_deref()
+                        .is_none_or(|c| crate::release_order::not_newer(&item.tag, c)) =>
             {
                 Ok(Found {
                     tag: item.tag,
@@ -650,24 +669,95 @@ fn look_up(def: &ModDef) -> Result<Found, String> {
                     size: item.size,
                     url: String::new(),
                     sha256: Some(item.sha256),
+                    mirror: String::new(),
                 })
             }
             _ => Err(error),
         },
-    }
+    }?;
+    found.mirror = format!("mod:{name}");
+    Ok(found)
 }
 
-/// GitHub's newest release of `def`: an error when GitHub could not be read, none when it has
-/// no release with the mod's file.
-fn look_up_github(def: &ModDef) -> Result<Option<Found>, String> {
-    let url = format!(
-        "https://api.github.com/repos/{}/releases?per_page=20",
-        def.release_repo
-    );
+/// GitHub's newest release of `def` in `repo` (no newer than `ceiling`): an error when GitHub
+/// could not be read, none when it has no release with the mod's file.
+fn look_up_github(
+    def: &ModDef,
+    repo: &str,
+    ceiling: Option<&str>,
+) -> Result<Option<Found>, String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=30");
     let body = release_list(&url)?;
     let releases: Vec<ApiRelease> = serde_json::from_str(&body)
         .map_err(|error| msg!("GitHub sent something unreadable: {error}."))?;
-    Ok(pick(def, releases))
+    Ok(pick_within(def, releases, ceiling))
+}
+
+/// Kerosene's author's own releases: the single-player launcher's Kerosene.
+const KEROSENE_AUTHOR: &str = "ACDevkit/Kerosene";
+
+/// Where a mod is taken from here: the repository of its releases and its name in the MurCHAT
+/// mirror's list (`mod:<name>`) and in the table of checked versions. Kerosene of a launcher
+/// without online (and without the online mod on: `ours` false) is its author's (the owner's
+/// word of 20 Dec 2026): LinkoArts' edition is for our servers (their locks) and the online mod
+/// (its wear_item), as `kerosene-solo`.
+fn source(def: &ModDef, ours: bool) -> (&'static str, &'static str) {
+    if def.id == "kerosene" && !ours {
+        (KEROSENE_AUTHOR, "kerosene-solo")
+    } else {
+        (def.release_repo, def.id)
+    }
+}
+
+/// The newest version of each mod checked with a series of the build, by its name in the
+/// mirror (`source`): the launcher installs none newer (the owner's word of 20 Dec 2026: a new
+/// version reaches players only once checked). The MurCHAT mirror's signed list carries this
+/// table (`tested`) and is taken over this one when it can be read; this one is for when it
+/// cannot. A mod not named has none: LinkoArts' own (the online mod, our Kerosene), released
+/// for the build already.
+const TESTED: &[(&str, &[(&str, &str)])] = &[(
+    "v0.49",
+    &[
+        ("kerosene-solo", "v0.11.1-alpha"),
+        ("vise", "v0.9.1"),
+        ("modmee", "v0.41.1"),
+        ("protagonist-swap", "alpha-2.3"),
+        ("vicemon", "v1.2.0"),
+        ("menyoo", "v4.3.2"),
+        ("meritline", "v1.7.0"),
+    ],
+)];
+
+/// The ceiling of the mod named `name` for the installed build: the mirror's table, else ours.
+fn ceiling(name: &str) -> Option<String> {
+    let built_in: crate::mirror::Tested = TESTED
+        .iter()
+        .map(|(series, mods)| {
+            let mods = mods
+                .iter()
+                .map(|(n, t)| ((*n).to_owned(), (*t).to_owned()))
+                .collect();
+            ((*series).to_owned(), mods)
+        })
+        .collect();
+    let table = crate::mirror::tested().unwrap_or(built_in);
+    ceiling_in(&table, super::linko::installed_tag().as_deref(), name)
+}
+
+/// The ceiling of `name` in `table` for the build `build`: the series the build's tag is of
+/// (`v0.49` for `v0.49.6`); else the newest series older than the build (a new build keeps
+/// what was checked before until its own list is out); with no build, the newest series.
+fn ceiling_in(table: &crate::mirror::Tested, build: Option<&str>, name: &str) -> Option<String> {
+    let of_build =
+        |series: &str| build.is_some_and(|b| b == series || b.starts_with(&format!("{series}.")));
+    let series = table.keys().find(|series| of_build(series)).or_else(|| {
+        let older: Vec<&String> = table
+            .keys()
+            .filter(|series| build.is_none_or(|b| crate::release_order::not_newer(series, b)))
+            .collect();
+        crate::release_order::newest(older, |s| s.as_str(), |_| "")
+    })?;
+    table.get(series)?.get(name).cloned()
 }
 
 /// A repository's list of releases as GitHub last sent it, with its ETag.
@@ -844,7 +934,11 @@ fn download_from(id: &str, found: &Found) -> Result<Vec<u8>, String> {
     };
     match from_github {
         Ok(bytes) => Ok(bytes),
-        Err(error) => match crate::mirror::item(&format!("mod:{id}")) {
+        Err(error) => match crate::mirror::item(&if found.mirror.is_empty() {
+            format!("mod:{id}")
+        } else {
+            found.mirror.clone()
+        }) {
             Ok(item)
                 if item.tag == found.tag
                     && item.file == found.asset
@@ -2847,6 +2941,7 @@ pub(crate) fn fetch_our_modmee() -> Option<String> {
             ours.release
         ),
         sha256: Some(ours.sha256.to_owned()),
+        mirror: String::new(),
     };
     let bytes = match download("modmee-linkoarts", &found) {
         Ok(bytes) => bytes,
@@ -3720,6 +3815,94 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kerosene_is_its_authors_in_single_player_and_ours_with_online() {
+        let kerosene = find("kerosene").unwrap();
+        assert_eq!(
+            source(kerosene, false),
+            ("ACDevkit/Kerosene", "kerosene-solo")
+        );
+        assert_eq!(source(kerosene, true), ("linkoovosh/Kerosene", "kerosene"));
+        let vise = find("vise").unwrap();
+        assert_eq!(source(vise, false), ("letilav0/VISE", "vise"));
+        assert_eq!(source(vise, true), ("letilav0/VISE", "vise"));
+        // The author's file is of the same shape as ours.
+        assert!("Kerosene-0.14.1-alpha-larp.zip".starts_with(kerosene.asset_prefix));
+        assert!("Kerosene-0.14.1-alpha-larp.zip".ends_with(kerosene.asset_suffix));
+    }
+
+    #[test]
+    fn no_mod_goes_past_the_version_checked_with_the_build() {
+        let table: crate::mirror::Tested = [
+            ("v0.48", [("vise", "v0.6.2")]),
+            ("v0.49", [("vise", "v0.9.1")]),
+        ]
+        .into_iter()
+        .map(|(s, m)| {
+            let m = m
+                .iter()
+                .map(|(n, t)| ((*n).to_owned(), (*t).to_owned()))
+                .collect();
+            (s.to_owned(), m)
+        })
+        .collect();
+        assert_eq!(
+            ceiling_in(&table, Some("v0.49.6"), "vise").as_deref(),
+            Some("v0.9.1")
+        );
+        assert_eq!(
+            ceiling_in(&table, Some("v0.48.36"), "vise").as_deref(),
+            Some("v0.6.2")
+        );
+        // A newer build without a list of its own keeps the newest one before it.
+        assert_eq!(
+            ceiling_in(&table, Some("v0.50.1"), "vise").as_deref(),
+            Some("v0.9.1")
+        );
+        // No build installed: the newest list.
+        assert_eq!(ceiling_in(&table, None, "vise").as_deref(), Some("v0.9.1"));
+        // An older build than any list, and a mod not named: none.
+        assert_eq!(ceiling_in(&table, Some("v0.10"), "vise"), None);
+        assert_eq!(ceiling_in(&table, Some("v0.49.6"), "kerosene-multi"), None);
+        // `v0.49` is not the series of `v0.490`.
+        assert_eq!(
+            ceiling_in(&table, Some("v0.490.1"), "vise").as_deref(),
+            Some("v0.9.1")
+        );
+
+        // GitHub's VISE list of 20 Dec 2026 under the ceiling v0.9.0.
+        let vise = find("vise").unwrap();
+        let release = |tag: &str| ApiRelease {
+            tag_name: tag.into(),
+            draft: false,
+            created_at: String::new(),
+            assets: vec![ApiAsset {
+                name: format!("VISE-Runner-Bundle-{}-windows-x64.zip", &tag[1..]),
+                size: 1,
+                browser_download_url: String::new(),
+                digest: None,
+            }],
+        };
+        let list = || vec![release("v0.9.1"), release("v0.9.0"), release("v0.8.0")];
+        assert_eq!(
+            pick_within(vise, list(), Some("v0.9.0")).unwrap().tag,
+            "v0.9.0"
+        );
+        assert_eq!(pick_within(vise, list(), None).unwrap().tag, "v0.9.1");
+        assert!(pick_within(vise, list(), Some("v0.7.1")).is_none());
+        // The built-in table names every mod of the catalogue but LinkoArts' own.
+        let named: Vec<&str> = TESTED[0].1.iter().map(|(n, _)| *n).collect();
+        for def in CATALOGUE {
+            let (_, name) = source(def, false);
+            let ours = def.release_repo.starts_with("linkoovosh/");
+            assert_eq!(
+                named.contains(&name),
+                !ours || name == "kerosene-solo",
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn a_single_player_launcher_without_online_neither_gets_nor_shows_the_online_mod() {
