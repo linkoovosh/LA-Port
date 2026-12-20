@@ -120,7 +120,8 @@ fn step_value(w: &Win, step: &str) -> String {
         "sex" => w.start.sex.clone(),
         "base" => w.start.base.clone(),
         "tattoo" => w.tat_on.join(","),
-        "clothes" => w.wear.iter().map(|(a, b)| format!("{a}:{b}")).collect::<Vec<_>>().join(","),
+        // A whole look's id is already `look:N` (the mod's own form): sent as it is, not `look:look:N`.
+        "clothes" => w.wear.iter().map(|(a, b)| if a == WEAR_WHOLE { b.clone() } else { format!("{a}:{b}") }).collect::<Vec<_>>().join(","),
         _ => String::new(),
     }
 }
@@ -3171,6 +3172,9 @@ mod tests {
         assert!(!wear_enough(&p(&[("top", "t"), ("legs", "l")])));
         assert!(!wear_enough(&p(&[("hat", "h")])));
         assert!(!wear_enough(&[]));
+        // A look goes to the mod as its own id, `look:6` (0.49.9 sent `look:look:6`, refused, 21.12).
+        let w = Win { face: Face::Editor, start: RpStart { step: "clothes".into(), ..start() }, wear: p(&[("look", "look:6")]), ..Win::default() };
+        assert_eq!(step_value(&w, "clothes"), "look:6");
     }
 
     #[test]
