@@ -58,6 +58,7 @@ mod shows;
 pub mod tableslots;
 pub mod bvh;
 pub mod dlss;
+pub mod monitor;
 pub mod dlssfg;
 pub mod framewarp;
 pub mod rr;
@@ -157,12 +158,12 @@ mod writers;
 
 pub use draw::world_drawn_for;
 pub use host::{
-    alt_enter, ask_display_mode, closes_game_window, display_mode_status, mesh_shader_support, on_background_thread,
+    DisplayMode, DisplayNow, alt_enter, ask_display_mode, closes_game_window, display_mode_now, mesh_shader_support, on_background_thread,
     on_every_report, on_failure, on_frame_thread, on_report, on_window_gone, on_window_input,
     require_gameplay_device, set_frame_threads, window_input,
 };
 // The names LinkoArts' player layer (`larp-hle`'s settings menu and input) knows these by.
-pub use host::{WindowMessageHandler, dispatch_presenter_message, on_alt_enter, on_presenter_message, set_borderless};
+pub use host::{WindowMessageHandler, dispatch_presenter_message, on_alt_enter, on_presenter_message, set_display_mode};
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call

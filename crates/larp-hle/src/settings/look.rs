@@ -185,7 +185,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     (
         "look.tab.display",
         &[
-            ("look.section.output", &["*console", "display_mode", "frame_rate", "sync_interval"]),
+            ("look.section.output", &["*console", "resolution", "display_mode", "frame_rate", "sync_interval"]),
             ("look.section.image", &["gamma"]),
             ("look.section.hdr", &["hdr", "hdr_paper_white", "hdr_peak_brightness", "hdr_brightness", "hdr_black_level"]),
             ("look.section.effects", &["vignette", "aim_vignette", "dark_edges", "depth_of_field", "heat_haze"]),
@@ -757,10 +757,15 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             s.menu.look.choosing = None;
             return;
         };
+        // (Past what cannot be used here: `menu::hidden`.)
+        let step = |by: usize| match list[at] {
+            Item::Opt(o) => menu::step_choice(s.opts[o].def, k, by, n),
+            _ => (k + by) % n,
+        };
         if act & UP != 0 {
-            s.menu.look.choosing = Some((k + n - 1) % n);
+            s.menu.look.choosing = Some(step(n - 1));
         } else if act & DOWN != 0 {
-            s.menu.look.choosing = Some((k + 1) % n);
+            s.menu.look.choosing = Some(step(1));
         } else if act & CONFIRM != 0 {
             s.menu.look.choosing = None;
             set_to(s, list[at], k);
@@ -1163,7 +1168,9 @@ struct View {
     picked: usize,
     help_title: String,
     help_text: String,
-    options: Vec<(String, bool)>,
+    /// The values listed: each one's index as [`values_of`] counts, its text, and whether it is
+    /// the current one (those the menu leaves out, [`menu::hidden`], are not listed).
+    options: Vec<(usize, String, bool)>,
     /// The option the cursor is on while a value is chosen from the list.
     pub(super) choosing: Option<usize>,
     notes: Vec<String>,
@@ -1829,7 +1836,11 @@ fn view(s: &mut State) -> View {
             };
             let picked = opt.wanted;
             let mut options = vec![(with_size(s, opt, None, default_text), picked.is_none())];
-            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), picked == Some(i))));
+            options.extend(
+                (0..opt.def.choices.len())
+                    .filter(|&i| !menu::hidden(opt.def, i + 1))
+                    .map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), picked == Some(i))),
+            );
             let mut notes = Vec::new();
             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {
                 let (w, h) = output_size(s);
@@ -2119,6 +2130,12 @@ fn view(s: &mut State) -> View {
         (None, None) if pending_any => Some(t("look.pending_restart").to_owned()),
         (None, None) => None,
     };
+    // Each listed value's index as `values_of` counts: a row of the table lists those the menu
+    // does not leave out ([`menu::hidden`]).
+    let option_at: Vec<usize> = match list.get(at) {
+        Some(&Item::Opt(o)) => (0..=s.opts[o].def.choices.len()).filter(|&i| !menu::hidden(s.opts[o].def, i)).collect(),
+        _ => (0..options.len()).collect(),
+    };
     s.menu.look.scroll.resize(tabs.len(), 0.0);
     let layout = ListLayout::new(&lines, picked, s.menu.look.scroll[tab]);
     s.menu.look.scroll[tab] = layout.scroll;
@@ -2133,7 +2150,7 @@ fn view(s: &mut State) -> View {
         picked,
         help_title: upper(&help_title, chinese),
         help_text,
-        options,
+        options: options.into_iter().zip(option_at).map(|((text, current), n)| (n, text, current)).collect(),
         choosing: s.menu.look.choosing,
         notes,
         foot_note,
@@ -2170,9 +2187,10 @@ fn value_of(opt: &super::Opt) -> Option<f64> {
     }
 }
 
-/// The output size chosen (at the next start), else the console's default.
+/// The output size chosen (at the next start), else the desktop's ([`super::linko_default`]),
+/// else the console's default.
 fn output_size(s: &State) -> (u32, u32) {
-    match opt_of(s, "resolution").and_then(value_of) {
+    match opt_of(s, "resolution").and_then(value_of).or_else(|| super::linko_default("resolution")) {
         Some(v) => larp_game::settings::size_of(v),
         None if crate::console::current() == crate::console::Console::SeriesS => (1920, 1080),
         None => (3840, 2160),
@@ -3519,7 +3537,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
         hy += 18.0;
         c.text(geo.x(hx0), geo.y(hy), &v.words.options, help_strong, WHITE);
         hy += 40.0;
-        for (n, (o, current)) in v.options.iter().enumerate() {
+        for &(n, ref o, current) in &v.options {
             if hy > 960.0 {
                 break;
             }
@@ -3527,7 +3545,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
                 c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx1), geo.y(hy + 19.0), WHITE, 0.25, true);
                 c.rect(geo.x(hx0), geo.y(hy - 19.0), geo.x(hx0 + 6.0), geo.y(hy + 19.0), PINK, 0.9, true);
             }
-            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if *current { help_strong } else { help_font }, if *current { IVORY } else { WHITE });
+            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if current { help_strong } else { help_font }, if current { IVORY } else { WHITE });
             hits.push(([geo.x(hx0), geo.y(hy - 19.0), geo.x(hx1), geo.y(hy + 19.0)], Spot::Value(n)));
             hy += 38.0;
         }
@@ -3893,7 +3911,7 @@ pub(super) mod tests {
             picked: 1,
             help_title: "T".into(),
             help_text: "some help text that wraps".into(),
-            options: vec![("a".into(), true), ("b".into(), false)],
+            options: vec![(0, "a".into(), true), (1, "b".into(), false)],
             choosing: None,
             notes: vec!["note\tplain".into()],
             foot_note: Some("pending".into()),
@@ -4113,7 +4131,7 @@ pub(super) mod tests {
             picked: 4,
             help_title: "Онлайн".into(),
             help_text: "Выкл: ничего не отправляется и других игроков не видно. Лобби и имя - на странице мода (клавиша 1).".into(),
-            options: vec![("выкл".into(), false), ("вкл".into(), true)],
+            options: vec![(0, "выкл".into(), false), (1, "вкл".into(), true)],
             choosing: None,
             notes: vec!["Применяется сразу.\t".into()],
             foot_note: Some("Онлайн: вкл".into()),
@@ -4142,7 +4160,7 @@ pub(super) mod tests {
             picked: 6,
             help_title: "Выравнивание камеры в машине".into(),
             help_text: "Возвращает ли камера сама за машину: вкл - как в игре, авто - через 1,5 с после мыши, выкл - камера остаётся там, куда вы её повернули.".into(),
-            options: vec![("вкл".into(), false), ("авто".into(), false), ("выкл".into(), true)],
+            options: vec![(0, "вкл".into(), false), (1, "авто".into(), false), (2, "выкл".into(), true)],
             choosing: Some(2),
             notes: vec!["Применяется сразу.\t".into()],
             foot_note: None,

@@ -58,7 +58,18 @@ pub(crate) use menu::{SWALLOW_MAX, Swallow};
 /// (37 players) held at 30 frames a second, cards that make more among them (a 5070, a 4070 Ti
 /// SUPER, a 5060 Ti), and none of 107 with 60. A cap chosen in F10 or `LARP_FRAME_RATE` wins.
 fn linko_default(key: &str) -> Option<f64> {
-    (key == "frame_rate").then_some(60.0)
+    match key {
+        "frame_rate" => Some(60.0),
+        // The output size: the primary display's desktop size, where it is
+        // one of the option's sizes (else the title's own).
+        "resolution" => desktop_output().map(|(w, h)| size(w, h)),
+        _ => None,
+    }
+}
+
+/// The primary display's desktop size, if the Resolution option offers it.
+fn desktop_output() -> Option<(u32, u32)> {
+    larp_gpu::monitor::desktop().filter(|&(w, h)| larp_game::settings::output_choice(&format!("{w}x{h}")).is_some())
 }
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -149,7 +160,7 @@ impl Opt {
                 format!("default ({})", self.number(f64::from(scale)))
             }
             None if let Some(ours) = self.def.target.layer_default() => format!("default ({ours})"),
-            None if let Some(ours) = linko_default(self.def.key) => format!("default ({ours})"),
+            None if let Some(ours) = linko_default(self.def.key) => format!("default ({})", self.number(ours)),
             None => match self.title {
                 Some(v) => format!("title ({})", self.number(v)),
                 None => "title".to_owned(),
@@ -177,7 +188,7 @@ impl Opt {
             None if let Some(ours) = self.def.target.layer_default() => {
                 format!("{} ({})", default_word(), display_choice(self.def.target, ours))
             }
-            None if let Some(ours) = linko_default(self.def.key) => format!("{} ({ours})", default_word()),
+            None if let Some(ours) = linko_default(self.def.key) => format!("{} ({})", default_word(), self.number(ours)),
             None => {
                 let title_word = larp_core::i18n::text("menu.value.title");
                 match self.title {
@@ -425,9 +436,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         }
         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
-            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
-                Some(1.0)
-            }
+            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "1" => Some(1.0),
+            "fullscreen" | "exclusive" | "2" => Some(2.0),
             _ => None,
         },
         // `perf_alerts` is settings.ini only, like `frame_warp`: no
@@ -558,8 +568,8 @@ fn ours(def: &Setting, value: Option<f64>) {
                 ScreenEffect::AimVignette => {}
             }
         }
-        // Borderless fullscreen by default unless windowed is chosen.
-        Target::DisplayMode => larp_gpu::ask_display_mode(value.is_none_or(|v| v >= 0.5)),
+        // Borderless fullscreen by default unless another is chosen.
+        Target::DisplayMode => larp_gpu::ask_display_mode(display_mode(value)),
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
         Target::HdrPaperWhite => larp_gpu::hdr::ask_paper_white(value.map(|v| v as f32)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
@@ -583,6 +593,32 @@ fn ours(def: &Setting, value: Option<f64>) {
 
 /// How one of the layer's own options stands, where it can say: a line
 /// for the menu, empty with nothing to say.
+/// The window mode a value of `display_mode` asks for (none: borderless).
+fn display_mode(value: Option<f64>) -> larp_gpu::DisplayMode {
+    match value {
+        Some(v) if v < 0.5 => larp_gpu::DisplayMode::Windowed,
+        Some(v) if v >= 1.5 => larp_gpu::DisplayMode::Fullscreen,
+        _ => larp_gpu::DisplayMode::Borderless,
+    }
+}
+
+/// What the window is shown as now, in the menu's language; nothing before the window is made.
+fn display_mode_status() -> String {
+    use larp_gpu::DisplayNow;
+    let size = |w: u32, h: u32| format!("{w}x{h}");
+    match larp_gpu::display_mode_now() {
+        None => String::new(),
+        Some(DisplayNow::Windowed) => larp_core::i18n::text("look.display.now.windowed").to_owned(),
+        Some(DisplayNow::Borderless) => larp_core::i18n::text("look.display.now.borderless").to_owned(),
+        Some(DisplayNow::Fullscreen { width, height }) => {
+            larp_core::i18n::format("look.display.now.fullscreen", &[&size(width, height)])
+        }
+        Some(DisplayNow::FullscreenNotSwitched { width, height }) => {
+            larp_core::i18n::format("look.display.now.not_switched", &[&size(width, height)])
+        }
+    }
+}
+
 fn ours_status(def: &Setting) -> String {
     if matches!(def.key, "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white") {
         if !larp_gpu::hdr::hdr_active() {
@@ -608,7 +644,7 @@ fn ours_status(def: &Setting) -> String {
         Target::NeuralRendering | Target::NeuralRenderingScale => larp_gpu::dlss::nr::status(),
         Target::FrameGenerator => larp_gpu::dlssfg::status(),
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
-        Target::DisplayMode => larp_gpu::display_mode_status(),
+        Target::DisplayMode => display_mode_status(),
         Target::Hdr | Target::HdrPaperWhite => larp_gpu::hdr::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
@@ -868,8 +904,8 @@ pub fn console_from_command_line(given: bool) {
     CONSOLE_FROM_COMMAND_LINE.store(given, Ordering::Relaxed);
 }
 
-/// The output resolution `(width, height)` this run was asked for (`LARP_RESOLUTION`), or `None`
-/// when left at default. The size is given at the launch, not in the settings file.
+/// The output resolution `(width, height)` this run was asked for ([`output_size`]), or `None`
+/// where the title keeps its own.
 pub fn requested_resolution() -> Option<(u32, u32)> {
     output_size()
 }
@@ -996,9 +1032,9 @@ pub fn load(path: PathBuf) {
 }
 
 /// Alt+Enter switched the window, on the window's thread (`larp_gpu::on_alt_enter`).
-fn alt_enter_switched(borderless: bool) {
+fn alt_enter_switched(mode: larp_gpu::DisplayMode) {
     if let Some(s) = state().as_mut() {
-        extra::alt_enter_switched(s, borderless);
+        extra::alt_enter_switched(s, mode);
     }
 }
 
@@ -1051,19 +1087,6 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             );
             continue;
         };
-        if o.def.at_launch() {
-            // Not read from the file; `default` there asks for nothing.
-            if !e.value.eq_ignore_ascii_case("default") {
-                tracing::warn!(
-                    "settings: {} line {}: {} is given at the launch ({}), not in this file; ignored",
-                    path.display(),
-                    e.line,
-                    e.key,
-                    o.def.env.unwrap_or_default()
-                );
-            }
-            continue;
-        }
         // LinkoArts: a value of 0.48 this base reads as another ([`larp_game::settings::legacy_value`]).
         let value = match larp_game::settings::legacy_value(e.key, e.value) {
             Some(now) => {
@@ -1141,13 +1164,27 @@ fn install(path: PathBuf, file: file::File, opts: Vec<Opt>) {
     });
 }
 
-/// The output size this run asks for (the environment's); `None` where the
-/// title keeps its own saved one. Known from [`load`] on.
+/// The output size this run asks for: the environment's, else the file's,
+/// else the desktop's ([`linko_default`]); `None` where the title keeps its
+/// own saved one. Known from [`load`] on.
 pub fn output_size() -> Option<(u32, u32)> {
     let guard = state();
     let s = guard.as_ref()?;
     let o = s.opts.iter().find(|o| matches!(o.def.target, Target::OutputSize { .. }))?;
-    o.env.as_ref().map(|(_, v)| size_of(*v))
+    o.written().map(size_of)
+}
+
+/// [`output_size`] before the settings are loaded, from the settings file at
+/// `settings`: for `apps/larp`'s any-resolution patches, which start before
+/// the title. The same order: the variable's size, the file's, the desktop's.
+pub fn start_output_size(settings: &Path) -> Option<(u32, u32)> {
+    let def = definitions().find(|s| matches!(s.target, Target::OutputSize { .. }))?;
+    let from_env = def.env.and_then(|var| std::env::var(var).ok());
+    let from_file = || read_text(settings).ok().and_then(|text| layer_value_in(&text, def.key));
+    from_env
+        .and_then(|t| larp_game::settings::output_choice(&t))
+        .or_else(|| from_file().and_then(|t| larp_game::settings::output_choice(&t)))
+        .or_else(|| linko_default(def.key).map(size_of))
 }
 
 /// Whether this run keeps one of the title's screen effects (the variable's value, else the

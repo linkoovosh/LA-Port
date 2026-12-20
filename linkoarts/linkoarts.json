@@ -21,7 +21,6 @@
         "VICTORY_KEYBOARD_DRIVING": "1",
         "VICTORY_VEHICLE_AUTO_CENTER": "0",
         "VICTORY_FLIGHT_MOUSE": "1",
-        "VICTORY_DISPLAY_MODE": "borderless",
         "VICTORY_PRELOAD_THREADS": "high"
       }
     },

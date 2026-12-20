@@ -403,12 +403,15 @@ mod tests {
     }
 
     #[test]
-    fn ini_only_resolution_is_ignored() {
+    fn the_files_resolution_is_the_output_size() {
+        // The settings file's size is the one the start asks for, as `LARP_RESOLUTION`'s is.
         let resolve = || options("resolution=1280x720", &[], Console::SeriesX).unwrap();
-        assert!(resolve().canonical(device(), None).is_err());
-        let text = resolve().canonical(device(), Some((1920, 1080))).unwrap();
-        assert!(text.contains(r#""width":1920"#));
-        assert!(text.contains(r#""height":1080"#));
+        let text = resolve().canonical(device(), None).unwrap();
+        assert!(text.contains(r#""width":1280"#) && text.contains(r#""height":720"#), "{text}");
+        // Left at default, the size presented is used.
+        let text = options("resolution=default", &[], Console::SeriesX).unwrap().canonical(device(), Some((1920, 1080))).unwrap();
+        assert!(text.contains(r#""width":1920"#) && text.contains(r#""height":1080"#), "{text}");
+        assert!(options("resolution=default", &[], Console::SeriesX).unwrap().canonical(device(), None).is_err());
     }
 
     #[test]

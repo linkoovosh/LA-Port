@@ -157,14 +157,15 @@ pub fn ultrawide_target() -> Option<UltrawideTarget> {
 /// Starts the built-in VI-Ultrawide ([`larp_ultrawide`]) when
 /// `LARP_ULTRAWIDE=1`, its options in `ultrawide\uw-options.ini` beside the
 /// executable; or, for a Resolution the title does not list
-/// ([`unlisted_resolution`], 3440x1440 or 16:10), only its resolution, aspect and UI
+/// ([`unlisted_resolution`] of `output`, the size this start asks for:
+/// 3440x1440 or 16:10, say), only its resolution, aspect and UI
 /// patches at that size, whatever the toggle says: the ini is not used
 /// then, and the back-buffer block, heaps and page pool stay this layer's
 /// (`hooks` capacities and `backbuffer_budget`, sized from that output).
 /// `game_dir` is the title's folder (its version check).
-pub fn start_ultrawide(game_dir: Option<&Path>) {
+pub fn start_ultrawide(game_dir: Option<&Path>, output: Option<(u32, u32)>) {
     let toggled = std::env::var("LARP_ULTRAWIDE").is_ok_and(|v| v.trim() == "1");
-    let custom = unlisted_resolution();
+    let custom = unlisted_resolution(output);
     if !toggled && custom.is_none() {
         return;
     }
@@ -195,14 +196,12 @@ pub fn start_ultrawide(game_dir: Option<&Path>) {
     }
 }
 
-/// The Resolution option's size (`LARP_RESOLUTION`) when the title's own
-/// mode list lacks it (3440x1440 or a 16:10 preset). These sizes need
-/// [`larp_ultrawide`]'s any-resolution patches, which this then starts
-/// with that size whatever the Ultrawide toggle says.
-fn unlisted_resolution() -> Option<(u32, u32)> {
-    let text = std::env::var("LARP_RESOLUTION").ok()?;
-    let (w, h) = larp_game::settings::output_choice(&text)?;
-    (!larp_game::settings::title_lists(w, h)).then_some((w, h))
+/// The Resolution option's size when the title's own mode list lacks it
+/// (3440x1440 or a 16:10 preset). These sizes need [`larp_ultrawide`]'s
+/// any-resolution patches, which this then starts with that size whatever
+/// the Ultrawide toggle says.
+fn unlisted_resolution(output: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    output.filter(|&(w, h)| !larp_game::settings::title_lists(w, h))
 }
 
 /// Loads the `.dll` and `.asi` mods ([`mod_dirs`], [`load_folders`]), unless

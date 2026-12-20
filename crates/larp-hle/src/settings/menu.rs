@@ -359,25 +359,41 @@ pub(super) fn pick(index: usize) -> Pick {
 /// use cannot take it (`larp_gpu::dlss::native_available`). Asked again when a pick is
 /// confirmed: what is in use may have changed while the list was open.
 pub(super) fn hidden(def: &larp_game::settings::Setting, index: usize) -> bool {
-    hidden_when(def, index, larp_gpu::dlss::native_available())
+    hidden_when(def, index, larp_gpu::dlss::native_available(), &larp_gpu::monitor::primary_has)
 }
 
-/// [`hidden`], with whether Native can be used given.
-fn hidden_when(def: &larp_game::settings::Setting, index: usize, native: bool) -> bool {
-    matches!(def.target, Target::UpscalerScale) && pick(index).is_some_and(|i| def.choices[i].value == 1.0) && !native
+/// [`hidden`], with whether Native can be used given, and whether the primary display has a
+/// size (a Resolution not among its modes is left out).
+fn hidden_when(def: &larp_game::settings::Setting, index: usize, native: bool, has: &dyn Fn(u32, u32) -> bool) -> bool {
+    let Some(i) = pick(index) else { return false };
+    match def.target {
+        Target::UpscalerScale => def.choices[i].value == 1.0 && !native,
+        Target::OutputSize { .. } => {
+            let (w, h) = larp_game::settings::size_of(def.choices[i].value);
+            !has(w, h)
+        }
+        _ => false,
+    }
 }
 
 /// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those the menu leaves out
 /// ([`hidden`]).
 pub(super) fn step_choice(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize) -> usize {
-    step_choice_when(def, from, step, n, larp_gpu::dlss::native_available())
+    step_choice_when(def, from, step, n, larp_gpu::dlss::native_available(), &larp_gpu::monitor::primary_has)
 }
 
-fn step_choice_when(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize, native: bool) -> usize {
+fn step_choice_when(
+    def: &larp_game::settings::Setting,
+    from: usize,
+    step: usize,
+    n: usize,
+    native: bool,
+    has: &dyn Fn(u32, u32) -> bool,
+) -> usize {
     let mut at = from;
     for _ in 0..n {
         at = (at + step) % n;
-        if !hidden_when(def, at, native) {
+        if !hidden_when(def, at, native, has) {
             break;
         }
     }
@@ -2365,6 +2381,11 @@ mod hidden_choice_tests {
     use super::*;
     use larp_game::settings::SETTINGS;
 
+    /// Every size: the primary display has them all.
+    fn all(_: u32, _: u32) -> bool {
+        true
+    }
+
     /// VODKA's rule kept: where Native cannot be used the upscaler mode's list steps past it
     /// both ways and no other row loses a choice; where it can, nothing is left out.
     #[test]
@@ -2374,16 +2395,39 @@ mod hidden_choice_tests {
         assert_ne!(native, 0, "Native is a choice of the row");
         let n = mode.choices.len() + 1;
         let (before, after) = ((native + n - 1) % n, (native + 1) % n);
-        assert!(hidden_when(mode, native, false) && !hidden_when(mode, native, true));
-        assert!(!hidden_when(mode, 0, false), "the default stays");
-        assert_eq!(step_choice_when(mode, before, 1, n, false), after);
-        assert_eq!(step_choice_when(mode, after, n - 1, n, false), before);
-        assert_eq!(step_choice_when(mode, before, 1, n, true), native);
+        assert!(hidden_when(mode, native, false, &all) && !hidden_when(mode, native, true, &all));
+        assert!(!hidden_when(mode, 0, false, &all), "the default stays");
+        assert_eq!(step_choice_when(mode, before, 1, n, false, &all), after);
+        assert_eq!(step_choice_when(mode, after, n - 1, n, false, &all), before);
+        assert_eq!(step_choice_when(mode, before, 1, n, true, &all), native);
         for def in SETTINGS.iter().filter(|d| d.target != Target::UpscalerScale) {
             let n = def.choices.len() + 1;
             for at in 0..n {
-                assert!(!hidden_when(def, at, false), "{}", def.key);
-                assert_eq!(step_choice_when(def, at, 1, n, false), (at + 1) % n, "{}", def.key);
+                assert!(!hidden_when(def, at, false, &all), "{}", def.key);
+                assert_eq!(step_choice_when(def, at, 1, n, false, &all), (at + 1) % n, "{}", def.key);
+            }
+        }
+    }
+
+    /// The Resolution row offers the sizes the primary display has, and its default, in both
+    /// directions; no other row loses a choice for the display.
+    #[test]
+    fn a_resolution_the_monitor_lacks_is_stepped_past() {
+        let res = SETTINGS.iter().find(|d| d.key == "resolution").expect("the resolution row");
+        let at = |text: &str| index(res.choices.iter().position(|c| c.text == text));
+        let has = |w: u32, h: u32| matches!((w, h), (2560, 1440) | (1920, 1080) | (1280, 720));
+        let n = res.choices.len() + 1;
+        assert!(!hidden_when(res, 0, true, &has), "the default stays");
+        assert!(hidden_when(res, at("3840x2160"), true, &has));
+        assert!(!hidden_when(res, at("1920x1080"), true, &has));
+        assert_eq!(step_choice_when(res, 0, 1, n, true, &has), at("2560x1440"));
+        assert_eq!(step_choice_when(res, at("2560x1440"), 1, n, true, &has), at("1920x1080"));
+        assert_eq!(step_choice_when(res, at("1920x1080"), 1, n, true, &has), at("1280x720"));
+        assert_eq!(step_choice_when(res, at("1280x720"), 1, n, true, &has), 0);
+        assert_eq!(step_choice_when(res, 0, n - 1, n, true, &has), at("1280x720"));
+        for def in SETTINGS.iter().filter(|d| d.key != "resolution") {
+            for i in 0..=def.choices.len() {
+                assert!(!hidden_when(def, i, true, &|_, _| false), "{}", def.key);
             }
         }
     }

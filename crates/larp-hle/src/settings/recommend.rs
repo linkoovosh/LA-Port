@@ -254,8 +254,8 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
                 },
             ));
         }
-        // (No line for the output size: this table gives it at the launch alone, by
-        // `LARP_RESOLUTION`, and a line of the settings file would change nothing.)
+        // (No line for the output size: its default is the desktop's size, and the menu
+        // lists the monitor's own.)
         // The upscaler's mode: it barely moves the frame rate (the processor
         // is the limit), so it follows the card's memory.
         match tier {
@@ -811,8 +811,8 @@ mod tests {
         assert_eq!(value(&p, "upscaler_mode"), Some("quality"));
         assert_eq!(value(&p, "frame_generation"), Some("2x"));
         assert_eq!(value(&p, "texture_detail"), None);
-        // The output size is given at the launch alone here (`LARP_RESOLUTION`): whatever the
-        // display, no line is proposed for it.
+        // The output size is the desktop's by default: whatever the display, no line is
+        // proposed for it.
         for display in [
             Some(Display { width: 2560, height: 1440, refresh_hz: 165, hdr: false }),
             Some(Display { width: 1920, height: 1080, refresh_hz: 60, hdr: false }),
