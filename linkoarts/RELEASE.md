@@ -1,5 +1,10 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.7: no paging on 16 GB PCs.**
+> - When less than 1.5 GB of RAM is free, far textures stream two levels coarser at once (three under 768 MB) and the
+>   game's streamed texture pool stops growing and shrinks to what it uses, so a 16 GB PC no longer runs out of memory
+>   and pages (`LARP_RAM_PRESSURE=0` turns it off).
+
 > **0.49.6: the F10 fullscreen choice in every language.**
 > - «Fullscreen» in Window mode is translated in all the menu's languages (0.49.5 had it in English and Russian only).
 
@@ -653,6 +658,11 @@
 ---
 
 ## Русский
+
+> **0.49.7: ПК с 16 ГБ больше не уходят в подкачку.**
+> - Когда свободной оперативной памяти меньше 1,5 ГБ, дальние текстуры сразу грузятся на 2 уровня грубее (меньше 768 МБ —
+>   на 3), а пул потоковых текстур игры перестаёт расти и ужимается до занятого: на ПК с 16 ГБ память больше не кончается
+>   и Windows не уходит в подкачку (`LARP_RAM_PRESSURE=0` — выключить).
 
 > **0.49.6: пункт «полноэкранный» в F10 на всех языках.**
 > - «Полноэкранный» в «Режиме окна» переведён на все языки меню (в 0.49.5 он был только на английском и русском).

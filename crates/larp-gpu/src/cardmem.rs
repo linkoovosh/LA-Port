@@ -541,9 +541,12 @@ pub(crate) fn pressure_tick(frame: u64) {
     let refused = delta.budget.saturating_add(delta.space);
     // Without a usable budget, keep the pool size and count real refusals.
     let valid_card = pressure_figures(card);
-    let next_budget = valid_card
-        .and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), f.target(), delta.budget));
     let ram_floor = ram_floor(frame);
+    // LinkoArts 0.49.7: with the PC's RAM nearly gone the title's streamed pool does not grow,
+    // and steps back down to what it uses (a target of 0 reads as the card past its target).
+    let pool_target = |f: Figures| if ram_floor >= RAM_POOL_FLOOR { 0 } else { f.target() };
+    let next_budget = valid_card
+        .and_then(|f| crate::pager::elastic_tick(f.used, texture_heap_room(), pool_target(f), delta.budget));
     let card_floor = with_ram_floor(valid_card.map(|f| f.pressure_floor()), ram_floor);
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     let shortage = shortage(refused, delta.space, budget, next_budget);
@@ -577,8 +580,9 @@ pub(crate) fn pressure_tick(frame: u64) {
 /// 16 GB the title, its streamed textures and the layer's copies can take all but a few hundred
 /// MB of RAM (an i5-11400F with an RTX 3060 at full texture detail: 373 MB free, 20 GB
 /// committed), and Windows then pages: freezes of a second and more. Below [`RAM_LOW_MB`] free
-/// the far textures are thinned one level, below [`RAM_VERY_LOW_MB`] two, by the same steps as
-/// the card's own pressure; the nearest keep their detail. `LARP_RAM_PRESSURE=0` turns it off.
+/// the far textures are thinned two levels and the streamed pool holds, below [`RAM_VERY_LOW_MB`]
+/// three, by the same steps as the card's own pressure; the nearest keep their detail longest.
+/// `LARP_RAM_PRESSURE=0` turns it off.
 fn ram_floor(frame: u64) -> u32 {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static FLOOR: AtomicU64 = AtomicU64::new(0);
@@ -603,16 +607,20 @@ fn ram_floor(frame: u64) -> u32 {
 
 /// Frames between two looks at the PC's free memory.
 const RAM_LOOK_FRAMES: u64 = 30;
-/// Free RAM below which the far textures are thinned one level.
-const RAM_LOW_MB: u64 = 1280;
-/// Free RAM below which they are thinned two.
+/// Free RAM below which the far textures are thinned two levels at once and the title's streamed
+/// pool stops growing (LinkoArts 0.49.7: 0.49.4 thinned one level below 1280 MB, and players with
+/// 16 GB still ran at 0.4-0.9 GB free, paging).
+const RAM_LOW_MB: u64 = 1536;
+/// Free RAM below which they are thinned three.
 const RAM_VERY_LOW_MB: u64 = 768;
+/// The RAM floor from which the streamed pool holds and steps back down.
+const RAM_POOL_FLOOR: u32 = 2;
 
 fn ram_floor_for(free_mb: u64) -> u32 {
     if free_mb < RAM_VERY_LOW_MB {
-        2
+        3
     } else if free_mb < RAM_LOW_MB {
-        1
+        2
     } else {
         0
     }
@@ -1074,13 +1082,17 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
 mod tests {
     use super::*;
 
-    /// LinkoArts 0.49.4: the PC's free memory thins the far textures one level below 1280 MB
-    /// and two below 768 MB, and raises the card's floor without lowering it.
+    /// LinkoArts 0.49.7: the PC's free memory thins the far textures two levels below 1536 MB
+    /// (and holds the streamed pool) and three below 768 MB, and raises the card's floor without
+    /// lowering it.
     #[test]
     fn little_free_ram_thins_the_far_textures() {
-        assert_eq!(ram_floor_for(373), 2);
-        assert_eq!(ram_floor_for(1000), 1);
+        assert_eq!(ram_floor_for(373), 3);
+        assert_eq!(ram_floor_for(1000), 2);
+        assert_eq!(ram_floor_for(1535), 2);
+        assert_eq!(ram_floor_for(1536), 0);
         assert_eq!(ram_floor_for(4096), 0);
+        assert!(ram_floor_for(1000) >= RAM_POOL_FLOOR);
         assert_eq!(with_ram_floor(Some(3), 2), Some(3));
         assert_eq!(with_ram_floor(Some(0), 2), Some(2));
         assert_eq!(with_ram_floor(None, 1), Some(1));
