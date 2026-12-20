@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "build": "0.49.4",
+  "build": "0.49.5",
   "runner": "runner/LinkoArts-VI.exe",
   "args": [
     "run",

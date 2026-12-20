@@ -1,5 +1,14 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.5: screen settings in F10, and no false memory alerts.**
+> - F10 → Display: «Resolution» lists the sizes your monitor supports and is saved in settings.ini (from the next start;
+>   the game's 1920x1080 stays the default, the desktop's size is listed first). «Window mode» adds Fullscreen: a
+>   borderless window with the monitor switched to the picture's size while the game is in front (DLSS, FSR and frame
+>   generation work as in borderless).
+> - «VRAM NEARLY FULL» shows only when the card itself is at 90% of its budget or past it; «LOW MEMORY» only when both
+>   the commit headroom and the free RAM are low, and says both. No alerts while the start builds its pipelines and for
+>   3 minutes after; with «auto» each alert shows once a session, and F11 on an alert hides them for the session.
+
 > **0.49.4: fewer freezes and less CPU load on mid-range PCs.**
 > - Defaults back to 0.48.36's where 0.49 cost the CPU more: deferred command lists stay off in a run that starts with
 >   frame generation; the frame-rate cap sleeps instead of spinning its last 1.5 ms; the driver's shader cache is no
@@ -641,6 +650,15 @@
 ---
 
 ## Русский
+
+> **0.49.5: экран в F10 и предупреждения о памяти без ложных тревог.**
+> - F10 → Экран: «Разрешение» — список размеров, которые умеет монитор, сохраняется в settings.ini (со следующего
+>   запуска; по умолчанию игровое 1920x1080, размер рабочего стола — первым пунктом). «Режим окна»: добавлен
+>   полноэкранный — окно без рамки, монитор переключается на размер картинки, пока игра впереди (DLSS, FSR и генерация
+>   кадров работают как без рамки).
+> - «VRAM NEARLY FULL» — только когда видеокарта сама занята на 90% бюджета и больше; «LOW MEMORY» — только когда мало и
+>   commit, и свободной ОЗУ, в строке обе цифры. Пока на старте собираются пайплайны и 3 минуты после — предупреждений
+>   нет; в «auto» каждое — один раз за сеанс, F11 на предупреждении скрывает их до конца сеанса.
 
 > **0.49.4: меньше фризов и нагрузки на процессор на средних ПК.**
 > - Умолчания, как в 0.48.36, там, где 0.49 нагружала процессор сильнее: отложенные списки выключены в запуске, где
