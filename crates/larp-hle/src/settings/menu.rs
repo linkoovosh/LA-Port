@@ -359,11 +359,11 @@ pub(super) fn pick(index: usize) -> Pick {
 /// use cannot take it (`larp_gpu::dlss::native_available`). Asked again when a pick is
 /// confirmed: what is in use may have changed while the list was open.
 pub(super) fn hidden(def: &larp_game::settings::Setting, index: usize) -> bool {
-    hidden_when(def, index, larp_gpu::dlss::native_available(), &larp_gpu::monitor::primary_has)
+    hidden_when(def, index, larp_gpu::dlss::native_available(), &larp_gpu::monitor::offers)
 }
 
-/// [`hidden`], with whether Native can be used given, and whether the primary display has a
-/// size (a Resolution not among its modes is left out).
+/// [`hidden`], with whether Native can be used given, and whether the display the game is shown
+/// on has a size (a Resolution not among its modes is left out).
 fn hidden_when(def: &larp_game::settings::Setting, index: usize, native: bool, has: &dyn Fn(u32, u32) -> bool) -> bool {
     let Some(i) = pick(index) else { return false };
     match def.target {
@@ -379,7 +379,7 @@ fn hidden_when(def: &larp_game::settings::Setting, index: usize, native: bool, h
 /// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those the menu leaves out
 /// ([`hidden`]).
 pub(super) fn step_choice(def: &larp_game::settings::Setting, from: usize, step: usize, n: usize) -> usize {
-    step_choice_when(def, from, step, n, larp_gpu::dlss::native_available(), &larp_gpu::monitor::primary_has)
+    step_choice_when(def, from, step, n, larp_gpu::dlss::native_available(), &larp_gpu::monitor::offers)
 }
 
 fn step_choice_when(
