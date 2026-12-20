@@ -1,16 +1,20 @@
-//! The settings menu's new look, as Darner's F1 menu draws it: the whole
-//! picture in a plum gradient, the tabs along the top, the rows of the tab
-//! on the left and what the row picked does on the right. The rows, their
-//! values and what changing them does are the menu's (`super::menu`); this
-//! file says which tab and section a row is in and how it all looks.
+//! The settings menu's new look, as Darner's F1 menu lays it out, in a
+//! window in the middle of the output (the game seen around it, as VODKA's
+//! F10 window) in the brand's colours: a dark ground with chains, the logo's
+//! yellow for the title, the tab shown and the row picked. The tabs run
+//! along the top, the rows of the tab on the left and what the row picked
+//! does on the right. The rows, their values and what changing them does
+//! are the menu's (`super::menu`); this file says which tab and section a
+//! row is in and how it all looks.
 //!
 //! Painted on the processor with GDI (Bahnschrift and Verdana) into a
 //! picture the size of the output only when something changes, and blended
-//! over the game by each pixel's alpha (`larp_gpu::overlay`): the
-//! background 20% see-through, the text and the controls solid. The layout
-//! is that of a 1920 x 1080 reference, scaled and kept in a 16:9 area in
-//! the middle. M switches to the classic panel; if the picture cannot be
-//! painted the classic panel is shown instead.
+//! over the game by each pixel's alpha (`larp_gpu::overlay`): the window's
+//! ground 20% see-through, the text and the controls solid, nothing outside
+//! the window. The layout is that of a 1920 x 1080 reference, scaled to the
+//! window ([`WINDOW`] of the output) in the middle. M switches to the
+//! classic panel; if the picture cannot be painted the classic panel is
+//! shown instead.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -64,6 +68,12 @@ pub(super) struct Place {
     pub(super) pad: bool,
     /// LinkoArts: a lobby code being typed (F10 → Linkomods → Join by code).
     pub(super) typing: Option<String>,
+    /// LinkoArts: what is being looked for (`/` or Ctrl+F opened it): the tabs are then one, of
+    /// the rows whose names have it ([`search_tab`]).
+    pub(super) search: Option<String>,
+    /// The tab shown before the search, and each tab's row and scroll then, to go back to.
+    pub(super) search_from: usize,
+    search_kept: (Vec<usize>, Vec<f32>),
     /// LinkoArts: whose open lobby "Join a friend" points at, among those open now.
     pub(super) join_pick: usize,
     /// LinkoArts: "New lobby": private (0) or public (1).
@@ -460,7 +470,110 @@ fn tabs(s: &State) -> Vec<Tab> {
         t.sections.retain(|s| !s.items.is_empty());
     }
     tabs.retain(|t| !t.sections.is_empty());
-    tabs
+    match s.menu.look.search.as_deref() {
+        Some(q) => vec![search_tab(s, &tabs, q)],
+        None => tabs,
+    }
+}
+
+/// LinkoArts: the name a row is looked for by, for the rows that are settings (not the party,
+/// the friends or the server's pages).
+fn search_label(s: &State, item: Item) -> Option<String> {
+    let key = match item {
+        Item::Opt(o) => return Some(menu::setting_label(s.opts[o].def).to_owned()),
+        Item::KeyBind(i) => return mouse::CONTROLS.get(i).map(|c| key_label(c.key).to_owned()),
+        Item::Style => "look.menu_style.label",
+        Item::Text => "look.text.label",
+        Item::Heap => "look.heap.label",
+        Item::See => "look.see.label",
+        Item::Console => "look.console.label",
+        Item::Export => "look.share.export.label",
+        Item::Import => "look.share.import.label",
+        Item::Recommend => "recommend.row.label",
+        Item::Restart => "look.restart.label",
+        Item::KeyboardDriving => "controls.keyboard_driving.label",
+        _ => return None,
+    };
+    Some(t(key).to_owned())
+}
+
+/// LinkoArts: the search's one tab: for each tab, the rows whose name has `q` (letters' case
+/// aside), under the tab's name. With nothing typed yet, or nothing found, one empty section says
+/// so.
+fn search_tab(s: &State, tabs: &[Tab], q: &str) -> Tab {
+    let q = q.trim().to_lowercase();
+    let mut sections = Vec::new();
+    if !q.is_empty() {
+        for tab in tabs {
+            let items: Vec<Item> = tab
+                .sections
+                .iter()
+                .flat_map(|section| section.items.iter().copied())
+                .filter(|&item| search_label(s, item).is_some_and(|l| l.to_lowercase().contains(&q)))
+                .collect();
+            if !items.is_empty() {
+                sections.push(Section { title: t(tab.name).to_owned(), items });
+            }
+        }
+    }
+    if sections.is_empty() {
+        let key = if q.is_empty() { "look.search.empty" } else { "look.search.none" };
+        sections.push(Section { title: t(key).to_owned(), items: Vec::new() });
+    }
+    Tab { name: "look.search.tab", sections }
+}
+
+/// LinkoArts: `/` or Ctrl+F on the menu's tabs starts a search; while one is open the letters
+/// typed (in the player's keyboard layout) go into it, Backspace takes one back, and Esc (or a
+/// pad's B) ends it, back on the tab it began from. The arrows and Enter still move and pick.
+/// Whether the keys were taken (then the menu does nothing else with them).
+pub(super) fn search_keys(s: &mut State, fresh: &[u8], ctrl: bool, shift: bool, back: bool) -> bool {
+    let Some(mut q) = s.menu.look.search.take() else {
+        let start = fresh.contains(&0xBF) || fresh.contains(&0x6F) || (ctrl && fresh.contains(&0x46));
+        if start {
+            let look = &mut s.menu.look;
+            look.search_from = look.tab;
+            look.search_kept = (std::mem::take(&mut look.row), std::mem::take(&mut look.scroll));
+            look.search = Some(String::new());
+            look.tab = 0;
+            look.choosing = None;
+        }
+        return start;
+    };
+    if back || fresh.contains(&0x1B) {
+        let look = &mut s.menu.look;
+        look.tab = look.search_from;
+        (look.row, look.scroll) = std::mem::take(&mut look.search_kept);
+        look.choosing = None;
+        return true;
+    }
+    let mut took = false;
+    for &vk in fresh {
+        match vk {
+            0x08 => {
+                q.pop();
+                took = true;
+            }
+            // Moving and picking stay the menu's.
+            0x0D | 0x25..=0x28 | 0x09 => {}
+            _ if ctrl => {}
+            _ => {
+                if let Some(c) = hud::typed_char(vk, shift).filter(|c| !c.is_control())
+                    && q.chars().count() < 30
+                {
+                    q.push(c);
+                    took = true;
+                }
+            }
+        }
+    }
+    if took {
+        // A new search: from its first row.
+        s.menu.look.row = vec![0];
+        s.menu.look.scroll = vec![0.0];
+    }
+    s.menu.look.search = Some(q);
+    took
 }
 
 /// LinkoArts: option `o` given the value `to` as it is picked: written and given to the game at
@@ -654,6 +767,10 @@ pub(super) fn act_on(s: &mut State, act: u32) {
         } else if act & BACK != 0 {
             s.menu.look.choosing = None;
         }
+        return;
+    }
+    // A search that found nothing has no rows to move over.
+    if act & (UP | DOWN) != 0 && list.is_empty() {
         return;
     }
     if act & UP != 0 {
@@ -1995,10 +2112,12 @@ fn view(s: &mut State) -> View {
     if tabs[tab].sections.iter().any(|s| s.title == t("look.section.untested")) {
         notes.push(format!("\t{}", t("menu.page_about.untested")));
     }
-    let foot_note = match &s.menu.note {
-        Some(note) => Some(note.clone()),
-        None if pending_any => Some(t("look.pending_restart").to_owned()),
-        None => None,
+    let foot_note = match (&s.menu.look.search, &s.menu.note) {
+        // LinkoArts: while searching, what is typed, and how it ends.
+        (Some(q), _) => Some(larp_core::i18n::format("look.search.typing", &[&q.as_str()])),
+        (None, Some(note)) => Some(note.clone()),
+        (None, None) if pending_any => Some(t("look.pending_restart").to_owned()),
+        (None, None) => None,
     };
     s.menu.look.scroll.resize(tabs.len(), 0.0);
     let layout = ListLayout::new(&lines, picked, s.menu.look.scroll[tab]);
@@ -2535,20 +2654,29 @@ pub(super) fn mouse(s: &mut State, ev: MouseEvent) -> bool {
 
 type Rgb = (u8, u8, u8);
 
-// LinkoArts: LinkoArts Launcher's colours, a near-black ground with a violet tint and its violet
-// accent (the names are Darner's: PINK is the accent, IVORY to LILAC the picked row).
-const PLUM_TL: Rgb = (0x17, 0x14, 0x24);
-const PLUM_BL: Rgb = (0x0C, 0x0B, 0x12);
-const PLUM_TR: Rgb = (0x1F, 0x19, 0x36);
-const PLUM_BR: Rgb = (0x0E, 0x0C, 0x17);
+// LinkoArts: the brand's colours (the logo and the chains banner): a near-black ground, the
+// logo's yellow as the accent (the names are Darner's: PINK is the accent, IVORY to LILAC the
+// picked row, INK the picked row's letters on it).
+const PLUM_TL: Rgb = (0x1B, 0x1B, 0x1B);
+const PLUM_BL: Rgb = (0x0E, 0x0E, 0x0E);
+const PLUM_TR: Rgb = (0x21, 0x1F, 0x19);
+const PLUM_BR: Rgb = (0x0B, 0x0B, 0x0B);
 const WHITE: Rgb = (0xFF, 0xFF, 0xFF);
-const IVORY: Rgb = (0x7C, 0x5C, 0xFF);
-const LILAC: Rgb = (0x5A, 0x43, 0xD8);
-const INK: Rgb = (0xFF, 0xFF, 0xFF);
-const PINK: Rgb = (0x8B, 0x6C, 0xFF);
-const DIM: Rgb = (0x9A, 0x96, 0xAE);
+const IVORY: Rgb = (0xFF, 0xD9, 0x3C);
+const LILAC: Rgb = (0xE3, 0xB4, 0x1C);
+const INK: Rgb = (0x12, 0x12, 0x12);
+const PINK: Rgb = (0xFF, 0xD9, 0x3C);
+const DIM: Rgb = (0x9C, 0x9A, 0x96);
 /// The ground of a dialog over the menu.
-const DIALOG: Rgb = (0x14, 0x11, 0x1E);
+const DIALOG: Rgb = (0x12, 0x12, 0x12);
+/// The chains drawn on the window's ground, a little lighter than it.
+const CHAIN: Rgb = (0x40, 0x40, 0x40);
+/// How much of the output the window takes, in each direction.
+const WINDOW: f32 = 0.72;
+/// The brand's square logo (`бренд-LinkoArts-20.12\логотип-квадрат.png`), 128 x 128, its RGBA
+/// pixels row by row: drawn left of the menu's title.
+const LOGO: &[u8; 128 * 128 * 4] = include_bytes!("look/logo-128.rgba");
+const LOGO_SIZE: usize = 128;
 
 // LinkoArts Online (stage 2): LinkoArts Launcher's own tokens (`LinkoArts-Online-дизайн.md`,
 // 2.0): one violet accent for the main action, the pick and the focus; green, amber and red
@@ -2874,6 +3002,41 @@ impl Canvas {
         });
     }
 
+    /// `src` (`side` x `side` RGBA pixels, row by row) drawn into the square from `(x0, y0)`,
+    /// `size` across, sampled between its pixels, with corners of radius `r`; solid.
+    fn picture(&mut self, x0: f32, y0: f32, size: f32, src: &[u8], side: usize, r: f32) {
+        let (w, h) = (self.w, self.h);
+        let px = self.px();
+        let (cx, cy, half) = (x0 + size / 2.0, y0 + size / 2.0, size / 2.0);
+        let at = |sx: usize, sy: usize, c: usize| f32::from(src[(sy * side + sx) * 4 + c]);
+        for y in (y0.floor() as i32).max(0)..((y0 + size).ceil() as i32).min(h) {
+            for x in (x0.floor() as i32).max(0)..((x0 + size).ceil() as i32).min(w) {
+                let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                let qx = (fx - cx).abs() - (half - r);
+                let qy = (fy - cy).abs() - (half - r);
+                let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+                let cover = (0.5 - d).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    continue;
+                }
+                // Where the pixel's middle falls in the source, between its pixels' middles.
+                let u = ((fx - x0) / size * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+                let v = ((fy - y0) / size * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+                let (ux, vy) = (u.floor() as usize, v.floor() as usize);
+                let (ux1, vy1) = ((ux + 1).min(side - 1), (vy + 1).min(side - 1));
+                let (fu, fv) = (u - ux as f32, v - vy as f32);
+                let sample = |c: usize| {
+                    let top = at(ux, vy, c) * (1.0 - fu) + at(ux1, vy, c) * fu;
+                    let bottom = at(ux, vy1, c) * (1.0 - fu) + at(ux1, vy1, c) * fu;
+                    top * (1.0 - fv) + bottom * fv
+                };
+                let a = sample(3) / 255.0 * cover;
+                let rgb = (sample(0).round() as u8, sample(1).round() as u8, sample(2).round() as u8);
+                Self::put(px, w, h, x, y, rgb, a, true);
+            }
+        }
+    }
+
     fn capsule(&mut self, x: f32, y: f32, w: f32, h: f32, rgb: Rgb) {
         let r = h / 2.0;
         let (ax, bx, cy) = (x + r, x + w - r, y + r);
@@ -2988,11 +3151,11 @@ fn draw_control(
         Control::Switch(on) => {
             // The word, then the switch at the right.
             let (x, wd, ht) = (geo.x(875.0), geo.s(61.0), geo.s(28.0));
-            let track = if on { if picked { WHITE } else { PINK } } else if picked { (0x9C, 0x8C, 0xF0) } else { (0x3A, 0x37, 0x48) };
+            let track = if on { if picked { INK } else { PINK } } else if picked { (0xB8, 0x92, 0x14) } else { (0x3A, 0x3A, 0x3A) };
             c.capsule(x, mid - ht / 2.0, wd, ht, track);
             let r = ht / 2.0 - geo.s(3.0);
             let cx = if on { x + wd - ht / 2.0 } else { x + ht / 2.0 };
-            c.disc(cx, mid, r, if on && picked { IVORY } else { WHITE });
+            c.disc(cx, mid, r, if on && picked { IVORY } else if on { INK } else { WHITE });
             c.text_right(geo.x(855.0), mid, if on { yes_no.0 } else { yes_no.1 }, font, ink);
         }
         Control::Choice => {
@@ -3058,6 +3221,52 @@ fn foot_button(c: &mut Canvas, geo: Geo, right: f32, mid: f32, word: &str, key: 
     x
 }
 
+/// LinkoArts: the chains of the brand's banner on the window's ground, faint, under everything
+/// and never past the window: links along three arcs of the 1920 x 1080 reference, each link a
+/// ring drawn flat or edge on in turn, as a chain lies.
+fn chains(c: &mut Canvas, geo: Geo) {
+    // Each arc: its centre, its radius and the angles it runs between (degrees, 0 to the right,
+    // clockwise as the screen's y grows).
+    const ARCS: [((f32, f32), f32, f32, f32); 3] =
+        [((-80.0, 1180.0), 430.0, 275.0, 345.0), ((2010.0, 1230.0), 560.0, 192.0, 262.0), ((1840.0, -140.0), 330.0, 65.0, 160.0)];
+    // The window, as its ground is cut (rounded corners).
+    let (x0, y0, x1, y1) = (geo.x(0.0), geo.y(0.0), geo.x(1920.0), geo.y(1080.0));
+    let (wcx, wcy, whx, why, wr) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0, geo.s(22.0));
+    let inside = move |x: f32, y: f32| {
+        let qx = (x - wcx).abs() - (whx - wr);
+        let qy = (y - wcy).abs() - (why - wr);
+        (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - wr + geo.s(3.0)
+    };
+    let (len, wide, thick) = (geo.s(64.0), geo.s(30.0), geo.s(7.0));
+    for ((cx, cy), radius, from, to) in ARCS {
+        let (cx, cy, radius) = (geo.x(cx), geo.y(cy), geo.s(radius));
+        // Links follow each other a little less than a link's length apart.
+        let step = (len * 0.78) / radius;
+        let (a0, a1) = (from.to_radians(), to.to_radians());
+        let mut a = a0;
+        let mut flat = true;
+        while a <= a1 {
+            let (px, py) = (cx + radius * a.cos(), cy + radius * a.sin());
+            // Along the arc: the tangent.
+            let (ux, uy) = (-a.sin(), a.cos());
+            let half_w = if flat { wide / 2.0 } else { wide * 0.16 };
+            let half_l = len / 2.0;
+            let reach = half_l + thick;
+            c.shape((px - reach, py - reach, px + reach, py + reach), CHAIN, 0.55, false, |x, y| {
+                let (dx, dy) = (x - px, y - py);
+                let (u, v) = (dx * ux + dy * uy, -dx * uy + dy * ux);
+                let seg = (half_l - half_w).max(0.0);
+                let q = (u.abs() - seg).max(0.0);
+                let d = (q * q + v * v).sqrt() - half_w;
+                let link = if flat { d.abs() - thick / 2.0 } else { d };
+                link.max(inside(x, y))
+            });
+            flat = !flat;
+            a += step;
+        }
+    }
+}
+
 /// The picture of `v` for an output `w` x `h`; what the mouse can mean in it is kept for the
 /// next click (`HITS`).
 fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
@@ -3077,24 +3286,46 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
         return None;
     }
     let mut c = Canvas::new(w, h, v.chinese)?;
-    let k = (w as f32 / 1920.0).min(h as f32 / 1080.0);
+    // LinkoArts: the menu is a window in the middle of the output, the game seen around it: the
+    // 1920 x 1080 reference laid out at [`WINDOW`] of the output's size.
+    let k = (w as f32 / 1920.0).min(h as f32 / 1080.0) * WINDOW;
     let geo = Geo { k, ox: (w as f32 - 1920.0 * k) / 2.0, oy: (h as f32 - 1080.0 * k) / 2.0, text: v.text };
+    let window = (geo.x(0.0), geo.y(0.0), geo.x(1920.0), geo.y(1080.0));
     // Where each part the mouse can mean is painted, in pixels (made parts at the end).
     let mut hits: Vec<([f32; 4], Spot)> = Vec::new();
-    // The background: the plum gradient (darkest bottom left, lightest top right), see-through.
+    // The window's ground: the dark gradient (darkest bottom left, lightest top right), see-through,
+    // with rounded corners; nothing is painted outside it.
     {
-        let alpha = (255.0 * (1.0 - f32::from(v.see) / 100.0)).round() as u8;
-        let (fw, fh) = ((w.max(2) - 1) as f32, (h.max(2) - 1) as f32);
+        let alpha = 255.0 * (1.0 - f32::from(v.see) / 100.0);
+        let (x0, y0, x1, y1) = window;
+        let (fw, fh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        let r = geo.s(22.0);
+        let (cx, cy, hx, hy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0);
         let px = c.px();
         for y in 0..h as usize {
-            let t = y as f32 / fh;
-            let (l, r) = (mix_rgb(PLUM_TL, PLUM_BL, t), mix_rgb(PLUM_TR, PLUM_BR, t));
+            let fy = y as f32 + 0.5;
+            let t = ((fy - y0) / fh).clamp(0.0, 1.0);
+            let (l, rr) = (mix_rgb(PLUM_TL, PLUM_BL, t), mix_rgb(PLUM_TR, PLUM_BR, t));
             for x in 0..w as usize {
-                let col = mix_rgb(l, r, x as f32 / fw);
+                let fx = x as f32 + 0.5;
+                let qx = (fx - cx).abs() - (hx - r);
+                let qy = (fy - cy).abs() - (hy - r);
+                let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+                let cover = (0.5 - d).clamp(0.0, 1.0);
                 let i = (y * w as usize + x) * 4;
-                px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, alpha]);
+                if cover <= 0.0 {
+                    px[i..i + 4].copy_from_slice(&[0, 0, 0, 0]);
+                    continue;
+                }
+                let col = mix_rgb(l, rr, ((fx - x0) / fw).clamp(0.0, 1.0));
+                px[i..i + 4].copy_from_slice(&[col.2, col.1, col.0, (alpha * cover).round() as u8]);
             }
         }
+    }
+    chains(&mut c, geo);
+    {
+        let (x0, y0, x1, y1) = window;
+        c.round_outline(x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0, geo.s(22.0), geo.s(2.0).max(1.0), PINK, 0.85);
     }
     let line_t = geo.s(1.5).max(1.0);
     let tab_font = (TITLE_FACE, geo.px(27.0), 400);
@@ -3104,7 +3335,9 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
     let help_strong = (BODY_FACE, geo.px(25.0), 600);
 
     // The title and the tabs.
-    c.text(geo.x(33.0), geo.y(45.0), &v.title, (TITLE_FACE, geo.px(37.0), 400), WHITE);
+    // LinkoArts: the logo, then the title in its yellow.
+    c.picture(geo.x(28.0), geo.y(13.0), geo.s(62.0), LOGO, LOGO_SIZE, geo.s(10.0));
+    c.text(geo.x(104.0), geo.y(45.0), &v.title, (TITLE_FACE, geo.px(37.0), 400), PINK);
     if let Some(line) = &v.playtime {
         let font = (BODY_FACE, geo.px(24.0), 400);
         let x = geo.x(1884.0) - c.width(line, font);
@@ -3157,7 +3390,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
             (x0 - off - px).max(px - (x1 - off)).max(ty0 - py).max(py - ty1)
         });
         let tw = c.width(name, tab_font);
-        c.text(x0 + (widths[i] - tw) / 2.0, tmid, name, tab_font, if active { WHITE } else { DIM });
+        c.text(x0 + (widths[i] - tw) / 2.0, tmid, name, tab_font, if active { INK } else { DIM });
         hits.push(([x0.max(room0), ty0, x1.min(room1), ty1], Spot::Tab(i)));
     }
     // Past the ends: the ground again; just inside an end with more hidden past it, a fade to it.
@@ -3336,7 +3569,7 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
 
     // Reset the tab? Over all of it.
     if v.ask_reset {
-        c.rect(0.0, 0.0, w as f32, h as f32, DIALOG, 1.0, true);
+        c.round_rect(window.0, window.1, window.2, window.3, geo.s(22.0), DIALOG, 1.0);
         let big = (HEAD_FACE, geo.px(80.0), 400);
         let mut yy = 448.0;
         for l in c.wrap(&v.words.reset_title, big, geo.s(900.0)) {
@@ -3362,7 +3595,33 @@ fn paint_with_hits(v: &View, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>)
     }
     let (fw, fh) = (w as f32, h as f32);
     let hits = hits.into_iter().map(|(r, s)| ([r[0] / fw, r[1] / fh, r[2] / fw, r[3] / fh], s)).collect();
-    Some(((w, h, c.finish()), hits))
+    // The canvas takes a pixel GDI left at alpha 0 for a letter and makes it solid: outside the
+    // window everything is cleared again, and the corners are cut.
+    let mut px = c.finish();
+    cut_to_window(&mut px, w, h, window, geo.s(22.0));
+    Some(((w, h, px), hits))
+}
+
+/// Clears what lies outside the window `(x0, y0, x1, y1)` with corners of radius `r`, and fades
+/// its edge.
+fn cut_to_window(px: &mut [[u8; 4]], w: u32, h: u32, (x0, y0, x1, y1): (f32, f32, f32, f32), r: f32) {
+    let (cx, cy, hx, hy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, (x1 - x0) / 2.0, (y1 - y0) / 2.0);
+    for y in 0..h as usize {
+        let fy = y as f32 + 0.5;
+        for x in 0..w as usize {
+            let fx = x as f32 + 0.5;
+            let qx = (fx - cx).abs() - (hx - r);
+            let qy = (fy - cy).abs() - (hy - r);
+            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            let cover = (0.5 - d).clamp(0.0, 1.0);
+            let p = &mut px[y * w as usize + x];
+            if cover <= 0.0 {
+                *p = [0, 0, 0, 0];
+            } else if cover < 1.0 {
+                p[3] = (f32::from(p[3]) * cover).round() as u8;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3682,6 +3941,63 @@ pub(super) mod tests {
         act_on(&mut state, PREV_PAGE);
         let back = view(&mut state);
         assert_eq!((back.picked, back.layout.scroll), (up.picked, up.layout.scroll));
+    }
+
+    fn bare_state() -> State {
+        use crate::settings::{Opt, SETTINGS, file};
+        State {
+            path: Default::default(),
+            file: file::File::parse(""),
+            opts: SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, queued: None, title: None, env: None }).collect(),
+            menu: Default::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        }
+    }
+
+    #[test]
+    fn the_search_shows_the_settings_whose_names_have_the_text_from_every_tab() {
+        let mut state = bare_state();
+        // Somewhere past the first tab, to come back to.
+        act_on(&mut state, NEXT_PAGE);
+        act_on(&mut state, DOWN);
+        let (tab, row) = (state.menu.look.tab, state.menu.look.row.clone());
+        // `/` opens it: one tab, saying to type.
+        assert!(search_keys(&mut state, &[0xBF], false, false, false));
+        let found = tabs(&state);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "look.search.tab");
+        assert!(rows(&found[0]).is_empty());
+        // A setting's name, part of it and in other letters' case, finds that setting.
+        let o = state.opts.len() - 1;
+        let label = menu::setting_label(state.opts[o].def).to_owned();
+        let part: String = label.chars().take(5).collect::<String>().to_uppercase();
+        state.menu.look.search = Some(part.clone());
+        let found = tabs(&state);
+        assert!(rows(&found[0]).contains(&Item::Opt(o)), "{part}");
+        // Every row found has the text in its name, under the name of the tab it is on.
+        for item in rows(&found[0]) {
+            assert!(search_label(&state, item).unwrap().to_lowercase().contains(&part.to_lowercase()));
+        }
+        // Nothing found: the menu still moves, picks and draws.
+        state.menu.look.search = Some("qqqqzzzz".into());
+        for act in [UP, DOWN, LEFT, RIGHT, CONFIRM, NEXT_PAGE] {
+            act_on(&mut state, act);
+        }
+        let v = view(&mut state);
+        assert!(v.foot_note.as_deref().is_some_and(|n| n.contains("qqqqzzzz")));
+        // Backspace takes a letter back.
+        assert!(search_keys(&mut state, &[0x08], false, false, false));
+        assert_eq!(state.menu.look.search.as_deref(), Some("qqqqzzz"));
+        // Esc ends it, back on the tab and the row it began from.
+        assert!(search_keys(&mut state, &[0x1B], false, false, false));
+        assert_eq!(state.menu.look.search, None);
+        assert_eq!((state.menu.look.tab, state.menu.look.row.clone()), (tab, row));
+        // Ctrl+F opens it too; F alone is the menu's (reset the tab).
+        assert!(!search_keys(&mut state, &[0x46], false, false, false));
+        assert!(search_keys(&mut state, &[0x46], true, false, false));
+        assert!(state.menu.look.search.is_some());
     }
 
     #[test]
@@ -4014,10 +4330,32 @@ pub(super) mod tests {
     fn the_tab_shown_is_solid_on_a_see_through_background() {
         let mut v = sample(false);
         (v.tab, v.see) = (0, 80);
-        let (w, _, px) = paint(&v, 1920, 1080).expect("painted");
-        // Inside the first tab, left of its name.
-        // LinkoArts: the chosen tab is pink, solid.
-        assert_eq!(px[(80 * w + 84) as usize], [PINK.0, PINK.1, PINK.2, 255]);
+        let (w, h, px) = paint(&v, 1920, 1080).expect("painted");
+        // Inside the first tab, left of its name (the reference's 90, 84, in the window).
+        let k = WINDOW;
+        let (ox, oy) = ((w as f32 - 1920.0 * k) / 2.0, (h as f32 - 1080.0 * k) / 2.0);
+        let (x, y) = ((ox + 90.0 * k) as u32, (oy + 84.0 * k) as u32);
+        // LinkoArts: the chosen tab is the logo's yellow, solid.
+        assert_eq!(px[(y * w + x) as usize], [PINK.0, PINK.1, PINK.2, 255]);
+    }
+
+    #[test]
+    fn the_menu_is_a_window_with_the_game_seen_around_it() {
+        let v = sample(false);
+        let (w, h, px) = paint(&v, 1920, 1080).expect("painted");
+        let k = WINDOW;
+        let (ox, oy) = ((w as f32 - 1920.0 * k) / 2.0, (h as f32 - 1080.0 * k) / 2.0);
+        // Around the window: nothing painted, the game shows through.
+        for (x, y) in [(5, 5), (w - 5, h - 5), ((ox - 4.0) as u32, h / 2), (w / 2, (oy - 4.0) as u32)] {
+            assert_eq!(px[(y * w + x) as usize][3], 0, "({x}, {y})");
+        }
+        // Inside it: the ground, 80 % solid (20 % see-through), unless something is drawn there.
+        let (x, y) = ((ox + 960.0 * k) as u32, (oy + 990.0 * k) as u32);
+        assert_eq!(px[(y * w + x) as usize][3], 204);
+        // A small output gets the same window, as large a part of it.
+        let (w2, h2, px2) = paint(&v, 1280, 720).expect("painted");
+        assert_eq!(px2[(5 * w2 + 5) as usize][3], 0);
+        assert!(px2[((h2 / 2) * w2 + w2 / 2) as usize][3] > 0);
     }
 
     /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file), to compare with Darner's.
