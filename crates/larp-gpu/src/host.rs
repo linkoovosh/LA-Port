@@ -18748,6 +18748,7 @@ impl Meter {
         crate::overlay::perf::second(gpu_percent, copy_mb);
         crate::hostmem::second();
         crate::placedrt::second();
+        crate::bgthreads::second();
         // LinkoArts: the run reached the world (`crate::lastrun`).
         if draws >= crate::lastrun::WORLD_DRAWS {
             crate::lastrun::in_world();

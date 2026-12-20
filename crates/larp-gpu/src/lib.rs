@@ -38,6 +38,7 @@ mod poolheap;
 mod placedrt;
 mod ownedslab;
 mod directslab;
+mod bgthreads;
 pub mod heapfeed;
 /// What ends the host's render passes, counted.
 #[cfg(feature = "diagnostics")]
