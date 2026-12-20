@@ -85,19 +85,33 @@ pub(in crate::settings) fn platform_dir() -> Option<PathBuf> {
     Some(manifest_path()?.with_file_name("LinkoArts"))
 }
 
-/// Where the launcher writes the manifest: the package's `mods` folder, beside the runner's
-/// own folder or in it (as the runner looks for mods, `apps/larp/src/mods.rs`).
+/// Where the launcher writes the manifest, in the folder the mods are read from: the one whose
+/// files (the online mod's `Multi` among them) are this menu's. The manifest may not be there:
+/// a start without the launcher has none, and the online mod's status is read all the same.
 fn manifest_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    let given = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    mods_dir_of(given, &exe, |p| p.is_file(), |p| p.is_dir()).map(|dir| dir.join("linkomods.ini"))
+}
+
+/// The folder of mods, of those the runner reads them from in its order (`apps/larp/src/mods.rs`:
+/// `LARP_MODS_DIR`, then `mods` beside the runner's own folder, then `mods` in it): the first with
+/// the launcher's manifest, else the first with the online mod's folder (`Multi`).
+fn mods_dir_of(
+    given: Option<PathBuf>,
+    exe: &Path,
+    is_file: impl Fn(&Path) -> bool,
+    is_dir: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
     let bin = exe.parent()?;
-    [
-        bin.parent().map(|root| root.join("mods")),
-        Some(bin.join("mods")),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|dir| dir.join("linkomods.ini"))
-    .find(|p| p.is_file())
+    let dirs: Vec<PathBuf> = given
+        .into_iter()
+        .chain([bin.parent().map(|root| root.join("mods")), Some(bin.join("mods"))].into_iter().flatten())
+        .collect();
+    dirs.iter()
+        .find(|d| is_file(&d.join("linkomods.ini")))
+        .or_else(|| dirs.iter().find(|d| is_dir(&d.join("Multi"))))
+        .cloned()
 }
 
 /// The manifest's mods, in its order.
@@ -4377,6 +4391,30 @@ pub(super) fn show(s: &State) {
 
 #[cfg(test)]
 mod tests {
+    /// The online mod's status is found where the runner loads the mods from, with or without
+    /// the launcher's manifest: a start without the launcher (no `linkomods.ini`) still has its
+    /// greeting and its server page. The manifest's folder goes first, then the mods' order.
+    #[test]
+    fn the_online_mods_folder_is_found_without_the_launchers_manifest() {
+        use std::path::{Path, PathBuf};
+        let exe = Path::new(r"C:\pkg\runner\LinkoArts-VI.exe");
+        let package = PathBuf::from(r"C:\pkg\mods");
+        let beside = PathBuf::from(r"C:\pkg\runner\mods");
+        let given = PathBuf::from(r"D:\mods");
+        let found = |given: Option<PathBuf>, files: &[PathBuf], dirs: &[PathBuf]| {
+            super::mods_dir_of(given, exe, |p| files.iter().any(|f| f == p), |p| dirs.iter().any(|d| d == p))
+        };
+        // No manifest anywhere: the folder with `Multi`.
+        assert_eq!(found(None, &[], &[package.join("Multi")]), Some(package.clone()));
+        assert_eq!(found(None, &[], &[beside.join("Multi")]), Some(beside.clone()));
+        assert_eq!(found(Some(given.clone()), &[], &[given.join("Multi"), package.join("Multi")]), Some(given.clone()));
+        // The manifest's folder first, wherever `Multi` also is.
+        assert_eq!(found(None, &[beside.join("linkomods.ini")], &[package.join("Multi")]), Some(beside.clone()));
+        assert_eq!(found(None, &[package.join("linkomods.ini")], &[package.join("Multi")]), Some(package.clone()));
+        // Neither: no folder.
+        assert_eq!(found(None, &[], &[]), None);
+    }
+
 
     #[test]
     fn the_launchers_server_list_reads_and_drops_entries_without_an_address_or_code() {
