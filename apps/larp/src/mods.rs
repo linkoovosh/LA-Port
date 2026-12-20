@@ -122,7 +122,7 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
 /// `mods` beside the executable's folder (LinkoArts: the build's package keeps
 /// `runner\` and `mods\` side by side, and Kerosene and Multi are in that
 /// `mods`), then `mods` beside the executable.
-fn mod_dirs() -> Vec<PathBuf> {
+pub(crate) fn mod_dirs() -> Vec<PathBuf> {
     let given = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
     mod_dirs_of(given, std::env::current_exe().ok().as_deref())
 }

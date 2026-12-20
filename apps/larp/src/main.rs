@@ -29,6 +29,7 @@ mod shader_manifest;
 mod startup_report;
 #[cfg(windows)]
 mod tdr_cmd;
+mod text_labels;
 mod translate;
 mod weather;
 mod ziplogs;
