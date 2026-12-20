@@ -406,6 +406,8 @@ function Checklist() {
             amd: s.snap.linko.amd_ready,
             // A card without DLSS (AMD, Intel): FSR is its upscaler, from AMD's files.
             noDlss: (mainGpu(s.snap.system)?.vendor ?? "NVIDIA") !== "NVIDIA",
+            // No card makes DLSS-G (RTX 20, 30, GTX): frame generation is FSR's, from the same files.
+            fsrFrames: !!s.snap.linko.fsr_needed,
             dlss: s.snap.linko.mode.dlss,
             installed: s.snap.linko.installed,
             drive: s.snap.linko.cache_drive,
@@ -458,12 +460,18 @@ function Checklist() {
       level: state.nvidia ? "good" : state.dlss === "off" ? "good" : "warn",
       onClick: state.nvidia ? toMode : () => setView("settings"),
     },
-    ...(state.noDlss || state.amd
+    ...(state.noDlss || state.amd || state.fsrFrames
       ? [
           {
             label: t("linko.status.amd"),
-            value: state.amd ? t("linko.status.amdReady") : state.dlss === "off" ? t("linko.status.amdNotNeeded") : t("linko.status.amdMissing"),
-            level: (state.amd || state.dlss === "off" ? "good" : "warn") as Level,
+            value: state.amd
+              ? t("linko.status.amdReady")
+              : state.fsrFrames && !state.noDlss
+                ? t("linko.status.amdForFrames")
+                : state.dlss === "off"
+                  ? t("linko.status.amdNotNeeded")
+                  : t("linko.status.amdMissing"),
+            level: (state.amd || (state.dlss === "off" && !state.fsrFrames) ? "good" : "warn") as Level,
             onClick: state.amd ? toMode : () => setView("settings"),
           },
         ]

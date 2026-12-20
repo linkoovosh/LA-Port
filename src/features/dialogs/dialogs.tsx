@@ -541,6 +541,15 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
     },
   ]
   if (mp) every.splice(1, 0, signInStep)
+  // An NVIDIA card without DLSS-G (RTX 20, 30, GTX): frame generation is FSR's, its files a step of their own.
+  if (nvidia && snap.linko.fsr_needed) {
+    every.push({
+      done: snap.linko.amd_ready,
+      busy: working("amd"),
+      title: t("dialogs.firstRun.fsrFrames"),
+      detail: snap.linko.amd_ready ? t("dialogs.firstRun.filesDone") : failedAt("amd") ? r.error : working("amd") ? progress : t("dialogs.firstRun.waiting"),
+    })
+  }
   const steps = every.filter((s) => !(sp && s.online))
   const done = steps.filter((s) => s.done).length
   const all = done === steps.length

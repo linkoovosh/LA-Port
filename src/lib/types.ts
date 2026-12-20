@@ -420,6 +420,8 @@ export interface Snapshot {
     nvidia_ready: boolean
     /** AMD's FSR files are there: FSR upscaling and frame generation work. */
     amd_ready: boolean
+    /** No card of this PC makes DLSS-G (RTX 20, 30, GTX, AMD, Intel): frame generation is FSR's, and the launcher fetches its files. */
+    fsr_needed?: boolean
     /** The installed build's release ("v0.10"); null when none is installed. */
     installed: string | null
     /** The installed build has not reached the world on this PC yet: its first start prepares the shaders, minutes of it. */

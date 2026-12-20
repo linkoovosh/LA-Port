@@ -19,6 +19,7 @@ export default {
     amd: "AMD FSR files",
     amdReady: "Ready for FSR",
     amdNotNeeded: "Not needed: upscaling off",
+    amdForFrames: "Needed for frame generation",
     amdMissing: "Not fetched: no upscaling",
     disk: "Disk space",
     diskFree: "{drive} {size} free",

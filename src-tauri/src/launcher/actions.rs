@@ -1953,11 +1953,14 @@ impl App {
                 .iter()
                 .any(|(vendor, _)| matches!(*vendor, Some("amd" | "intel")));
         let upscaler = self.saved.linko_mode.dlss != linko::Dlss::Off;
+        // AMD's FidelityFX: on a card without DLSS the upscaler, and on every card without DLSS-G
+        // (RTX 20 and 30, GTX) the frame generation, so fetched once for all of them.
+        let fsr = (other && upscaler) || linko::wants_fsr(&hardware.gpus);
         super::ready::spawn(super::ready::Plan {
             ctx: ctx.clone(),
             fresh,
             nvidia: (nvidia && upscaler).then(|| (self.streamline.clone(), linko::nvidia_dir())),
-            amd: (other && upscaler).then(|| (self.fidelityfx.clone(), linko::amd_dir())),
+            amd: fsr.then(|| (self.fidelityfx.clone(), linko::amd_dir())),
         });
     }
 
@@ -1997,6 +2000,15 @@ impl App {
                 crate::fidelityfx::start(&self.fidelityfx, ctx, linko::amd_dir());
             }
             return Err(msg_str!("AMD's files for FSR are not downloaded yet, so the launcher is downloading them now (Settings, Game shows how far). Press Play again when it is done.").into());
+        }
+        // On an NVIDIA card without DLSS-G (RTX 20, 30, GTX) FSR's runtime is the frame
+        // generation: fetched now when the background pass has not, without holding Play (DLSS
+        // itself works without it).
+        if linko::wants_fsr(&self.hardware().gpus) && !linko::amd_ready() {
+            let busy = self.fidelityfx.lock().unwrap().busy;
+            if !busy {
+                crate::fidelityfx::start(&self.fidelityfx, ctx, linko::amd_dir());
+            }
         }
         Ok(())
     }

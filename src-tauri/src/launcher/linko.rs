@@ -974,6 +974,37 @@ pub(crate) fn amd_ready() -> bool {
     crate::fidelityfx::ready(&amd_dir())
 }
 
+/// Whether a card makes NVIDIA's own frame generation (DLSS-G): the RTX 40 and 50 series, their
+/// laptop cards, and the workstation cards of those generations (`RTX 4000 Ada`, `RTX PRO 6000
+/// Blackwell`). Not the RTX 20 and 30 series, the GTX, an Ampere or Turing workstation card
+/// (`RTX A4000`, `Quadro RTX 4000`).
+pub(crate) fn has_dlss_g(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    if !n.contains("RTX") || n.contains("QUADRO") {
+        return false;
+    }
+    if n.contains(" ADA") || n.contains("BLACKWELL") {
+        return true;
+    }
+    n.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+        word.len() == 4
+            && word.bytes().all(|b| b.is_ascii_digit())
+            && matches!(&word[..2], "40" | "50")
+    })
+}
+
+/// Whether this PC gets AMD's FidelityFX runtime (`fidelityfx.rs`): no card of it makes DLSS-G, so
+/// frame generation is FSR's (and on a card without DLSS the upscaler too). 20 of 22 reports of
+/// 0.49.0 from RTX 20 and 30 cards had no frame generation at all: "FSR not there: LARP_FSR_PATH
+/// unset" (20 Dec 2026), the runtime being fetched for AMD and Intel cards only. Not while the
+/// cards are not known yet.
+pub(crate) fn wants_fsr(gpus: &[(Option<&str>, String)]) -> bool {
+    !gpus.is_empty()
+        && !gpus
+            .iter()
+            .any(|(vendor, name)| *vendor == Some("nvidia") && has_dlss_g(name))
+}
+
 /// FSR in place of DLSS on a card without it (AMD, Intel): with AMD's runtime there and an upscaler
 /// chosen in the Mode tab, the start's switches name FSR, at the render size the Mode tab's choice
 /// is for, and FSR's frame generation when frame generation is on (FSR makes one frame between
@@ -2506,6 +2537,59 @@ pub(crate) fn rollback(job: &Arc<Mutex<Job>>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// FSR's runtime is fetched for every PC whose cards make no DLSS-G: RTX 20 and 30, GTX,
+    /// AMD, Intel; never for one with an RTX 40 or 50.
+    #[test]
+    fn fsr_is_fetched_where_no_card_makes_dlss_frame_generation() {
+        for yes in [
+            "NVIDIA GeForce RTX 4060",
+            "NVIDIA GeForce RTX 4070 Ti SUPER",
+            "NVIDIA GeForce RTX 4090 Laptop GPU",
+            "NVIDIA GeForce RTX 5050",
+            "NVIDIA GeForce RTX 5090",
+            "NVIDIA RTX 4000 Ada Generation",
+            "NVIDIA RTX 2000 Ada Generation Laptop GPU",
+            "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        ] {
+            assert!(has_dlss_g(yes), "{yes}");
+        }
+        for no in [
+            "NVIDIA GeForce RTX 3060",
+            "NVIDIA GeForce RTX 3090 Ti",
+            "NVIDIA GeForce RTX 2080 SUPER",
+            "NVIDIA GeForce RTX 2060",
+            "NVIDIA GeForce GTX 1660 SUPER",
+            "NVIDIA GeForce GTX 1080 Ti",
+            "NVIDIA RTX A4000",
+            "Quadro RTX 4000",
+            "AMD Radeon RX 7800 XT",
+            "Intel(R) Arc(TM) A770 Graphics",
+        ] {
+            assert!(!has_dlss_g(no), "{no}");
+        }
+        let pc = |cards: &[(Option<&'static str>, &str)]| {
+            cards
+                .iter()
+                .map(|(v, n)| (*v, (*n).to_owned()))
+                .collect::<Vec<_>>()
+        };
+        assert!(wants_fsr(&pc(&[(
+            Some("nvidia"),
+            "NVIDIA GeForce RTX 3070"
+        )])));
+        assert!(wants_fsr(&pc(&[(Some("amd"), "AMD Radeon RX 6700 XT")])));
+        assert!(wants_fsr(&pc(&[
+            (Some("intel"), "Intel(R) UHD Graphics 770"),
+            (Some("nvidia"), "NVIDIA GeForce GTX 1650"),
+        ])));
+        assert!(!wants_fsr(&pc(&[
+            (Some("intel"), "Intel(R) UHD Graphics 770"),
+            (Some("nvidia"), "NVIDIA GeForce RTX 4060 Laptop GPU"),
+        ])));
+        // The cards not known yet: nothing is fetched on a guess.
+        assert!(!wants_fsr(&[]));
+    }
+
     /// The bar of the first start follows the game's own lines (a log of 19 Dec 2026).
     #[test]
     fn the_pipeline_build_is_read_from_the_game_s_lines() {

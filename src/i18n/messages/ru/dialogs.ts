@@ -46,6 +46,7 @@ export default {
     playAnyway: "Играть всё равно",
   },
   firstRun: {
+    fsrFrames: "Файлы AMD FSR (генерация кадров на этой карте)",
     murchatSignIn: { title: "Вход через MurCHAT", done: "Вы вошли как {name}" },
     eyebrow: "Добро пожаловать",
     title: "Всё скачается само",

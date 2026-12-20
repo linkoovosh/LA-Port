@@ -19,6 +19,7 @@ export default {
     amd: "Файлы AMD FSR",
     amdReady: "Готовы для FSR",
     amdNotNeeded: "Не нужны: апскейл выключен",
+    amdForFrames: "Нужны для генерации кадров",
     amdMissing: "Не скачаны: апскейла нет",
     disk: "Место на диске",
     diskFree: "{drive} свободно {size}",

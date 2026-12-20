@@ -65,6 +65,9 @@ struct LinkoView {
     nvidia_ready: bool,
     /// AMD's FidelityFX runtime is there: FSR upscaling and frame generation work.
     amd_ready: bool,
+    /// No card of this PC makes DLSS-G (RTX 20, 30, GTX, AMD, Intel): frame generation is FSR's,
+    /// and the launcher fetches its runtime (`linko::wants_fsr`).
+    fsr_needed: bool,
     /// The installed build's release ("v0.10"), when one is installed.
     installed: Option<String>,
     /// The releases the player can choose among, newest first (empty until GitHub was asked).
@@ -622,6 +625,7 @@ impl App {
                 mode: self.saved.linko_mode.checked(),
                 nvidia_ready: linko::nvidia_ready(),
                 amd_ready: linko::amd_ready(),
+                fsr_needed: linko::wants_fsr(&self.hardware().gpus),
                 installed: project_installed(linko::REPO)
                     .then(linko::installed_tag)
                     .flatten(),

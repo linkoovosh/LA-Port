@@ -46,6 +46,7 @@ export default {
     playAnyway: "Play anyway",
   },
   firstRun: {
+    fsrFrames: "AMD's FSR files (frame generation on this card)",
     murchatSignIn: { title: "Sign in with MurCHAT", done: "Signed in as {name}" },
     eyebrow: "Welcome",
     title: "Everything downloads by itself",
