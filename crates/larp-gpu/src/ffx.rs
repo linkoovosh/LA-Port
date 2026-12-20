@@ -353,6 +353,75 @@ pub fn provider(context: &mut Context) -> Option<String> {
     Some(unsafe { std::ffi::CStr::from_ptr(q.name.cast()) }.to_string_lossy().into_owned())
 }
 
+/// The loader's file name, the one file a folder of the runtime must have.
+const LOADER: &str = "amd_fidelityfx_loader_dx12.dll";
+
+/// LinkoArts: the folder of AMD's runtime, and what named it. `LARP_FSR_PATH` first; without
+/// it, `fidelityfx` beside this program, then LinkoArts Launcher's own download
+/// (`%LOCALAPPDATA%\VIctory\amd-fidelityfx\<version>`, the newest version there). 0.49.0
+/// read only the variable, which the launcher sets on a card without NVIDIA's frame generation
+/// alone: an RTX 20 or 30, which has no DLSS frame generation, had no FSR one either, though the
+/// runtime was on the PC.
+fn runtime_folder() -> Result<(String, &'static str), String> {
+    if let Some(folder) = std::env::var("LARP_FSR_PATH").ok().filter(|p| !p.trim().is_empty()) {
+        return Ok((folder, "LARP_FSR_PATH"));
+    }
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("fidelityfx")));
+    let downloads = std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("VIctory").join("amd-fidelityfx"));
+    pick_runtime_folder(beside.as_deref(), downloads.as_deref())
+        .ok_or_else(|| "LARP_FSR_PATH unset, and no fidelityfx folder beside the program or in the launcher's VIctory\\amd-fidelityfx".to_owned())
+}
+
+/// The folder [`runtime_folder`] takes without the variable: `beside` when it has the loader,
+/// else the newest version folder under `downloads` that has it (versions compared as numbers:
+/// `v2.10.0` is newer than `v2.4.0`).
+fn pick_runtime_folder(beside: Option<&std::path::Path>, downloads: Option<&std::path::Path>) -> Option<(String, &'static str)> {
+    if let Some(dir) = beside.filter(|dir| dir.join(LOADER).is_file()) {
+        return Some((dir.display().to_string(), "fidelityfx beside the program"));
+    }
+    let version = |name: &str| -> Vec<u64> {
+        name.trim_start_matches(['v', 'V']).split('.').map(|part| part.parse().unwrap_or(0)).collect()
+    };
+    let newest = std::fs::read_dir(downloads?)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|dir| dir.join(LOADER).is_file())
+        .max_by_key(|dir| version(&dir.file_name().unwrap_or_default().to_string_lossy()))?;
+    Some((newest.display().to_string(), "the launcher's download"))
+}
+
+#[cfg(test)]
+mod runtime_folder_tests {
+    use super::{LOADER, pick_runtime_folder};
+
+    fn folder_with_loader(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(LOADER), b"").unwrap();
+        dir
+    }
+
+    #[test]
+    fn without_the_variable_the_runtime_is_found_beside_the_program_or_in_the_launchers_folder() {
+        let root = std::env::temp_dir().join(format!("larp-ffx-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let downloads = root.join("amd-fidelityfx");
+        // Nothing anywhere: none.
+        assert_eq!(pick_runtime_folder(None, Some(&downloads)), None);
+        // The newest version folder that has the loader, by number.
+        folder_with_loader(&downloads, "v2.4.0");
+        let newest = folder_with_loader(&downloads, "v2.10.0");
+        std::fs::create_dir_all(downloads.join("v9.0.0")).unwrap(); // no loader: not it
+        assert_eq!(pick_runtime_folder(None, Some(&downloads)).map(|(f, _)| f), Some(newest.display().to_string()));
+        // Beside the program wins.
+        let beside = folder_with_loader(&root, "fidelityfx");
+        let (folder, by) = pick_runtime_folder(Some(&beside), Some(&downloads)).unwrap();
+        assert_eq!((folder, by), (beside.display().to_string(), "fidelityfx beside the program"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Loads the runtime from `LARP_FSR_PATH` once the host device is made.
 /// Ok: the line to print, with the versions offered on this device; Err:
 /// why FSR is not there. Calling again returns the first answer.
@@ -364,10 +433,8 @@ pub fn prepare() -> Result<String, String> {
 fn load() -> Result<String, String> {
     use windows_sys::Win32::System::LibraryLoader::{LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW};
     crate::host::host().ok_or("no host D3D12 device")?;
-    let folder = std::env::var("LARP_FSR_PATH")
-        .ok()
-        .filter(|p| !p.trim().is_empty())
-        .ok_or("LARP_FSR_PATH unset (the folder of amd_fidelityfx_loader_dx12.dll)")?;
+    let (folder, found_by) = runtime_folder()?;
+    tracing::info!(folder = %folder, found_by, "FSR: AMD's FidelityFX runtime");
     let path = format!(r"{}\amd_fidelityfx_loader_dx12.dll", folder.trim_end_matches(['\\', '/']));
     let w = wide(&path);
     // SAFETY: a terminated path. The altered search finds the effect
