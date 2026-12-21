@@ -1419,6 +1419,12 @@ mod manifest;
 
 pub use host::compiler_guard::with_offline_shader;
 
+/// LinkoArts 0.49.10: the title is not in its world yet (its start screen, or the screens before
+/// it); for `LARP_AUTO_USER`, a test start's key without the keyboard.
+pub fn before_the_world() -> bool {
+    make::before_the_world()
+}
+
 /// App-owned crash reporting. Only the request key identifies work at queue
 /// admission. Blob name, descriptor kind and load/make belong to one attempt.
 pub struct PsoObserver {
