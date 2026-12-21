@@ -158,6 +158,9 @@ pub(crate) struct HostPolicy {
     pub vendor: Vendor,
     pub device_id: u32,
     pub family: GpuFamily,
+    /// LinkoArts 0.49.10: an NVIDIA RTX 20 or 30 (Turing, Ampere), by its name: DLSS's CNN
+    /// model there by default ([`crate::dlss`]).
+    pub nvidia_turing_or_ampere: bool,
     // Queried only for the native Blackwell shadow workaround.
     pub driver_version: Option<u64>,
     pub shadow_od: bool,
@@ -227,6 +230,7 @@ impl HostPolicy {
             vendor,
             device_id,
             family,
+            nvidia_turing_or_ampere: vendor == Vendor::Nvidia && turing_or_ampere(name),
             driver_version,
             shadow_od: affected_shadow_driver(driver_version),
             journal_startup_psos: amd && wine,
@@ -435,6 +439,22 @@ pub(crate) fn nvidia() -> bool {
 
 /// For wording only: the host device is on an RTX 50 GPU, which has every
 /// DLSS frame generation rate natively.
+/// LinkoArts 0.49.10: an NVIDIA RTX 20 or 30 runs this process.
+pub(crate) fn turing_or_ampere_gpu() -> bool {
+    policy().nvidia_turing_or_ampere
+}
+
+/// An RTX 20xx or 30xx by the adapter's name ("NVIDIA GeForce RTX 3060 Laptop GPU",
+/// "RTX 2080 SUPER", "RTX 3070 Ti").
+fn turing_or_ampere(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let mut words = name.split_ascii_whitespace().skip_while(|w| *w != "RTX");
+    words.next().is_some() && words.next().is_some_and(|model| {
+        let digits = model.strip_suffix("TI").unwrap_or(model);
+        matches!(digits.as_bytes(), [b'2' | b'3', b'0', b'0'..=b'9', b'0'..=b'9'])
+    })
+}
+
 pub(crate) fn blackwell_gpu() -> bool {
     policy().family == GpuFamily::NvidiaBlackwell
 }
@@ -728,6 +748,24 @@ mod tests {
                 assert_eq!(p.skip_glass(glass), skip);
                 assert_eq!(p.skip_glass("cad3ecfdcdcf2a7d"), skip);
             }
+        }
+    }
+
+    /// LinkoArts 0.49.10: RTX 20 and 30 by name, Ada and Blackwell and GTX not.
+    #[test]
+    fn rtx_20_and_30_are_told_by_name() {
+        for name in [
+            "NVIDIA GeForce RTX 3060",
+            "NVIDIA GeForce RTX 3060 Ti",
+            "NVIDIA GeForce RTX 3070 Laptop GPU",
+            "NVIDIA GeForce RTX 2080 SUPER",
+            "NVIDIA GeForce RTX 3050",
+            "NVIDIA GeForce RTX 3090Ti",
+        ] {
+            assert!(turing_or_ampere(name), "{name}");
+        }
+        for name in ["NVIDIA GeForce RTX 4060", "NVIDIA GeForce RTX 5070 Ti", "NVIDIA GeForce GTX 1660", "NVIDIA RTX A4000", "AMD Radeon RX 6700 XT", ""] {
+            assert!(!turing_or_ampere(name), "{name}");
         }
     }
 

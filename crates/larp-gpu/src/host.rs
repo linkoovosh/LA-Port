@@ -443,6 +443,19 @@ enum HeapDrain {
 /// in which the copy engine moves more than 1 MiB.
 const EARLY_COPY_BYTES: u64 = 2 << 20;
 
+/// [`EARLY_COPY_BYTES`], or `LARP_EARLY_COPY_KB` KiB (LinkoArts 0.49.10: lower sends the copies
+/// sooner, so the graphics queue less often stands behind the copy queue's wait).
+fn early_copy_bytes() -> u64 {
+    static BYTES: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BYTES.get_or_init(|| {
+        std::env::var("LARP_EARLY_COPY_KB")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .filter(|&kb| (16..=65536).contains(&kb))
+            .map_or(EARLY_COPY_BYTES, |kb| kb << 10)
+    })
+}
+
 impl<L> CopyBatch<L> {
     fn new() -> Self {
         Self {
@@ -482,7 +495,7 @@ impl<L> CopyBatch<L> {
     }
 
     fn flush_early(&self) -> bool {
-        self.pending_bytes() >= EARLY_COPY_BYTES
+        self.pending_bytes() >= early_copy_bytes()
     }
 
     fn contains(&self, class: CopyClass) -> bool {
