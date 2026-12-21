@@ -102,7 +102,7 @@ LinkoArts Launcher — форк [VILauncher](https://github.com/dazacode/vilaunc
 - [VODKA](https://github.com/skuza-oss/vodka) — skuza: основа билда, GPL-3.0-or-later
 - [larp (LarpCity)](https://github.com/larpcity/larp) — LarpCity: основа, из которой выросла VODKA, GPL-3.0-or-later
 - [VIctory](https://github.com/Marvisak/VIctory) — Marvisak и участники; VIctory-NVIDIA — trustno1-coder
-- VI-Ultrawide — outcome: поддержка широких экранов
+- [VI-Ultrawide](https://github.com/outcome/VI-Ultrawide) — outcome: поддержка широких экранов, MIT
 
 Моды, которые ставит лаунчер, — их авторов. Лаунчер берёт их с GitHub авторов, под их лицензиями. Файлы лицензий и уведомлений каждого мода (LICENSE, NOTICE, THIRD_PARTY…) ставятся вместе с ним, в `mods\licenses\<мод>\` билда. Если в архиве мода их нет, берётся LICENSE из репозитория автора на теге выпуска.
 
@@ -138,4 +138,4 @@ LinkoArts Launcher installs, updates and starts [LinkoArts build](https://github
 
 It is a fork of [VILauncher](https://github.com/dazacode/vilauncher) 1.2.2 by the VIPortLive team, made with its author's permission, which is itself a fork of [Mandyhub](https://github.com/TheGameOnAddict/mandyhub-sinkfinger) by Zettrox. What was changed is listed in [CHANGES.md](CHANGES.md). Licence: GPL-3.0-or-later. Legal notice: [LEGAL.md](LEGAL.md).
 
-**Thanks and licences.** The build stands on [VODKA](https://github.com/skuza-oss/vodka) by skuza (GPL-3.0-or-later), a fork of [larp (LarpCity)](https://github.com/larpcity/larp), which grew from [VIctory](https://github.com/Marvisak/VIctory) by Marvisak; VI-Ultrawide by outcome. The mods the launcher installs are their authors' and come from their GitHub under their licences: Kerosene Multi by Satanas1275 (CC BY-NC-SA 4.0), Kerosene by ACDevkit (MIT), VISE by letilav0 (MIT), Modmee Character Editor by Modmee (GPL-3.0), Protagonist Swap by Sweet-Victory (GPL-3.0), ViceMon by PEVsufferer (GPL-3.0, with Dear ImGui, MIT), Menyoo DX12 by joeplenty (MIT), Meritline by iamdopamine (MIT). Each mod's licence and notice files are installed with it, in the build's `mods\licenses\<mod>\`.
+**Thanks and licences.** The build stands on [VODKA](https://github.com/skuza-oss/vodka) by skuza (GPL-3.0-or-later), a fork of [larp (LarpCity)](https://github.com/larpcity/larp), which grew from [VIctory](https://github.com/Marvisak/VIctory) by Marvisak; [VI-Ultrawide](https://github.com/outcome/VI-Ultrawide) by outcome (MIT). The mods the launcher installs are their authors' and come from their GitHub under their licences: Kerosene Multi by Satanas1275 (CC BY-NC-SA 4.0), Kerosene by ACDevkit (MIT), VISE by letilav0 (MIT), Modmee Character Editor by Modmee (GPL-3.0), Protagonist Swap by Sweet-Victory (GPL-3.0), ViceMon by PEVsufferer (GPL-3.0, with Dear ImGui, MIT), Menyoo DX12 by joeplenty (MIT), Meritline by iamdopamine (MIT). Each mod's licence and notice files are installed with it, in the build's `mods\licenses\<mod>\`.

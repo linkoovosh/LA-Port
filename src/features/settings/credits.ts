@@ -14,7 +14,7 @@ export const CREDITS: Credit[] = [
   { what: "vodka", name: "VODKA", author: "skuza", url: "https://github.com/skuza-oss/vodka", licence: "GPL-3.0-or-later" },
   { what: "larp", name: "larp (LarpCity)", author: "LarpCity / CNF", url: "https://github.com/larpcity/larp", licence: "GPL-3.0-or-later" },
   { what: "victory", name: "VIctory", author: "Marvisak", url: "https://github.com/Marvisak/VIctory", licence: "GPL-3.0-or-later" },
-  { what: "ultrawide", name: "VI-Ultrawide", author: "outcome", url: null, licence: "MIT" },
+  { what: "ultrawide", name: "VI-Ultrawide", author: "outcome", url: "https://github.com/outcome/VI-Ultrawide", licence: "MIT" },
   { what: "launcher", name: "VILauncher", author: "dazacode (VIPortLive)", url: "https://github.com/dazacode/vilauncher", licence: "GPL-3.0" },
   // i18n-ignore: the mod's own name
   { what: "mod", name: "Kerosene Multi", author: "Satanas1275", url: "https://github.com/Satanas1275/Kerosene-multiplayer", licence: "CC BY-NC-SA 4.0" },
