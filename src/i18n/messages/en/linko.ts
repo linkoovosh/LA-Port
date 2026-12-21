@@ -788,6 +788,22 @@ export default {
     renamedLine: "{line} — passed as {name}",
   },
   /** Launch options: what each switch means (launch-tab.tsx). Values as the runner reads them. */
+  presets: {
+    title: "Recommended for weak and mid-range PCs",
+    description: "Off unless you turn them on. Each was measured once on one PC (21 Dec 2026, build 0.49.10, RTX 4060, in the city, standing; the base, DLSS performance at scale 0.5: 46.0 fps), the spread between runs ±2–3 fps: try it on yours and turn it off if it is worse. They go in as lines of «Your switches» below.",
+    best: "best measured",
+    measured: "Measured: 46.0 → {fps} fps.",
+    fgMeasured: "Measured: 46.0 → 37.8 frames of the game's own a second; twice as many shown.",
+    deferMeasured: "Measured with frame generation: 36.6 frames of the game's own (a heavier view).",
+    parts: { label: "Send a frame in parts", what: "The GPU gets each frame's work in up to three parts as it is prepared." },
+    dlssE: { label: "Lighter DLSS model (E)", what: "Already the default on RTX 20 and 30 from build 0.49.10." },
+    earlyCopy: { label: "Early copies (256 KB)", what: "Copies to the graphics card go out sooner." },
+    fg: { label: "Frame generation 2x (DLSS)", what: "The Mode's own frame generation.", noCard: "DLSS frame generation needs an RTX 40 or 50 card." },
+    deferFg: { label: "Deferred lists with frame generation", what: "Only with frame generation on." },
+    reset: "Back to the build's own",
+    resetHint: "Turns every switch of this list off.",
+    resetButton: "Turn all off",
+  },
   params: {
     title: "What can be written here",
     description: "Most players need nothing here: the Mode tab and F10 set everything the build was measured with. These are switches the build on larp reads, with what they do and on what PCs they help. The switches of older builds (VICTORY_TEXTURE_ROOM_PERCENT, VICTORY_VRAM_BUDGET_MB, VICTORY_TEXTURE_SOFT_MB and the like) are not read by it: they change nothing.",

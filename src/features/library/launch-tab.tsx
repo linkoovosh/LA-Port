@@ -6,6 +6,7 @@ import { useT } from "@/i18n"
 import { useDraft } from "@/lib/hooks"
 import { run } from "@/lib/store"
 import type { Project } from "@/lib/types"
+import { LaunchPresets } from "./launch-presets"
 import { lineFates } from "./player-switches"
 
 /**
@@ -41,6 +42,7 @@ export function LaunchTab({ project: p }: { project: Project }) {
   }
   return (
     <div className="max-w-[760px] space-y-8">
+      <LaunchPresets switches={switches} setSwitches={setSwitches} />
       <Group title={t("library.launch.switches")} description={t("linko.own.switchesHint")}>
         <Row stacked label={t("linko.own.yourSwitches")}>
           <div className="w-full">
