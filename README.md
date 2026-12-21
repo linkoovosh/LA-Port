@@ -74,6 +74,9 @@
 L/A Port стоит на плечах этих проектов. Спасибо их авторам!
 L/A Port is built on these projects — thank you to their authors!
 
+**Отдельное спасибо [PEVsufferer (sott)](https://github.com/PEVsufferer)** — автору [ViceMon](https://github.com/PEVsufferer/ViceMon), ViceCam, VImenu, ViceCrash и ViceASI.
+**Special thanks to [PEVsufferer (sott)](https://github.com/PEVsufferer)**, author of [ViceMon](https://github.com/PEVsufferer/ViceMon), ViceCam, VImenu, ViceCrash and ViceASI.
+
 | Проект / Project | Автор / Author | Лицензия / License |
 |---|---|---|
 | [VODKA](https://github.com/skuza-oss/vodka) | skuza-oss | GPL-3.0 |
