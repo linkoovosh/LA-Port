@@ -707,6 +707,12 @@ pub(super) fn show(s: &State) {
 /// after [`super::load`].
 pub fn offer() {
     let fresh = super::FRESH.swap(false, std::sync::atomic::Ordering::Relaxed);
+    // LinkoArts 0.49.9: automated test runs (LARP_NO_RECOMMEND=1) are not stopped by the first
+    // start's question; nothing is changed and nothing is marked, so a later start asks as usual.
+    if no_recommend_from(std::env::var("LARP_NO_RECOMMEND").ok().as_deref()) {
+        println!("settings       recommended settings: not asked (LARP_NO_RECOMMEND)");
+        return;
+    }
     let mut guard = super::state();
     let Some(s) = guard.as_mut() else { return };
     match menu::value(s, PROMPT_KEY).as_deref() {
@@ -717,10 +723,26 @@ pub fn offer() {
     s.menu.prompt_due = true;
 }
 
+/// `LARP_NO_RECOMMEND` is 1, on, true or yes.
+fn no_recommend_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use larp_game::settings::Page;
+
+    /// LinkoArts 0.49.9: LARP_NO_RECOMMEND as written; unset or off leaves the question.
+    #[test]
+    fn no_recommend_reads_its_switch() {
+        for on in ["1", "on", "TRUE", " yes "] {
+            assert!(no_recommend_from(Some(on)), "{on}");
+        }
+        for off in [None, Some("0"), Some("off"), Some("")] {
+            assert!(!no_recommend_from(off), "{off:?}");
+        }
+    }
     use larp_gpu::hwinfo::Display;
 
     fn pc(gpu: &str, vendor: Vendor, vram_mb: u64) -> Hardware {
