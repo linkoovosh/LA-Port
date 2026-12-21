@@ -152,7 +152,7 @@ function ModCard({ mod, picture, names, act }: { mod: ModView; picture: string |
           )
         )}
         <Button size="sm" variant="ghost" onClick={() => void openUrl(mod.source)}>
-          <ExternalLink /> {t("mods.card.source")} ({mod.licence})
+          <ExternalLink /> {t("mods.card.source")} ({mod.licence || t("mods.card.noLicence")})
         </Button>
         {mod.installed && !mod.busy && !confirming && (
           <Button size="sm" variant="ghost" className="ml-auto text-bad hover:text-bad" onClick={() => setConfirming(true)}>

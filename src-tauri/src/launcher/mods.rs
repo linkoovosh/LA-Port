@@ -327,7 +327,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         moves: &[],
         requires: &[],
         network: false,
-        licence: "MIT",
+        // No licence in its repository (21 Dec 2026): the card says so.
+        licence: "",
         conflicts: &[],
         ini: &[],
         frees_f5: false,

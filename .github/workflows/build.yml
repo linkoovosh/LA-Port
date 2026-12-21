@@ -169,6 +169,14 @@ jobs:
           name: launcher-exe
           path: release/exe
 
+      # Our licence and copyright (NOTICE.md, LICENSE) and the other projects' licences
+      # (licenses/, as one ZIP) go with every release (the owner's word of 21 Dec 2026).
+      - name: The licence files
+        run: |
+          cp NOTICE.md LICENSE release/
+          (cd licenses && zip -q -r ../release/licenses.zip .)
+          test -s release/NOTICE.md && test -s release/LICENSE && test -s release/licenses.zip
+
       # Each edition's in-app updater looks for an asset named exactly as its own exe
       # (LinkoArts-Launcher.exe, LinkoArts-Launcher-Online.exe) in its own series of tags, and checks
       # it against the sha256 digest GitHub records for the upload.
@@ -181,6 +189,9 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             release/exe/${{ env.exe }}
+            release/NOTICE.md
+            release/LICENSE
+            release/licenses.zip
 
       # The MurCHAT mirror's signed list follows at once (its own schedule may lag behind).
       - name: Refresh the mirror list

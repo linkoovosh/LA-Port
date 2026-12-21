@@ -93,6 +93,7 @@ export default {
     tested: "Works on LarpCity for {yes} of {n} testers (PortWatch)",
     version: "Version {tag}",
     by: "{name} by {author}",
+    noLicence: "licence not stated",
     newest: "Newest",
     newer: "{tag} is out",
     unchecked: "Its newest version could not be looked up (GitHub and the mirror did not answer); the launcher tries again before the game.",

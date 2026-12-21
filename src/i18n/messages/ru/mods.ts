@@ -93,6 +93,7 @@ export default {
     tested: "На LarpCity работает у {yes} из {n} тестеров (PortWatch)",
     version: "Версия {tag}",
     by: "{name} — автор {author}",
+    noLicence: "лицензия не указана",
     newest: "Последняя",
     newer: "Вышла {tag}",
     unchecked: "Не удалось узнать последнюю версию (GitHub и зеркало не ответили); лаунчер проверит снова перед игрой.",

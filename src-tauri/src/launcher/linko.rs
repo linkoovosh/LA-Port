@@ -1952,18 +1952,26 @@ fn latest_within(max_age: std::time::Duration) -> Result<Release, String> {
     }
 }
 
-/// The tags of the releases that carry the ZIP, newest first, as the list of releases last read
-/// had them: what the player can choose among. Kept for the window, which does not wait for GitHub.
+/// The tags of the releases that carry the ZIP (pre-releases too: every build is one), newest
+/// version first (not GitHub's order, which is by date: L/A Port's copies of the old releases were
+/// published after the newer ones): what the player can choose among, the first the newest. Kept
+/// for the window, which does not wait for GitHub.
 static VERSIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn remember(releases: &[ApiRelease]) {
-    let tags = releases
+    *VERSIONS.lock().unwrap() = version_list(releases);
+}
+
+/// [`remember`]'s list.
+fn version_list(releases: &[ApiRelease]) -> Vec<String> {
+    let mut found: Vec<(&str, &str)> = releases
         .iter()
         .filter(|release| !release.draft && valid_tag(&release.tag_name))
         .filter(|release| release.assets.iter().any(|asset| asset.name == ASSET))
-        .map(|release| release.tag_name.clone())
+        .map(|release| (release.tag_name.as_str(), release.created_at.as_str()))
         .collect();
-    *VERSIONS.lock().unwrap() = tags;
+    crate::release_order::sort_newest_first(&mut found, |r| r.0, |r| r.1);
+    found.into_iter().map(|(tag, _)| tag.to_owned()).collect()
 }
 
 /// The releases the player can choose among: from the list read in this run, else from the one
@@ -2722,6 +2730,39 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_versions_to_choose_are_every_build_newest_by_number_first() {
+        let release = |tag: &str, at: &str, draft: bool, asset: &str| ApiRelease {
+            tag_name: tag.into(),
+            draft,
+            created_at: at.into(),
+            assets: vec![ApiAsset {
+                name: asset.into(),
+                size: 1,
+                digest: None,
+            }],
+        };
+        // L/A Port's list in GitHub's order (by date: the old ones copied last).
+        let list = vec![
+            release("v0.10", "2026-12-21T12:00:00Z", false, ASSET),
+            release(
+                "launcher-v0.8.37",
+                "2026-12-21T11:50:00Z",
+                false,
+                "LinkoArts-Launcher.exe",
+            ),
+            release("v0.48.36", "2026-12-21T11:00:00Z", false, ASSET),
+            release("v0.49.11", "2026-12-21T10:30:00Z", true, ASSET),
+            release("v0.49.10", "2026-12-21T10:00:00Z", false, ASSET),
+            release("v0.49.8", "2026-12-21T09:00:00Z", false, ASSET),
+        ];
+        // A draft and a release without the build's ZIP are not versions to choose.
+        assert_eq!(
+            version_list(&list),
+            ["v0.49.10", "v0.49.8", "v0.48.36", "v0.10"]
+        );
+    }
 
     #[test]
     fn the_build_moved_to_la_port_and_keeps_its_name_here() {

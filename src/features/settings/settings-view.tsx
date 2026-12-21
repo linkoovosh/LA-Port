@@ -23,6 +23,7 @@ import { playerChoseLook, setWinterMotion, useWinterMotion } from "@/lib/winter"
 import { run, useStore } from "@/lib/store"
 import type { StorageView } from "@/lib/types"
 import { CREDITS } from "./credits"
+import { LicencesGroup } from "./licences"
 
 export function SettingsView() {
   const t = useT()
@@ -292,12 +293,13 @@ export function SettingsView() {
               <Button size="sm" variant="ghost" onClick={() => useStore.getState().open({ kind: "notice" })}>{t("common.read")}</Button>
             </Row>
           </Group>
+          <LicencesGroup />
           <Group title={t("settings.credits.title")} description={t("settings.credits.description")}>
             {CREDITS.map((c) => (
               <Row
                 key={c.name}
                 label={t("settings.credits.by", { name: c.name, author: c.author })}
-                hint={c.licence ? t("settings.credits.licenced", { what: t(`settings.credits.what.${c.what}` as never) as string, licence: c.licence }) : (t(`settings.credits.what.${c.what}` as never) as string)}
+                hint={t("settings.credits.licenced", { what: t(`settings.credits.what.${c.what}` as never) as string, licence: c.licence || t("settings.credits.noLicence") })}
               >
                 {c.url && (
                   <Button size="sm" variant="ghost" onClick={() => void openUrl(c.url!)}>

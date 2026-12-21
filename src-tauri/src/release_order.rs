@@ -28,6 +28,22 @@ fn by_numbers(a: &[u64], b: &[u64]) -> Ordering {
         .unwrap_or(Ordering::Equal)
 }
 
+/// `items` newest first: by version (the numbers in the tag, one by one), the later `created`
+/// first between two of the same version; tags without a number after every versioned one, the
+/// later first. The order a list of versions is shown in.
+pub(crate) fn sort_newest_first<T>(
+    items: &mut [T],
+    tag: impl Fn(&T) -> &str,
+    created: impl Fn(&T) -> &str,
+) {
+    items.sort_by(|a, b| match (numbers(tag(a)), numbers(tag(b))) {
+        (Some(x), Some(y)) => by_numbers(&y, &x).then_with(|| created(b).cmp(created(a))),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => created(b).cmp(created(a)),
+    });
+}
+
 /// Whether `tag` is no newer than `ceiling`: its numbers no higher, one by one; a tag without a
 /// number (or a ceiling without one) only when it is the ceiling itself.
 pub(crate) fn not_newer(tag: &str, ceiling: &str) -> bool {
@@ -85,6 +101,25 @@ mod tests {
         let mut reversed = list;
         reversed.reverse();
         assert_eq!(pick(&reversed), Some("v1.1.1-linkoarts.12"));
+    }
+
+    #[test]
+    fn a_list_of_versions_is_newest_first_by_number_not_by_date() {
+        // As L/A Port lists them after the old releases were copied over (21 Dec 2026): the
+        // copies were published last, so GitHub's date order is not the versions'.
+        let mut list = vec![
+            ("v0.49.10", "2026-12-21T10:00:00Z"),
+            ("v0.10", "2026-12-21T12:00:00Z"),
+            ("v0.49.8", "2026-12-21T09:00:00Z"),
+            ("v0.48.36", "2026-12-21T11:00:00Z"),
+            ("v0.49.9", "2026-12-21T11:30:00Z"),
+        ];
+        sort_newest_first(&mut list, |r| r.0, |r| r.1);
+        let tags: Vec<&str> = list.iter().map(|r| r.0).collect();
+        assert_eq!(
+            tags,
+            ["v0.49.10", "v0.49.9", "v0.49.8", "v0.48.36", "v0.10"]
+        );
     }
 
     #[test]

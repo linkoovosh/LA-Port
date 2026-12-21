@@ -155,7 +155,9 @@ enum Answer {
 
 fn ask(etag: Option<&str>) -> Result<Answer, String> {
     let url = format!(
-        "https://api.github.com/repos/{}/releases?per_page=50",
+        // 100, GitHub's most for a page: every release of the build (72 on L/A Port after the
+        // old ones were copied over on 21 Dec 2026) and the launcher's.
+        "https://api.github.com/repos/{}/releases?per_page=100",
         crate::brand::REPOSITORY
     );
     let agent = ureq::AgentBuilder::new()

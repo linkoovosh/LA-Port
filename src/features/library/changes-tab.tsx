@@ -36,7 +36,7 @@ export function ChangesTab({ project: p }: { project: Project }) {
           <Select
             label={t("library.changes.version")}
             value={linko?.wanted ?? "newest"}
-            options={[{ value: "newest", label: t("library.changes.newest", { tag: versions[0] }) }, ...newestFirst(versions).map((tag) => ({ value: tag, label: tag }))]}
+            options={[{ value: "newest", label: t("library.changes.newest", { tag: newestFirst(versions)[0] }) }, ...newestFirst(versions).map((tag) => ({ value: tag, label: tag }))]}
             onChange={(v) => void run({ type: "set_linko_version", tag: v === "newest" ? null : v })}
           />
           <p className="text-caption text-fg-3">{t("library.changes.versionHint")}</p>
