@@ -1,13 +1,16 @@
 //! MGV's Russian voice-over, a mod the player buys and installs themself (the launcher neither
-//! ships, downloads nor reads anything of it). Its installer puts the voices in `mgv_voice\` of
-//! the game's folder (`voices.idx`, `voices.pak`, `voices_patch*.pak`); its plugin
-//! (`mgv_voice.asi`) looks for that folder in a few places, among them
-//! `%APPDATA%\MGV\gta6_voice.path`, a file holding the folder's path. VODKA's own launcher tells it
-//! the game's folder; this one does not run where the plugin looks, so before a start it writes
-//! that file when the game's folder has the voices (the owner's word of 21 Dec 2026).
+//! ships, downloads, copies nor reads anything of it). MGV 1.21's installer puts it in
+//! `mgv_voice\` of the game's folder (`voices.idx`, `voices.pak`, `voices_patch_00N.pak`,
+//! `tv_patch_001.pak`, `mgv_voice.asi`), and its tool writes `%LOCALAPPDATA%\MGV\gta6_voice.path`
+//! (the full path of that folder) and puts the plugin in the mods folders of the builds it knows;
+//! LinkoArts' is not among them. So before a start, when the game's folder has the voices, this
+//! launcher writes that path file itself where it is missing or names no voices: in
+//! `%LOCALAPPDATA%\MGV`, as MGV's tool does (checked on the owner's install, 21 Dec 2026), and in
+//! `%APPDATA%\MGV`, where the plugin also looks. The plugin it leaves to the player: the start's
+//! log asks them to copy `mgv_voice.asi` into the build's mods folder when it is not there.
 //!
-//! The file's format is the plugin's, read from it, not checked in the game yet: one line, the
-//! full path of the `mgv_voice` folder, UTF-8 without a BOM and without a line break.
+//! The file: one line, the full path of the `mgv_voice` folder, UTF-8 without a BOM and without a
+//! line break.
 
 use std::path::{Path, PathBuf};
 
@@ -17,75 +20,79 @@ fn voices_in(game_dir: &Path) -> Option<PathBuf> {
     dir.join("voices.idx").is_file().then_some(dir)
 }
 
-/// Whether `text` (the path file's) names a folder that has the voices' index.
+/// Whether `text` (a path file's) names a folder that has the voices' index.
 fn names_voices(text: &str) -> bool {
     let path = text.trim().trim_start_matches('\u{feff}').trim_matches('"');
     !path.is_empty() && Path::new(path).join("voices.idx").is_file()
 }
 
-/// Whether the build has MGV's plugin: `mgv_voice.asi` in its `mods` or beside its program.
-fn plugin_in(package: &Path) -> bool {
-    ["mods", "runner"].iter().any(|place| {
-        std::fs::read_dir(package.join(place))
-            .map(|entries| {
-                entries.flatten().any(|e| {
-                    e.file_name()
-                        .to_string_lossy()
-                        .eq_ignore_ascii_case("mgv_voice.asi")
-                })
+/// Whether `dir` has MGV's plugin (`mgv_voice.asi`, any case).
+fn has_plugin(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries.flatten().any(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("mgv_voice.asi")
             })
-            .unwrap_or(false)
-    })
+        })
+        .unwrap_or(false)
 }
 
-/// Before a start: `%APPDATA%\MGV\gta6_voice.path` names the game's `mgv_voice` folder when it
-/// has the voices and the file does not name a folder with them already. Lines for the start's
-/// log; none when the game's folder has no MGV voices.
+/// Before a start: MGV's path file names the game's `mgv_voice` folder, in `%LOCALAPPDATA%\MGV`
+/// and `%APPDATA%\MGV`, where it is missing or names no voices. Lines for the start's log; none
+/// when the game's folder has no MGV voices.
 pub(crate) fn prepare(game_dir: &Path, package: &Path) -> Vec<String> {
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
-    prepare_with(game_dir, package, appdata.as_deref())
+    let homes: Vec<PathBuf> = ["LOCALAPPDATA", "APPDATA"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(PathBuf::from))
+        .collect();
+    prepare_with(game_dir, package, &homes)
 }
 
-fn prepare_with(game_dir: &Path, package: &Path, appdata: Option<&Path>) -> Vec<String> {
+fn prepare_with(game_dir: &Path, package: &Path, homes: &[PathBuf]) -> Vec<String> {
     let Some(voices) = voices_in(game_dir) else {
         return Vec::new();
     };
     let mut notes = Vec::new();
-    match appdata {
-        None => notes.push(
-            "MGV voice-over: found, but %APPDATA% is not set: its path was not written".into(),
-        ),
-        Some(appdata) => {
-            let file = appdata.join("MGV").join("gta6_voice.path");
-            let kept = std::fs::read_to_string(&file).ok();
-            if kept.as_deref().is_some_and(names_voices) {
-                notes.push(format!(
-                    "MGV voice-over found — on ({} already names {})",
-                    file.display(),
-                    kept.unwrap_or_default().trim()
-                ));
-            } else {
-                let written = std::fs::create_dir_all(appdata.join("MGV"))
-                    .and_then(|()| std::fs::write(&file, voices.display().to_string()));
-                notes.push(match written {
-                    Ok(()) => format!(
-                        "MGV voice-over found — on ({} now names {})",
-                        file.display(),
-                        voices.display()
-                    ),
-                    Err(error) => format!(
-                        "MGV voice-over found, but {} could not be written: {error}",
-                        file.display()
-                    ),
-                });
-            }
+    for home in homes {
+        let file = home.join("MGV").join("gta6_voice.path");
+        let kept = std::fs::read_to_string(&file).ok();
+        if kept.as_deref().is_some_and(names_voices) {
+            notes.push(format!(
+                "MGV voice-over found — on ({} names {})",
+                file.display(),
+                kept.unwrap_or_default().trim()
+            ));
+            continue;
         }
+        let written = std::fs::create_dir_all(home.join("MGV"))
+            .and_then(|()| std::fs::write(&file, voices.display().to_string()));
+        notes.push(match written {
+            Ok(()) => format!(
+                "MGV voice-over found — on ({} now names {})",
+                file.display(),
+                voices.display()
+            ),
+            Err(error) => format!(
+                "MGV voice-over found, but {} could not be written: {error}",
+                file.display()
+            ),
+        });
     }
-    if !plugin_in(package) {
-        notes.push(
-            "MGV voice-over: the build has no mgv_voice.asi: put it in the build's mods folder (from your MGV purchase) to hear it"
-                .into(),
-        );
+    if !has_plugin(&package.join("mods")) && !has_plugin(&package.join("runner")) {
+        notes.push(if has_plugin(&voices) {
+            format!(
+                "MGV voice-over: copy mgv_voice.asi from {} into the build's mods folder ({}) to hear it",
+                voices.display(),
+                package.join("mods").display()
+            )
+        } else {
+            format!(
+                "MGV voice-over: the build has no mgv_voice.asi: put it (from your MGV purchase) in the build's mods folder ({}) to hear it",
+                package.join("mods").display()
+            )
+        });
     }
     notes
 }
@@ -102,57 +109,60 @@ mod tests {
     }
 
     #[test]
-    fn the_voices_folder_of_the_game_is_named_for_mgv_once() {
+    fn the_voices_folder_of_the_game_is_named_for_mgv_in_both_places() {
         let root = temp("write");
-        let (game, package, appdata) = (root.join("Game"), root.join("pkg"), root.join("AppData"));
+        let (game, package) = (root.join("Game"), root.join("pkg"));
+        let homes = [root.join("Local"), root.join("Roaming")];
         // No voices: nothing written, nothing said.
         std::fs::create_dir_all(&game).unwrap();
-        assert!(prepare_with(&game, &package, Some(&appdata)).is_empty());
-        assert!(!appdata.join("MGV").exists());
-        // Voices, no plugin: the path written (one line, no BOM, no line break), and a hint.
-        std::fs::create_dir_all(game.join("mgv_voice")).unwrap();
-        std::fs::write(game.join("mgv_voice").join("voices.idx"), b"x").unwrap();
-        let notes = prepare_with(&game, &package, Some(&appdata));
-        let file = appdata.join("MGV").join("gta6_voice.path");
-        let bytes = std::fs::read(&file).unwrap();
-        assert_eq!(
-            bytes,
-            game.join("mgv_voice").display().to_string().as_bytes()
-        );
-        assert!(notes[0].contains("found — on"), "{notes:?}");
+        assert!(prepare_with(&game, &package, &homes).is_empty());
+        assert!(!homes[0].join("MGV").exists());
+        // Voices (and MGV's plugin beside them), none in the build: both path files written (one
+        // line, no BOM, no line break), and the player asked to copy the plugin.
+        let voices = game.join("mgv_voice");
+        std::fs::create_dir_all(&voices).unwrap();
+        std::fs::write(voices.join("voices.idx"), b"x").unwrap();
+        std::fs::write(voices.join("mgv_voice.asi"), b"x").unwrap();
+        let notes = prepare_with(&game, &package, &homes);
+        for home in &homes {
+            let bytes = std::fs::read(home.join("MGV").join("gta6_voice.path")).unwrap();
+            assert_eq!(bytes, voices.display().to_string().as_bytes());
+        }
+        assert!(notes[0].contains("now names"), "{notes:?}");
         assert!(
-            notes.iter().any(|n| n.contains("no mgv_voice.asi")),
+            notes.iter().any(|n| n.contains("copy mgv_voice.asi from")),
             "{notes:?}"
         );
-        // With the plugin in the build's mods: no hint.
+        // The plugin in the build's mods: no hint, the files stand.
         std::fs::create_dir_all(package.join("mods")).unwrap();
         std::fs::write(package.join("mods").join("MGV_Voice.asi"), b"x").unwrap();
-        let notes = prepare_with(&game, &package, Some(&appdata));
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("already names"));
+        let notes = prepare_with(&game, &package, &homes);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes
+            .iter()
+            .all(|n| n.contains(" names ") && !n.contains("now names")));
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn a_path_the_player_set_to_other_voices_stays() {
+    fn a_path_that_names_other_voices_stays_and_a_dead_one_is_written_over() {
         let root = temp("keep");
-        let (game, appdata) = (root.join("Game"), root.join("AppData"));
+        let (game, home) = (root.join("Game"), root.join("Local"));
         let other = root.join("Elsewhere").join("mgv_voice");
         for dir in [game.join("mgv_voice"), other.clone()] {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("voices.idx"), b"x").unwrap();
         }
-        let file = appdata.join("MGV").join("gta6_voice.path");
+        let file = home.join("MGV").join("gta6_voice.path");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, format!("{}\r\n", other.display())).unwrap();
-        prepare_with(&game, &root, Some(&appdata));
+        prepare_with(&game, &root, std::slice::from_ref(&home));
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             format!("{}\r\n", other.display())
         );
-        // A path that no longer has the voices is written over.
         std::fs::remove_file(other.join("voices.idx")).unwrap();
-        prepare_with(&game, &root, Some(&appdata));
+        prepare_with(&game, &root, std::slice::from_ref(&home));
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             game.join("mgv_voice").display().to_string()
