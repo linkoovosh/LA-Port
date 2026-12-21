@@ -795,7 +795,7 @@ export default {
     measured: "Measured: 46.0 → {fps} fps.",
     fgMeasured: "Measured: 46.0 → 37.8 frames of the game's own a second; twice as many shown.",
     deferMeasured: "Measured with frame generation: 36.6 frames of the game's own (a heavier view).",
-    parts: { label: "Send a frame in parts", what: "The GPU gets each frame's work in up to three parts as it is prepared." },
+    parts: { label: "Send a frame in parts", what: "The build already sends each frame's work to the GPU in parts as it is prepared; this lets smaller parts go (least weight 128 instead of 512)." },
     dlssE: { label: "Lighter DLSS model (E)", what: "Already the default on RTX 20 and 30 from build 0.49.10." },
     earlyCopy: { label: "Early copies (256 KB)", what: "Copies to the graphics card go out sooner." },
     fg: { label: "Frame generation 2x (DLSS)", what: "The Mode's own frame generation.", noCard: "DLSS frame generation needs an RTX 40 or 50 card." },

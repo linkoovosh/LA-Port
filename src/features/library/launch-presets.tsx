@@ -13,13 +13,15 @@ import { run, useStore } from "@/lib/store"
  * itself. The variables go in as the player's own lines («Ваши параметры»), so they are seen there
  * and taken out the same way; frame generation is the Mode's own setting.
  *
- * `LARP_SEND_AS_PREPARED_PARTS` is 2 or 3 in the build (sendprep.rs clamps it): the 4 measured
- * acted as 3, so 3 is set.
+ * Sending in parts is the build's own already (LARP_SEND_AS_PREPARED_PARTS is clamped to 2..3 and 3
+ * by default, session 1's word of 22 Dec 2026): what the measurement changed is the least weight of a
+ * part, 128 for the default 512, so that alone is set. 0.8.42 also set PARTS=3; that line is taken
+ * out with the lever (`old`).
  */
 const LEVERS = [
-  { id: "parts", lines: ["LARP_SEND_AS_PREPARED_PARTS=3", "LARP_SEND_AS_PREPARED_MIN_WEIGHT=128"], fps: "48,5", best: true },
-  { id: "dlssE", lines: ["LARP_DLSS_PRESET=E"], fps: "44,2", best: false },
-  { id: "earlyCopy", lines: ["LARP_EARLY_COPY_KB=256"], fps: "41,7", best: false },
+  { id: "parts", lines: ["LARP_SEND_AS_PREPARED_MIN_WEIGHT=128"], old: ["LARP_SEND_AS_PREPARED_PARTS=3"], fps: "48,5", best: true },
+  { id: "dlssE", lines: ["LARP_DLSS_PRESET=E"], old: [], fps: "44,2", best: false },
+  { id: "earlyCopy", lines: ["LARP_EARLY_COPY_KB=256"], old: [], fps: "41,7", best: false },
 ] as const
 
 /** Frame generation's own (with it, 37,8 own frames; the deferred lists with it, 36,6). */
@@ -36,16 +38,17 @@ export function LaunchPresets({ switches, setSwitches }: { switches: string; set
   const dlssFg = gpus.some((g) => g.vendor === "NVIDIA") && !fsrNeeded
   const lines = switches.split(/\r?\n/).filter((l) => l.trim() !== "")
   const has = (line: string) => lines.some((l) => l.trim().startsWith(name(line)))
-  const withLines = (add: readonly string[], remove: readonly string[]) => {
+  /** Sets `add`, takes out the lines named in `remove` and the exact lines of `old`. */
+  const withLines = (add: readonly string[], remove: readonly string[], old: readonly string[] = []) => {
     const names = [...add, ...remove].map(name)
-    const kept = lines.filter((l) => !names.some((n) => l.trim().startsWith(n)))
+    const kept = lines.filter((l) => !names.some((n) => l.trim().startsWith(n)) && !old.includes(l.trim()))
     setSwitches([...kept, ...add].join("\n"))
   }
   const fgOn = mode?.framegen === "on"
   const setFg = (on: boolean) => mode && void run({ type: "set_linko_mode", mode: { ...mode, framegen: on ? "on" : "off" } })
   const anyOn = LEVERS.some((l) => has(l.lines[0])) || has(DEFER_FG) || (dlssFg && fgOn)
   const reset = () => {
-    withLines([], [...LEVERS.flatMap((l) => l.lines), DEFER_FG])
+    withLines([], [...LEVERS.flatMap((l) => l.lines), DEFER_FG], LEVERS.flatMap((l) => l.old))
     if (dlssFg && fgOn) setFg(false)
   }
   return (
@@ -61,7 +64,7 @@ export function LaunchPresets({ switches, setSwitches }: { switches: string; set
           }
           hint={`${t(`linko.presets.${lever.id}.what`)} ${t("linko.presets.measured", { fps: lever.fps })}`}
         >
-          <Switch checked={has(lever.lines[0])} onCheckedChange={(on) => withLines(on ? lever.lines : [], lever.lines)} aria-label={t(`linko.presets.${lever.id}.label`)} />
+          <Switch checked={has(lever.lines[0])} onCheckedChange={(on) => withLines(on ? lever.lines : [], lever.lines, lever.old)} aria-label={t(`linko.presets.${lever.id}.label`)} />
         </Row>
       ))}
       <Row label={t("linko.presets.fg.label")} hint={dlssFg ? `${t("linko.presets.fg.what")} ${t("linko.presets.fgMeasured")}` : t("linko.presets.fg.noCard")}>
