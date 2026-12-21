@@ -1,5 +1,12 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.11: no flicker from the recommended settings.**
+> - Recommended settings for RTX 20 and 30 no longer put shadows, lighting, reflections, water, mirrors and volumetrics
+>   on Low: in 0.49.10 a run with exactly these on Low showed textures flickering fast. The upscaler on Performance and
+>   the Undo button stay. If you took 0.49.10's recommendations and see flicker, press Undo in the recommendations
+>   window or set these back in F10.
+> - The package carries NOTICE.md (LinkoArts' copyright and brand) and licenses\ (other projects' licences).
+
 > **0.49.10: RTX 20 and 30 cards: more frames of their own; the new icon; no pauses from autosave in RP.**
 > - DLSS on RTX 20 and 30 (Turing, Ampere) takes the older CNN model by default (preset E): on these cards it is
 >   clearly lighter than the new transformer model (K). RTX 40 and 50 keep K. LARP_DLSS_PRESET=K brings K back.
@@ -685,6 +692,13 @@
 ---
 
 ## Русский
+
+> **0.49.11: без мерцания от «Рекомендуемых настроек».**
+> - «Рекомендуемые настройки» для RTX 20 и 30 больше не ставят тени, освещение, отражения, воду, зеркала и объёмные
+>   эффекты на «Низко»: на 0.49.10 в заходе ровно с этими «Низко» текстуры быстро мерцали. «Производительность»
+>   апскейлера и кнопка «Вернуть как было» остаются. Если вы приняли рекомендации 0.49.10 и видите мерцание — нажмите
+>   «Вернуть как было» в окне рекомендаций или верните эти настройки в F10.
+> - В пакете — NOTICE.md (авторские права и бренд LinkoArts) и licenses\ (лицензии чужих проектов).
 
 > **0.49.10: RTX 20 и 30 — больше своих кадров; новая иконка; в РП нет пауз от автосохранения.**
 > - DLSS на RTX 20 и 30 (Turing, Ampere) по умолчанию берёт прежнюю модель CNN (пресет E): на этих картах она заметно
