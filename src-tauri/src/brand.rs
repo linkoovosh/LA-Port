@@ -28,9 +28,9 @@ pub const SP: bool = cfg!(feature = "sp");
 /// The stable channel of the single-player edition: a file of the `launcher` branch with one
 /// build tag in it. The owner changes it to move every SP launcher to another build.
 pub const SP_CHANNEL: &str =
-    "https://raw.githubusercontent.com/linkoovosh/LinkoArts-build/launcher/sp-channel.txt";
+    "https://raw.githubusercontent.com/linkoovosh/LA-Port/launcher/sp-channel.txt";
 /// The build the SP edition keeps until its channel has been read.
-pub const SP_BUILD: &str = "v0.49.1";
+pub const SP_BUILD: &str = "v0.49.8";
 
 /// The launcher's name, in the title bar and the updater.
 #[cfg(all(not(feature = "testbuild"), feature = "sp"))]
@@ -43,15 +43,16 @@ pub const NAME: &str = "LinkoArts Launcher Test";
 /// Who makes it.
 pub const TEAM: &str = msg_str!("LinkoArts");
 /// The page the launcher belongs to: the build's repository.
-pub const SITE: &str = "https://github.com/linkoovosh/LinkoArts-build";
-pub const SITE_LABEL: &str = "github.com/linkoovosh/LinkoArts-build";
+pub const SITE: &str = "https://github.com/linkoovosh/LA-Port";
+pub const SITE_LABEL: &str = "github.com/linkoovosh/LA-Port";
 /// The repository on GitHub (`owner/name`) that holds the launcher's code and releases. It is the
 /// build's repository: the launcher's code is its `launcher` branch, and the launcher's releases
-/// are the ones tagged `launcher-v<version>`, beside the build's own (`v<number>`).
-pub const REPOSITORY: &str = "linkoovosh/LinkoArts-build";
+/// are the ones tagged `launcher-v<version>`, beside the build's own (`v<number>`). L/A Port since
+/// 0.8.36 (21 Dec 2026); linkoovosh/LinkoArts-build keeps its releases for launchers before it.
+pub const REPOSITORY: &str = "linkoovosh/LA-Port";
 #[cfg(test)]
 pub const SOURCE_BRANCH: &str = "launcher";
-pub const SOURCE_URL: &str = "https://github.com/linkoovosh/LinkoArts-build/tree/launcher";
+pub const SOURCE_URL: &str = "https://github.com/linkoovosh/LA-Port/tree/launcher";
 /// What a launcher release's tag starts with, before its `v<version>`. The online launcher has
 /// a series of its own, so a release of one edition never replaces the other.
 #[cfg(feature = "sp")]
@@ -188,7 +189,7 @@ pub fn other_edition() -> Option<std::path::PathBuf> {
 }
 
 /// The page with the other edition's download: the launcher's releases.
-pub const RELEASES_PAGE: &str = "https://github.com/linkoovosh/LinkoArts-build/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/linkoovosh/LA-Port/releases";
 
 #[cfg(test)]
 mod tests {
@@ -238,10 +239,17 @@ mod tests {
             SOURCE_URL,
             format!("https://github.com/{REPOSITORY}/tree/{SOURCE_BRANCH}")
         );
-        assert_eq!(REPOSITORY, crate::launcher::linko::REPO);
+        assert_eq!(REPOSITORY, crate::launcher::linko::GITHUB);
         assert_eq!(
             SITE,
-            format!("https://github.com/{}", crate::launcher::linko::REPO)
+            format!("https://github.com/{}", crate::launcher::linko::GITHUB)
         );
+        assert_eq!(
+            SP_CHANNEL,
+            format!(
+                "https://raw.githubusercontent.com/{REPOSITORY}/{SOURCE_BRANCH}/sp-channel.txt"
+            )
+        );
+        assert_eq!(RELEASES_PAGE, format!("{SITE}/releases"));
     }
 }

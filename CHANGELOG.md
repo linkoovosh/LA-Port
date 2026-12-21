@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.36
+
+- **Переезд на новый репозиторий L/A Port** ([linkoovosh/LA-Port](https://github.com/linkoovosh/LA-Port)). Обновления лаунчера, сборки, канал одиночного лаунчера, ссылки в окне и отчёты теперь идут оттуда. Установленная сборка, сохранения, моды и настройки остаются на месте, ничего не перекачивается заново. Старый репозиторий linkoovosh/LinkoArts-build остаётся: через него старые лаунчеры получают это обновление.
+
 ## 0.8.35
 
 - **Новая иконка LinkoArts** — жёлто-чёрный логотип LA ARTS: у программы, в панели задач, в заголовке окна Windows и у ярлыков на неё. В мелких размерах (16–48 точек) знак крупнее, без цепей по краям, чтобы читался.

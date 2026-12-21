@@ -340,7 +340,8 @@ pub(crate) fn make(f: &Facts) -> Report {
     let link_body = link_body(&head, tail, &title);
     Report {
         launcher_url: issue_url(LAUNCHER_REPO, &title, &link_body).unwrap_or_default(),
-        build_url: github_repo(f.repo).and_then(|r| issue_url(r, &title, &link_body)),
+        build_url: github_repo(crate::launcher::linko::on_github(f.repo))
+            .and_then(|r| issue_url(r, &title, &link_body)),
         title,
         text,
     }
@@ -587,7 +588,7 @@ mod tests {
         let report = make(&facts(&log, "owner/victory"));
         assert!(report
             .launcher_url
-            .starts_with("https://github.com/linkoovosh/LinkoArts-build/issues/new?"));
+            .starts_with("https://github.com/linkoovosh/LA-Port/issues/new?"));
         assert!(report
             .build_url
             .as_deref()

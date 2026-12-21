@@ -2866,11 +2866,11 @@ fn put_modmee_language(plugins: &Path, mark: &Path, wanted: bool) -> Option<Stri
 // it was made from and no other: with another version the player keeps Modmee's own, and looks
 // from the online menu are not worn.
 
-/// One build of ours of Modmee's core, published in a release of LinkoArts-build.
+/// One build of ours of Modmee's core, published in a release of the build's repository (LA-Port).
 struct OurModmee {
     /// Modmee's release it is made from (its tag).
     modmee_tag: &'static str,
-    /// Our release in LinkoArts-build that has it as `modmee_core.dll`.
+    /// Our release in the build's repository that has it as `modmee_core.dll`.
     release: &'static str,
     sha256: &'static str,
     size: u64,
@@ -2937,7 +2937,7 @@ pub(crate) fn fetch_our_modmee() -> Option<String> {
         size: ours.size,
         url: format!(
             "https://github.com/{}/releases/download/{}/modmee_core.dll",
-            super::linko::REPO,
+            super::linko::GITHUB,
             ours.release
         ),
         sha256: Some(ours.sha256.to_owned()),

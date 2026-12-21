@@ -192,7 +192,7 @@ export default {
     title: "Подробности",
     source: "Источник",
     sourceZip: "Импортированный ZIP",
-    sourceLibrary: "Выпуски linkoovosh/LinkoArts-build на GitHub",
+    sourceLibrary: "Выпуски linkoovosh/LA-Port на GitHub",
     repository: "Репозиторий",
     installed: "Установлен",
     installedYes: "Да",

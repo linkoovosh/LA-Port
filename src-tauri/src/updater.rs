@@ -14,7 +14,7 @@ use std::time::Duration;
 use crate::brand::REPOSITORY;
 use crate::brand::{RELEASE_ASSET as ASSET, RELEASE_TAG_PREFIX as TAG_PREFIX};
 
-pub const RELEASES: &str = "https://github.com/linkoovosh/LinkoArts-build/releases";
+pub const RELEASES: &str = "https://github.com/linkoovosh/LA-Port/releases";
 /// The largest download accepted: the portable exe on Windows, the app
 /// bundle's tarball on macOS.
 #[cfg(windows)]
@@ -678,7 +678,7 @@ fn the_online_launcher_s_release_is_found_once_it_is_out() {
     );
     assert_eq!(
         release_page("launcher-online-v0.1.10"),
-        "https://github.com/linkoovosh/LinkoArts-build/releases/tag/launcher-online-v0.1.10"
+        "https://github.com/linkoovosh/LA-Port/releases/tag/launcher-online-v0.1.10"
     );
 }
 

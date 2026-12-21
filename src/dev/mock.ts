@@ -265,7 +265,7 @@ const state = {
   gameDir: mode === "fresh" ? "" : promo ? "D:\\Games" : "D:\\Games\\Game",
   // ?playing: the game runs (Stop, the first start's note), for pictures of it.
   job: (mode === "job" ? { repo: REPO, stage: "Downloading LinkoArts build" } : params.has("playing") ? { repo: REPO, stage: "Playing", stoppable: true } : null) as null | { repo: string; stage: string; stoppable?: boolean },
-  log: mode === "job" ? ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LinkoArts-build: LinkoArts-build.zip, 7253469 bytes", "downloaded 1.8 of 6.9 MB"] : ([] as string[]),
+  log: mode === "job" ? ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LA-Port: LinkoArts-build.zip, 7253469 bytes", "downloaded 1.8 of 6.9 MB"] : ([] as string[]),
   linko: { dlss: "balanced", framegen: "off", less_shadows: false, detail: "game", fps_cap: 0, panel: true, mouse: false, start_key: true, skinning: false, rays: false, mouse_sens: 100, mouse_invert_y: false, mouse_floor: 25, memory: "normal" } as LinkoMode,
   linkoKeys: {} as Record<string, number>,
   nvidia: mode !== "nonvidia" && mode !== "fresh",
@@ -467,7 +467,7 @@ function snapshot(): Snapshot {
     version: params.get("ver") ?? (promo ? "0.7.14" : "0.1.0"),
     locale,
     notice_accepted: state.notice,
-    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: `https://github.com/${REPO}`, site_label: `github.com/${REPO}`, source: "https://github.com/linkoovosh/LinkoArts-build/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), sp_saves: !params.has("sp"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
+    brand: { name: "LinkoArts Launcher", team: "LinkoArts", site: "https://github.com/linkoovosh/LA-Port", site_label: "github.com/linkoovosh/LA-Port", source: "https://github.com/linkoovosh/LA-Port/tree/launcher", platform: "windows", edition: params.has("sp") ? "sp" : "mp", other_edition: false, online: !params.has("sp") || params.has("kept"), online_kept: params.has("sp") && params.has("kept"), sp_saves: !params.has("sp"), online_launcher: params.get("onlineLauncher") === "available" ? "available" : params.get("onlineLauncher") === "installed" ? "installed" : "soon" },
     // `?solo=1`: the build alone, as most players see it.
     list: { status: "ready", error: null, items: [project(locale)] },
     custom: state.other ? [other()] : [],
@@ -542,7 +542,7 @@ function snapshot(): Snapshot {
       // ?pipelines: the game preparing its shaders, 61% of the queue made.
       pipelines: state.job && params.has("pipelines") ? { percent: 61, queued: 31790, peak: 83616, done: false } : null,
     },
-    updater: { state: "current", tag: null, error: null, restart_error: null, releases: "https://github.com/linkoovosh/LinkoArts-build/releases" },
+    updater: { state: "current", tag: null, error: null, restart_error: null, releases: "https://github.com/linkoovosh/LA-Port/releases" },
     pending_move: null,
     presets: [],
     backgrounds: [],
@@ -587,7 +587,7 @@ async function act(a: Action): Promise<unknown> {
       return {
         title: `${a.repo}: mock report`,
         text: "## What happened\n\n## Log (mock)\n",
-        launcher_url: "https://github.com/linkoovosh/LinkoArts-build/issues/new",
+        launcher_url: "https://github.com/linkoovosh/LA-Port/issues/new",
         build_url: `https://github.com/${a.repo}/issues/new`,
       }
     case "diagnostic_summary":
@@ -598,7 +598,7 @@ async function act(a: Action): Promise<unknown> {
       break
     case "install":
       state.job = { repo: a.repo, stage: "Downloading LinkoArts build" }
-      state.log = ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LinkoArts-build: LinkoArts-build.zip, 7253469 bytes"]
+      state.log = ["== Downloading LinkoArts build", "release v0.10 of linkoovosh/LA-Port: LinkoArts-build.zip, 7253469 bytes"]
       setTimeout(() => {
         state.job = { repo: a.repo, stage: "Extracting build ZIP" }
         state.log.push("downloaded 6.9 of 6.9 MB", "== Extracting build ZIP")

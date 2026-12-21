@@ -1,6 +1,6 @@
 //! LinkoArts build: the one project this launcher manages.
 //!
-//! The build is published as a ZIP in the releases of `linkoovosh/LinkoArts-build` on GitHub: the
+//! The build is published as a ZIP in the releases of `linkoovosh/LA-Port` on GitHub: the
 //! runner (`runner\LinkoArts-VI.exe`), its launch scripts and its sources. Install downloads the
 //! newest release's ZIP, checks it against the size and SHA-256 GitHub gives for it, and unpacks it
 //! into the launcher's own folder. Nothing of any game is in it; nothing is built on this PC.
@@ -18,8 +18,22 @@ use super::*;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
-/// The build's repository on GitHub (`owner/name`): its page, its releases, the project's id here.
+/// The build's name in this launcher (`owner/name` as it was on GitHub): the project's id, its
+/// folders (`repos\linkoovosh_LinkoArts-build`) and its settings. It stays when the repository
+/// moves, so a player's installed build, saves and settings stay where they are.
 pub(crate) const REPO: &str = "linkoovosh/LinkoArts-build";
+/// The build's repository on GitHub now: its page, its releases, the launcher's own (the owner's
+/// word of 21 Dec 2026: "L/A Port"). The old one, [`REPO`], stays as a bridge for older launchers.
+pub(crate) const GITHUB: &str = "linkoovosh/LA-Port";
+
+/// `repo` as GitHub knows it: the build's moved repository for [`REPO`], any other as it is.
+pub(crate) fn on_github(repo: &str) -> &str {
+    if repo.eq_ignore_ascii_case(REPO) {
+        GITHUB
+    } else {
+        repo
+    }
+}
 pub(crate) const NAME: &str = "LinkoArts build";
 /// The download in a release.
 const ASSET: &str = "LinkoArts-build.zip";
@@ -2049,7 +2063,7 @@ fn hex(bytes: &[u8]) -> String {
 /// Downloads the release's ZIP to `to`, checking its size and SHA-256 as it comes.
 fn download(job: &Arc<Mutex<Job>>, ctx: &Ctx, release: &Release, to: &Path) -> Result<(), String> {
     let url = format!(
-        "https://github.com/{REPO}/releases/download/{}/{ASSET}",
+        "https://github.com/{GITHUB}/releases/download/{}/{ASSET}",
         release.tag
     );
     let response = agent()
@@ -2708,6 +2722,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_build_moved_to_la_port_and_keeps_its_name_here() {
+        // Its folders and settings stay under the old name; GitHub is asked at the new one.
+        assert_eq!(REPO, "linkoovosh/LinkoArts-build");
+        assert_eq!(on_github(REPO), "linkoovosh/LA-Port");
+        assert_eq!(
+            on_github("Linkoovosh/LinkoArts-Build"),
+            "linkoovosh/LA-Port"
+        );
+        assert_eq!(on_github("ACDevkit/Kerosene"), "ACDevkit/Kerosene");
+        assert_eq!(crate::brand::REPOSITORY, GITHUB);
+    }
 
     #[test]
     fn the_world_is_reached_once_a_big_frame_has_no_pipeline_waiting() {

@@ -129,7 +129,7 @@ impl Project {
         if self.repo.contains("://") {
             self.repo.clone()
         } else {
-            format!("https://github.com/{}", self.repo)
+            format!("https://github.com/{}", linko::on_github(&self.repo))
         }
     }
 
@@ -137,7 +137,7 @@ impl Project {
         if self.repo.contains("://") {
             self.repo.clone()
         } else {
-            format!("https://github.com/{}.git", self.repo)
+            format!("https://github.com/{}.git", linko::on_github(&self.repo))
         }
     }
 }

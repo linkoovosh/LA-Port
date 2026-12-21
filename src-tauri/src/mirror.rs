@@ -1,7 +1,7 @@
 //! The MurCHAT mirror of LinkoArts' newest files: taken only when GitHub failed.
 //!
 //! The MurCHAT server keeps one copy of the newest launcher, build and mods, as the signed list
-//! `mirror-manifest.json` says (made and signed by GitHub Actions in linkoovosh/LinkoArts-build
+//! `mirror-manifest.json` says (made and signed by GitHub Actions in linkoovosh/LA-Port
 //! with a key only it has; the public half is below). A file is taken from the mirror only when
 //! its download from GitHub (or GitHub's list of releases) failed, only if the list's ed25519
 //! signature holds, the list is not older than one this launcher already saw, and the file's

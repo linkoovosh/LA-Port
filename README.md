@@ -4,7 +4,7 @@
 
 # LinkoArts Launcher
 
-Запускатель для одного билда — [LinkoArts build](https://github.com/linkoovosh/LinkoArts-build). Он скачивает билд из его выпусков на GitHub, проверяет скачанное, обновляет и запускает игру **с вашей собственной копией файлов игры**.
+Запускатель для одного билда — [LinkoArts build](https://github.com/linkoovosh/LA-Port). Он скачивает билд из его выпусков на GitHub, проверяет скачанное, обновляет и запускает игру **с вашей собственной копией файлов игры**.
 
 > **Игры в нём нет.** Запускатель не содержит, не скачивает и не распространяет файлы игры и не связан ни с одним издателем игр. См. [LEGAL.md](LEGAL.md).
 
@@ -12,7 +12,7 @@
 
 ## Что он делает
 
-- **Устанавливает билд.** Берёт `LinkoArts-build.zip` из самого нового выпуска `linkoovosh/LinkoArts-build`, сверяет размер и SHA-256 с тем, что сообщает GitHub, и распаковывает. На компьютере ничего не компилируется: Git, Rust и средства сборки не нужны.
+- **Устанавливает билд.** Берёт `LinkoArts-build.zip` из самого нового выпуска `linkoovosh/LA-Port`, сверяет размер и SHA-256 с тем, что сообщает GitHub, и распаковывает. На компьютере ничего не компилируется: Git, Rust и средства сборки не нужны.
 - **Обновляет.** Когда выходит новый выпуск, показывает это и по вашему нажатию заменяет билд. Прежний билд сохраняется — к нему можно один раз вернуться.
 - **Запускает игру в выбранном режиме** (вкладка «Режим»): DLSS (выкл. / качество / баланс / скорость), генерация кадров (выкл. / по клавише F6 / с самого старта), меньше теней, потолок кадров, панель с цифрами. Запускатель задаёт раннеру ровно те настройки, которые задал бы собственный `scripts\play.ps1` билда; это проверяет тест на 264 сочетаниях ключей.
 - **Готовит шейдеры** один раз для каждого нового раннера перед первым запуском (несколько минут).
@@ -41,7 +41,7 @@
 
 ## Как пользоваться
 
-1. Скачайте `LinkoArts-Launcher.exe` со страницы [выпусков](https://github.com/linkoovosh/LinkoArts-build/releases) — он лежит в выпуске с названием «LinkoArts Launcher» (метка `launcher-v…`) — и запустите. Установка не нужна.
+1. Скачайте `LinkoArts-Launcher.exe` со страницы [выпусков](https://github.com/linkoovosh/LA-Port/releases) — он лежит в выпуске с названием «LinkoArts Launcher» (метка `launcher-v…`) — и запустите. Установка не нужна.
 2. Прочитайте уведомление и согласитесь с ним.
 3. Нажмите **Установить** — билд скачается (около 7 МБ).
 4. Нажмите **Настроить** и укажите папку с файлами игры (или «Найти»).
@@ -76,7 +76,7 @@ LinkoArts-Launcher.exe --update          # обновить сам запуск�
 - **Билд.** Запускатель сам проверяет, вышел ли новый выпуск LinkoArts build, и показывает кнопку «Обновить».
 - **Сам запускатель.** При старте он смотрит выпуски этого же репозитория с метками `launcher-v…`. Если есть новее — предлагает обновиться: скачивает новый exe, сверяет его SHA-256 с GitHub, заменяет себя и запускается заново. Прежний exe остаётся рядом как `LinkoArts-Launcher.vilauncher-previous.exe`.
 
-Исходники запускателя лежат в ветке [`launcher`](https://github.com/linkoovosh/LinkoArts-build/tree/launcher) репозитория билда; exe для выпусков собирает GitHub Actions из этой ветки, а не чей-то компьютер.
+Исходники запускателя лежат в ветке [`launcher`](https://github.com/linkoovosh/LA-Port/tree/launcher) репозитория билда; exe для выпусков собирает GitHub Actions из этой ветки, а не чей-то компьютер.
 
 ## Сборка из исходников
 
@@ -111,7 +111,7 @@ GPL-3.0-or-later, см. [LICENSE](LICENSE). Сторонние компонен�
 
 ## In English
 
-LinkoArts Launcher installs, updates and starts [LinkoArts build](https://github.com/linkoovosh/LinkoArts-build), a runner for a game you already own, and can keep other builds you add yourself (from a Git link or a ZIP). It downloads the build's ZIP from its GitHub releases, checks it against the size and SHA-256 GitHub gives, and starts the game with **your own copy of the game files** in the mode you choose (DLSS, frame generation, fewer shadows, a frame cap). Nothing is compiled on your PC. The window speaks Russian and English.
+LinkoArts Launcher installs, updates and starts [LinkoArts build](https://github.com/linkoovosh/LA-Port), a runner for a game you already own, and can keep other builds you add yourself (from a Git link or a ZIP). It downloads the build's ZIP from its GitHub releases, checks it against the size and SHA-256 GitHub gives, and starts the game with **your own copy of the game files** in the mode you choose (DLSS, frame generation, fewer shadows, a frame cap). Nothing is compiled on your PC. The window speaks Russian and English.
 
 **No game is included**, and none is downloaded. The build is test software: it can crash, and the frame rates shown are its author's measurements on one PC. The exe is not code-signed; compare its SHA-256 with the release page.
 

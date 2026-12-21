@@ -118,7 +118,7 @@ fn fetch(key: &Key) -> Result<Notes, String> {
         let russian = crate::i18n::current() == crate::i18n::Locale::Ru;
         return linko_notes(base, head, russian);
     }
-    let repo = repository(repo).ok_or("unavailable")?;
+    let repo = crate::launcher::linko::on_github(repository(repo).ok_or("unavailable")?);
     if !sha(base) || !sha(head) {
         return Err("missingBase".into());
     }
@@ -234,7 +234,7 @@ fn linko_notes(base: &str, head: &str, russian: bool) -> Result<Notes, String> {
         head: head.into(),
         url: format!(
             "https://github.com/{}/releases",
-            crate::launcher::linko::REPO
+            crate::launcher::linko::GITHUB
         ),
         total: notes.len(),
         files: 0,

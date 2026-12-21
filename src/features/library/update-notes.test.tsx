@@ -120,7 +120,7 @@ const releases: NonNullable<UpdateNotes["releases"]> = [16, 15, 14, 13, 12].map(
   version: `0.48.${n}`,
   text: `**0.48.${n}: правка ${n}.** Вылет \`+0x4aad563\` при поиске\nмашин рядом.\n\nС [LinkoArts Launcher](https://example.com) 0.8.8.`,
 }))
-const build: UpdateNotes = { base: "v0.48.11", head: "v0.48.16", url: "https://github.com/linkoovosh/LinkoArts-build/releases", total: 5, files: 0, partial: false, category: "other", commits: [], releases }
+const build: UpdateNotes = { base: "v0.48.11", head: "v0.48.16", url: "https://github.com/linkoovosh/LA-Port/releases", total: 5, files: 0, partial: false, category: "other", commits: [], releases }
 
 it("shows LinkoArts build's releases newest first with their texts, not commits", () => {
   setLocale("ru")

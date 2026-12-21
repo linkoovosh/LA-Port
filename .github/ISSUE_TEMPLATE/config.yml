@@ -2,8 +2,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: A problem with LinkoArts build (the game's frame rate, picture or crashes)
-    url: https://github.com/linkoovosh/LinkoArts-build/issues
+    url: https://github.com/linkoovosh/LA-Port/issues
     about: Report it to the build's own repository.
   - name: Security vulnerability (private)
-    url: https://github.com/linkoovosh/LinkoArts-build/security/advisories/new
+    url: https://github.com/linkoovosh/LA-Port/security/advisories/new
     about: Please report security problems privately, not as a public issue.
