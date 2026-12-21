@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.35
+
+- **Новая иконка LinkoArts** — жёлто-чёрный логотип LA ARTS: у программы, в панели задач, в заголовке окна Windows и у ярлыков на неё. В мелких размерах (16–48 точек) знак крупнее, без цепей по краям, чтобы читался.
+
 ## 0.8.34
 
 - **Моды в одиночном лаунчере — без онлайна.** На странице «Моды» больше нет панелей MurCHAT, сервера и отчётов и карточки онлайн-мода Kerosene Multi: игра по сети — в LinkoArts Launcher Online. Новому игроку лаунчер ставит Kerosene, VISE и редактор персонажа, без онлайн-мода. У кого Kerosene Multi уже стоит, у того он остаётся (в одиночной игре он даёт переключение на Джейсона и Люсию в Home); у кого онлайн был включён до разделения лаунчеров, всё остаётся как было.

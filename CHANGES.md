@@ -84,7 +84,7 @@ This file says what was changed, as the licence asks. The changes were made on 2
   (`src-tauri/src/brand.rs`, `tauri.conf.json`, `Cargo.toml`, `package.json`). The version starts
   again at 0.1.0. Settings are not carried over from VILauncher's or Mandyhub's folders.
 - VIPortLive's logo, banner and screenshots are removed; the icon is LinkoArts' own
-  (`assets/icon.svg`, `src-tauri/icons`).
+  (`assets/icon-1024.png`, `src-tauri/icons`; the yellow and black LA ARTS logo since 21 Dec 2026).
 - The obfuscated list of the game's names used to clean the tracker's texts is removed with the
   code that read the tracker.
 
