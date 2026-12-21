@@ -2369,6 +2369,38 @@ fn place(
         if !crate::platform::is_program(&manifest.runner(&fresh)) {
             return Err(format!("the ZIP has no runner at {}", manifest.runner));
         }
+        // What the new build itself has where plugins go, kept for the next update: its own
+        // files are not a player's.
+        let new_own = plugin_places_files(&fresh);
+        // The player's own plugins (MGV's voice-over, a ReShade, any .asi or .dll the player put
+        // in) go into the new build too: an update replaces the build's folder (the owner's word
+        // of 21 Dec 2026). The old build's own files and the launcher's mods' stay out.
+        if package.exists() {
+            let build_own = std::fs::read_to_string(package_files_file())
+                .map(|text| text.lines().map(|l| l.trim().to_ascii_lowercase()).collect())
+                .unwrap_or_default();
+            let kept = players_own_files(
+                &package,
+                &fresh,
+                &build_own,
+                &super::mods::deployed_files(),
+            );
+            let mut copied = Vec::new();
+            for rel in &kept {
+                let to = fresh.join(rel);
+                if to.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok())
+                    && std::fs::copy(package.join(rel), &to).is_ok()
+                {
+                    copied.push(rel.as_str());
+                }
+            }
+            if !copied.is_empty() {
+                log(format!(
+                    "Your own files kept in the new build: {}",
+                    copied.join(", ")
+                ));
+            }
+        }
         // Out with the old build: kept for one restore when this is an update.
         let previous = previous_dir(REPO);
         if package.exists() {
@@ -2394,14 +2426,19 @@ fn place(
             }
             return Err(format!("could not put the build in place: {error}"));
         }
-        Ok(manifest.build)
+        Ok((manifest.build, new_own))
     });
     if placed.is_err() && fresh.exists() {
         let _ = remove_tree_forcibly(&fresh, &log);
     }
-    let build = placed?;
+    let (build, new_own) = placed?;
     let target = target_dir(REPO);
     std::fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+    // The new build's own files, taken before a player's were put in beside them.
+    let _ = std::fs::write(
+        package_files_file(),
+        new_own.into_iter().collect::<Vec<_>>().join("\n"),
+    );
     std::fs::write(built_file(REPO), tag).map_err(|error| error.to_string())?;
     if let Err(error) = build_activity::BuildActivity::record_build(&target, updating) {
         log(format!("Could not record the install date: {error}"));
@@ -2411,6 +2448,95 @@ fn place(
         package.display()
     ));
     Ok(())
+}
+
+/// Where plugins are put in a build: its `mods`, beside its program, and the program's `plugins`.
+const PLUGIN_PLACES: [&str; 3] = ["mods", "runner", "runner/plugins"];
+
+/// The build's own files where plugins go, as `mods/x.dll` (lower case), from a freshly unpacked
+/// build. Kept in `package-files.txt` beside the build, for the next update.
+fn plugin_places_files(package: &Path) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for place in PLUGIN_PLACES {
+        for entry in std::fs::read_dir(package.join(place))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                out.insert(format!("{place}/{name}"));
+            }
+        }
+    }
+    out
+}
+
+/// The list of the installed build's own files where plugins go (written when it was placed).
+fn package_files_file() -> PathBuf {
+    target_dir(REPO).join("package-files.txt")
+}
+
+/// The player's own files in the installed build `old` that the new one (`fresh`) lacks: every
+/// .asi and .dll in its `mods`, beside its program and in the program's `plugins`, with its
+/// settings beside it (the same name with .ini, .cfg, .txt or .json), that is neither the old
+/// build's own (`build_own`, as `package-files.txt` lists it) nor put in by the launcher's mods
+/// (`launchers`). As `runner/x.asi`, in the old build's own case. Without the list (a build put
+/// in by a launcher before 0.8.41) a .dll beside the program may be the old build's own, which the
+/// new one dropped: then only .asi go from there.
+fn players_own_files(
+    old: &Path,
+    fresh: &Path,
+    build_own: &std::collections::BTreeSet<String>,
+    launchers: &std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for place in PLUGIN_PLACES {
+        let names: Vec<String> = std::fs::read_dir(old.join(place))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let theirs = |name: &str| {
+            let rel = format!("{place}/{name}");
+            let lower = rel.to_ascii_lowercase();
+            !fresh.join(&rel).exists() && !build_own.contains(&lower) && !launchers.contains(&lower)
+        };
+        let ext = |name: &str| {
+            name.rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
+        let stem = |name: &str| {
+            name.rsplit_once('.')
+                .map_or(name, |(s, _)| s)
+                .to_ascii_lowercase()
+        };
+        let dll_too = !build_own.is_empty() || place != "runner";
+        let plugins: Vec<&String> = names
+            .iter()
+            .filter(|n| {
+                let e = ext(n);
+                (e == "asi" || (e == "dll" && dll_too)) && theirs(n)
+            })
+            .collect();
+        for plugin in &plugins {
+            out.push(format!("{place}/{plugin}"));
+            for other in &names {
+                if stem(other) == stem(plugin)
+                    && matches!(ext(other).as_str(), "ini" | "cfg" | "txt" | "json")
+                    && theirs(other)
+                {
+                    out.push(format!("{place}/{other}"));
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// How many times a rename Windows refuses is tried, and the pause before the first try again
@@ -2730,6 +2856,66 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_players_own_plugins_go_into_the_new_build_and_nothing_else_does() {
+        let root = std::env::temp_dir().join(format!("linkoarts-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, fresh) = (root.join("package"), root.join("package.new"));
+        let put = |at: &Path, rel: &str| {
+            let path = at.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, rel).unwrap();
+        };
+        for rel in [
+            "mods/mgv_voice.asi",        // MGV, put in by the player
+            "mods/mgv_game_dir.cfg",     // the launcher writes it again at the start
+            "runner/dxgi.dll",           // a ReShade
+            "runner/dxgi.ini",           // its settings, beside it
+            "runner/plugins/mine.asi",   // a VISE plugin of the player's
+            "mods/Kerosene.asi",         // the launcher's mod: back at the next start
+            "runner/vcruntime140.dll",   // the build's own, in the new one too
+            "runner/old_build_only.dll", // the old build's own, gone from the new one
+            "runner/LinkoArts-VI.exe",
+        ] {
+            put(&old, rel);
+        }
+        put(&fresh, "runner/vcruntime140.dll");
+        put(&fresh, "runner/LinkoArts-VI.exe");
+        let build_own: std::collections::BTreeSet<String> = [
+            "runner/vcruntime140.dll",
+            "runner/old_build_only.dll",
+            "runner/linkoarts-vi.exe",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let launchers: std::collections::BTreeSet<String> = ["mods/kerosene.asi"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let kept = players_own_files(&old, &fresh, &build_own, &launchers);
+        assert_eq!(
+            kept,
+            [
+                "mods/mgv_voice.asi",
+                "runner/dxgi.dll",
+                "runner/dxgi.ini",
+                "runner/plugins/mine.asi"
+            ]
+        );
+        // Installed by a launcher before 0.8.41 (no list): a .dll beside the program may be the old
+        // build's own, so only .asi go from there; mods and plugins as before.
+        let kept = players_own_files(&old, &fresh, &Default::default(), &launchers);
+        assert_eq!(kept, ["mods/mgv_voice.asi", "runner/plugins/mine.asi"]);
+        // The list kept of a build: its own files where plugins go, lower case.
+        let own = plugin_places_files(&fresh);
+        assert_eq!(
+            own.into_iter().collect::<Vec<_>>(),
+            ["runner/linkoarts-vi.exe", "runner/vcruntime140.dll"]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_versions_to_choose_are_every_build_newest_by_number_first() {

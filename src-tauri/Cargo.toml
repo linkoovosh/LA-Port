@@ -1,6 +1,6 @@
 [package]
 name = "linkoarts-launcher"
-version = "0.8.40"
+version = "0.8.41"
 edition = "2021"
 rust-version = "1.82"
 description = "LinkoArts Launcher: installs, updates and starts LinkoArts build with your own copy of the game files. A fork of VILauncher by the VIPortLive team, which is a fork of Mandyhub."

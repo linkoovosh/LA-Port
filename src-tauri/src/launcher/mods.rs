@@ -499,6 +499,18 @@ fn deployed_file() -> PathBuf {
     root().join("deployed.json")
 }
 
+/// The files the launcher's own mods put in the build at the last start (`mods/...`,
+/// `runner/...`), lower case: none of them is a player's own.
+pub(crate) fn deployed_files() -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(deployed_file())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|rel| rel.replace('\\', "/").to_ascii_lowercase())
+        .collect()
+}
+
 /// What is installed of a mod.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct Record {
