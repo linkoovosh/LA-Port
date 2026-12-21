@@ -1509,21 +1509,7 @@ const _: () = assert!(AUTOSAVE_AT < BLOCK_SIZE);
 /// held still, moved or under the map) shows no failure that pauses the
 /// game. Single-player keeps it as the player set it.
 fn autosave_kept(saves_profile: Option<&str>) -> bool {
-    saves_profile.is_none() || !autosave_write_asked()
-}
-
-/// LinkoArts 0.49.11: the write of [`AUTOSAVE_AT`] only with `LARP_AUTOSAVE_OFF=1` (1, on, true or
-/// yes). 0.49.10 made it with every saves profile, and the owner saw textures flicker in 0.49.10's
-/// RP runs only: the byte was found through the settings manager's current block (vt+0x48,
-/// `rcx+0x848`), and whether that is the block [`applying`] fills is not shown, so the write may
-/// land on a field of the picture. Off until it is.
-fn autosave_write_asked() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| autosave_write_from(std::env::var("LARP_AUTOSAVE_OFF").ok().as_deref()))
-}
-
-fn autosave_write_from(value: Option<&str>) -> bool {
-    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    saves_profile.is_none()
 }
 
 /// The autosave switch of `block` turned off; whether it was on.
@@ -2172,10 +2158,8 @@ mod tests {
     #[test]
     fn a_saves_profile_turns_the_titles_autosave_off() {
         assert!(super::autosave_kept(None));
-        // Only with LARP_AUTOSAVE_OFF=1 (0.49.11); the test process does not set it.
-        assert_eq!(super::autosave_kept(Some("rp")), !super::autosave_write_asked());
-        assert!(super::autosave_write_from(Some("1")) && super::autosave_write_from(Some(" Yes ")));
-        assert!(!super::autosave_write_from(None) && !super::autosave_write_from(Some("0")));
+        assert!(!super::autosave_kept(Some("rp")));
+        assert!(!super::autosave_kept(Some("online")));
         let mut block = vec![0xAA_u8; larp_game::settings::BLOCK_SIZE];
         block[super::AUTOSAVE_AT] = 1;
         // SAFETY: a block of BLOCK_SIZE bytes, ours.
