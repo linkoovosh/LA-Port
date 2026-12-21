@@ -31,6 +31,7 @@ pub(crate) mod linko_menu;
 pub(crate) mod linko_profile;
 pub(crate) mod linko_share;
 pub(crate) mod linkomods;
+mod mgv;
 pub(crate) mod mod_log;
 pub(crate) mod mods;
 pub(crate) mod murchat;
@@ -5116,6 +5117,9 @@ fn play(
         let notes = mods::update_before_play();
         job.lock().unwrap().log.extend(notes);
         let notes = mods::deploy();
+        job.lock().unwrap().log.extend(notes);
+        // MGV's voice-over (bought by the player): its plugin told where the game's voices are.
+        let notes = mgv::prepare(&l.game_dir, &linko::package_dir());
         job.lock().unwrap().log.extend(notes);
         // The sign-in for the online server the mod joins (MurCHAT's one-time token for the
         // official server, the kept token of a password account); nothing for any other.

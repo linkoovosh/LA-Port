@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.39
+
+- **Русская озвучка MGV работает и с нашим лаунчером.** Если в папке игры есть купленная вами озвучка MGV (`mgv_voice\voices.idx`), перед запуском лаунчер записывает путь к ней в `%APPDATA%\MGV\gta6_voice.path` — там её ищет мод озвучки (раньше он находил её только через лаунчер VODKA). Путь, который уже указывает на папку с озвучкой, не трогается. Если нет `mgv_voice.asi` в папке mods сборки, журнал запуска подскажет его туда положить. Сам мод и озвучку лаунчер не скачивает и не раздаёт.
+
 ## 0.8.38
 
 - **Лицензия LinkoArts в окне.** В Настройках → «О программе» — группа «Лицензия LinkoArts»: наши авторские права (© 2026 linkoovosh (LinkoArts) и участники), наш код под GPL-3.0-or-later, бренд (названия, логотип LA ARTS, маска, оформление) под CC BY-NC-ND 4.0 — не для продажи — и тексты лицензий всех чужих проектов. Тексты встроены в лаунчер и открываются без интернета.
