@@ -1,5 +1,17 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.10: RTX 20 and 30 cards: more frames of their own; the new icon; no pauses from autosave in RP.**
+> - DLSS on RTX 20 and 30 (Turing, Ampere) takes the older CNN model by default (preset E): on these cards it is
+>   clearly lighter than the new transformer model (K). RTX 40 and 50 keep K. LARP_DLSS_PRESET=K brings K back.
+> - Recommended settings for RTX 20 and 30 aim at 30-40 frames of their own, without frame generation: the upscaler on
+>   Performance; shadows, global illumination, volumetrics, reflections, water, lighting and mirrors on Low. A new
+>   «Undo» button puts back everything that was there before the recommendations were applied.
+> - The game and its window carry the new LinkoArts icon (the yellow-and-black LA ARTS).
+> - In RP and online play (the server's saves profile) the game's own autosave is off: the server keeps the progress,
+>   and a failed autosave («Couldn't save the game») paused the game. Single-player keeps the player's setting.
+> - LARP_EARLY_COPY_KB sets the early copy threshold (default unchanged); LARP_AUTO_USER=1 (tests only, off by
+>   default) passes the start screen without the keyboard.
+
 > **0.49.9: the online mod found in F10 without the launcher's list.**
 > - The welcome window, the server page and the online mod's files in F10 are found where the mods are (as the mod
 >   loader finds them), not only through the list the launcher writes when you press Play.
@@ -673,6 +685,18 @@
 ---
 
 ## Русский
+
+> **0.49.10: RTX 20 и 30 — больше своих кадров; новая иконка; в РП нет пауз от автосохранения.**
+> - DLSS на RTX 20 и 30 (Turing, Ampere) по умолчанию берёт прежнюю модель CNN (пресет E): на этих картах она заметно
+>   легче новой (transformer, K). На RTX 40 и 50 — K, как было. LARP_DLSS_PRESET=K — вернуть новую модель.
+> - «Рекомендуемые настройки» для RTX 20 и 30 настроены на 30–40 своих кадров без генерации: апскейлер
+>   «Производительность»; тени, глобальное освещение, объёмные эффекты, отражения, вода, свет и зеркала — «Низко».
+>   Новая кнопка «Вернуть как было» восстанавливает всё, что было до применения рекомендаций.
+> - Игра и её окно — с новой иконкой LinkoArts (жёлто-чёрная LA ARTS).
+> - В РП и онлайне (профиль сохранений сервера) автосохранение самой игры выключено: прогресс хранит сервер, а неудачное
+>   автосохранение («Не удалось сохранить игру») ставило игру на паузу. Одиночная игра — как настроил игрок.
+> - LARP_EARLY_COPY_KB — порог ранней отправки копий (умолчание прежнее); LARP_AUTO_USER=1 (только для тестов, по
+>   умолчанию выкл.) проходит стартовый экран без клавиатуры.
 
 > **0.49.9: онлайн-мод в F10 находится и без списка лаунчера.**
 > - Окно приветствия, страница сервера и файлы онлайн-мода в F10 ищутся там же, где моды ищет загрузчик модов, а не
