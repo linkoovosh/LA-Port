@@ -1,5 +1,12 @@
 **English** · [Русский ниже](#русский)
 
+> **0.49.11: no texture flicker in RP.**
+> - In 0.49.10, RP and online play could show textures flickering fast. The suspect is the switch that turned the
+>   game's autosave off: it wrote a byte into the picture's settings, and that this byte is the autosave switch is not
+>   proven. That write is now made only with LARP_AUTOSAVE_OFF=1; by default the settings stay as the game made them,
+>   as in 0.49.9.
+> - The package carries NOTICE.md (LinkoArts' copyright and brand) and licenses\ (other projects' licences).
+
 > **0.49.10: RTX 20 and 30 cards: more frames of their own; the new icon; no pauses from autosave in RP.**
 > - DLSS on RTX 20 and 30 (Turing, Ampere) takes the older CNN model by default (preset E): on these cards it is
 >   clearly lighter than the new transformer model (K). RTX 40 and 50 keep K. LARP_DLSS_PRESET=K brings K back.
@@ -685,6 +692,12 @@
 ---
 
 ## Русский
+
+> **0.49.11: в РП нет мерцания текстур.**
+> - В 0.49.10 в РП и онлайне текстуры могли быстро мерцать. Подозреваемая причина — выключение автосохранения игры: оно
+>   писало байт в настройки картинки, и что это переключатель автосохранения, не доказано. Теперь эта запись — только
+>   с LARP_AUTOSAVE_OFF=1; по умолчанию настройки остаются такими, как их сделала игра, как в 0.49.9.
+> - В пакете — NOTICE.md (авторские права и бренд LinkoArts) и licenses\ (лицензии чужих проектов).
 
 > **0.49.10: RTX 20 и 30 — больше своих кадров; новая иконка; в РП нет пауз от автосохранения.**
 > - DLSS на RTX 20 и 30 (Turing, Ampere) по умолчанию берёт прежнюю модель CNN (пресет E): на этих картах она заметно
