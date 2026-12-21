@@ -39,6 +39,52 @@ fn main() {
     }
     replacements();
     build_id();
+    icon();
+}
+
+/// LinkoArts 0.49.10: the executable's icon (the LA ARTS logo, `res/linkoarts.ico`), as icon
+/// resource 1, which Explorer, shortcuts and the taskbar take; the title's window takes it too
+/// (`larp_hle`'s `CreateWindowEx`). Compiled with the newest Windows Kits' `rc.exe` (or the one
+/// `RC` names) and linked into the binaries; without one the build goes on without an icon.
+fn icon() {
+    println!("cargo:rerun-if-changed=res/linkoarts.ico");
+    println!("cargo:rerun-if-env-changed=RC");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
+    }
+    let ico = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("res").join("linkoarts.ico");
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo"));
+    let Some(rc) = rc() else {
+        println!("cargo:warning=no rc.exe (Windows Kits) found: the executable is built without its icon");
+        return;
+    };
+    let script = out.join("linkoarts.rc");
+    let res = out.join("linkoarts.res");
+    let path = ico.display().to_string().replace('\\', "\\\\");
+    std::fs::write(&script, format!("1 ICON \"{path}\"\n")).expect("the icon's resource script");
+    let made = Command::new(&rc).arg("/nologo").arg("/fo").arg(&res).arg(&script).status();
+    match made {
+        Ok(status) if status.success() => println!("cargo:rustc-link-arg-bins={}", res.display()),
+        Ok(status) => println!("cargo:warning=rc.exe failed ({status}): the executable is built without its icon"),
+        Err(error) => println!("cargo:warning=rc.exe did not run ({error}): the executable is built without its icon"),
+    }
+}
+
+/// The resource compiler: `RC`, else the newest Windows Kits' x64 `rc.exe`.
+fn rc() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("RC").filter(|d| !d.is_empty()) {
+        return Some(named.into());
+    }
+    let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    let mut found: Vec<PathBuf> = std::fs::read_dir(kits)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|version| version.path().join("x64").join("rc.exe"))
+        .filter(|exe| exe.is_file())
+        .collect();
+    found.sort();
+    found.pop()
 }
 
 /// Embeds `VODKA_BUILD_ID` (set by `scripts/build-release.ps1` to the commit

@@ -249,12 +249,35 @@ fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
     }
+    set_icon(hwnd);
     // SAFETY: a window this thread just created. The title's procedure is
     // stored before ours can run.
     unsafe {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+    }
+}
+
+/// LinkoArts 0.49.10: the program's own icon (resource 1 of the executable, the LA ARTS logo)
+/// on the title's window, big and small, for its title bar, the taskbar and Alt+Tab. Nothing if
+/// the executable has none.
+fn set_icon(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: plain queries and loads from this process's own executable; the window is one
+    // this thread just made. The icons stay for the window's life (the process's).
+    unsafe {
+        let exe = GetModuleHandleW(std::ptr::null());
+        // Each at its own size, so that Windows takes the ICO's frame of that size (the 16 and 24
+        // pixel frames are cut to the sign) rather than shrinking the 32; not shared, as a shared
+        // load is cached by resource and could give the other size back.
+        for (which, x, y) in [(wm::ICON_BIG, wm::SM_CXICON, wm::SM_CYICON), (wm::ICON_SMALL, wm::SM_CXSMICON, wm::SM_CYSMICON)] {
+            let (cx, cy) = (wm::GetSystemMetrics(x), wm::GetSystemMetrics(y));
+            let icon = wm::LoadImageW(exe, 1usize as PCWSTR, wm::IMAGE_ICON, cx, cy, wm::LR_DEFAULTCOLOR);
+            if !icon.is_null() {
+                wm::SendMessageW(hwnd, wm::WM_SETICON, which as WPARAM, icon as LPARAM);
+            }
+        }
     }
 }
 
