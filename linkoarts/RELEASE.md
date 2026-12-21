@@ -1,5 +1,21 @@
 **English** · [Русский ниже](#русский)
 
+> **0.50.0: on VODKA 0.9.0 — smoother frames, Reflex, streaming, rain.**
+> - ⚠ **The first start after the update rebuilds the shaders** (about 30 minutes on an RTX 4060; the bar at the top
+>   says «Loading shaders from the cache»). Do not close the game until the bar is full: the next starts take minutes.
+> - Smooth frame pacing (VODKA 0.9.0): evenly spaced frames in the dense city and at speed when the game runs below its
+>   frame cap (VODKA measured 1% lows +20–25%). A new F10 row, «Smooth frame pacing»; it turns itself off with frame
+>   generation. `LARP_FRAME_PACING=0` turns it off.
+> - Reflex decides over 16 frames instead of 4 (VODKA 0.8.2: +3% fps and a shorter worst hitch when the CPU limits).
+> - VODKA 0.9.0's streaming and drawing defaults: steadier texture streaming at speed, lighter descriptor work, a precise
+>   frame-cap timer and three back buffers. Without `LARP_FRAME_SPIN=1` the CPU still does not spin while waiting.
+> - The NVIDIA driver cache is warmed at the start only with enough free RAM (`LARP_DRIVER_CACHE_WARM=auto`), so 16 GB
+>   PCs do not hang there.
+> - Picture: rain matches the sky by default (Rain Fix), no clothing or hair flicker on NVIDIA, no headlight speckles on
+>   wet roads, no blinking windows at night, no shimmer on fabric and bridges.
+> - LinkoArts' F10, keyboard and mouse, launcher and everything from 0.49.x stay; recommended settings and autosave as in
+>   0.49.11.
+
 > **0.49.11: no flicker from the recommended settings.**
 > - Recommended settings for RTX 20 and 30 no longer put shadows, lighting, reflections, water, mirrors and volumetrics
 >   on Low: in 0.49.10 a run with exactly these on Low showed textures flickering fast. The upscaler on Performance and
@@ -692,6 +708,22 @@
 ---
 
 ## Русский
+
+> **0.50.0: основа VODKA 0.9.0 — ровнее кадры, Reflex, подгрузка, дождь.**
+> - ⚠ **Первый запуск после обновления заново собирает шейдеры** (на RTX 4060 — около 30 минут, полоса вверху
+>   «Loading shaders from the cache»). Не закрывайте игру, пока полоса не дойдёт до конца: следующие запуски — минуты.
+> - Плавная подача кадров (VODKA 0.9.0): ровные промежутки между кадрами в плотном городе и на скорости, когда игра идёт
+>   ниже предела fps (по замерам VODKA 1% низких кадров +20–25%). Новая строка F10 «Плавная подача кадров»; с генерацией
+>   кадров выключается сама. `LARP_FRAME_PACING=0` — выключить.
+> - Reflex решает по 16 кадрам, а не по 4 (VODKA 0.8.2: +3% fps и короче худший рывок, когда упирается процессор).
+> - Подгрузка и отрисовка VODKA 0.9.0 по умолчанию: ровнее подгрузка текстур на скорости, легче работа с дескрипторами,
+>   точный таймер ограничителя кадров и три буфера. Без `LARP_FRAME_SPIN=1` процессор по-прежнему не крутится в ожидании.
+> - Кэш драйвера NVIDIA прогревается на старте, только если хватает свободной ОЗУ (`LARP_DRIVER_CACHE_WARM=auto`): на
+>   16 ГБ старт не зависает.
+> - Картинка: дождь по умолчанию совпадает с небом (Rain Fix), нет мерцания одежды и волос на NVIDIA, нет искр от фар на
+>   мокрой дороге, окна ночью не мигают, нет ряби на ткани и мостах.
+> - Меню F10 LinkoArts, клавиатура и мышь, лаунчер и всё из 0.49.x — на месте; рекомендуемые настройки и автосохранение —
+>   как в 0.49.11.
 
 > **0.49.11: без мерцания от «Рекомендуемых настроек».**
 > - «Рекомендуемые настройки» для RTX 20 и 30 больше не ставят тени, освещение, отражения, воду, зеркала и объёмные
