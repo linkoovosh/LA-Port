@@ -7,6 +7,7 @@
 //! `recommend --apply` the title's settings files.
 
 mod agility;
+mod batch_contexts;
 mod census;
 mod copyback;
 mod cpu_check;

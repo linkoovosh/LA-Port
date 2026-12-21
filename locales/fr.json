@@ -751,6 +751,8 @@
         "setting.reflection_quality.label": "Qualité reflets",
         "setting.reflex.about": "Démarre la logique de jeu au plus tard pour réduire la latence. Boost maintient l'horloge max (NVIDIA).",
         "setting.reflex.label": "NVIDIA Reflex",
+        "setting.frame_pacing.about": "Garde les images régulièrement espacées quand le jeu tourne sous la limite d'images par seconde. Peut ajouter un peu de latence.",
+        "setting.frame_pacing.label": "Cadence d'images fluide",
         "setting.resolution.about": "Taille de sortie du titre : fenêtre, tampons arrière et cibles associées.",
         "setting.resolution.label": "Résolution",
         "setting.right_stick_curve.about": "Manette uniquement. Quadratique adoucit les petits mouvements et garde la poussée complète.",

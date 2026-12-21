@@ -324,6 +324,7 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
     // (An option given at the launch, the output size, is no row: nothing here can change it.)
     let mut list: Vec<usize> = (0..s.opts.len())
         .filter(|&i| s.opts[i].def.page == target && !s.opts[i].def.at_launch())
+        .filter(|&i| larp_game::settings::in_menu(s.opts[i].def.key))
         .collect();
     // The first page ends with the menu's style (the way to the new look) and
     // the export and import of the settings.
@@ -1443,6 +1444,11 @@ fn give(s: &mut State, o: usize, to: Pick, batch: bool) -> String {
         w @ (When::Now | When::Reset) if !def.target.in_block() => {
             opt.running = to;
             super::ours(def, to.map(|i| def.choices[i].value));
+            // VODKA 0.9.0: the upscaler bypasses the title's settings manager; an explicit TAA
+            // Off is given again when it is switched either way (camera jitter kept).
+            if def.target == Target::Upscaler && s.live && super::queue_taa_for_switch(&mut s.opts) {
+                QUEUED.store(true, std::sync::atomic::Ordering::Release);
+            }
             if w == When::Now {
                 "at once, by the layer"
             } else {
@@ -2687,7 +2693,8 @@ mod table_row_tests {
     fn every_option_read_from_the_file_is_a_row() {
         let s = menu_at("rows-menu", "[picture]\n");
         for (o, opt) in s.opts.iter().enumerate() {
-            assert_eq!(is_a_row(&s, o), !opt.def.at_launch(), "{}", opt.def.key);
+            let shown = !opt.def.at_launch() && larp_game::settings::in_menu(opt.def.key);
+            assert_eq!(is_a_row(&s, o), shown, "{}", opt.def.key);
         }
         for key in ["first_person_fov", "left_stick_sensitivity", "right_stick_curve", "panel_scale", "perf_alerts", "display_mode"] {
             assert!(s.opts.iter().any(|o| o.def.key == key), "{key} is no option");

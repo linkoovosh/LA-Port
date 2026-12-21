@@ -748,6 +748,8 @@
         "setting.reflection_quality.label": "Yansıma kalitesi",
         "setting.reflex.about": "Sürücü her karenin oyun adımını kartın kareyi alabileceği en geç anda başlatır; böylece girişler ekranda daha çabuk görünür. Takviye modu ayrıca kartı en yüksek saat hızında tutar. NVIDIA kartlar.",
         "setting.reflex.label": "NVIDIA Reflex",
+        "setting.frame_pacing.about": "Oyun kare sınırının altında çalışırken kareleri eşit aralıklı tutar. Girdi gecikmesini biraz artırabilir.",
+        "setting.frame_pacing.label": "Düzgün kare akışı",
         "setting.resolution.about": "Oyunun işlediği çıktı boyutu: pencere, arka tamponlar ve çıktıya göre boyutlandırılan hedefler (işleme boyutu bunun bir parçasıdır).",
         "setting.resolution.label": "Çözünürlük",
         "setting.right_stick_curve.about": "Yalnızca oyun kolu. Karesel, küçük hareketleri yumuşatır ve tam itişi korur.",

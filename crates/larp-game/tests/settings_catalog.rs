@@ -13,7 +13,7 @@
 //! there: the catalogs' files are read for that.
 
 use larp_core::i18n;
-use larp_game::settings::{SETTINGS, Setting, Target, choice_key, message_keys};
+use larp_game::settings::{SETTINGS, Setting, Target, choice_key, in_menu, message_keys};
 
 /// Every catalog's tag and text.
 fn catalogs() -> Vec<(String, String)> {
@@ -56,7 +56,8 @@ fn every_option_has_label_and_about_messages_in_the_catalogues() {
     // absent, so a missing key shows English in every locale instead of
     // failing anywhere.
     let catalogs = catalogs();
-    for s in SETTINGS {
+    // (Rows LinkoArts' F10 does not show, `NOT_IN_MENU`, have no words in its catalogues.)
+    for s in SETTINGS.iter().filter(|s| in_menu(s.key)) {
         let (label, about) = message_keys(s.key);
         for key in [label, about] {
             assert!(i18n::lookup(&key).is_some(), "{key} is missing from the English catalogue");
@@ -71,7 +72,7 @@ fn every_option_has_label_and_about_messages_in_the_catalogues() {
 fn the_english_catalogue_says_what_the_table_says() {
     // One English text for an option: the settings file's comments are
     // written from the table, the menu from the catalogue.
-    for s in SETTINGS {
+    for s in SETTINGS.iter().filter(|s| in_menu(s.key)) {
         let (label, about) = message_keys(s.key);
         assert_eq!(i18n::lookup(&label), Some(s.label), "{label}");
         assert_eq!(i18n::lookup(&about), Some(s.about), "{about}");

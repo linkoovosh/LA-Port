@@ -1081,6 +1081,7 @@ mod sampler {
             WarpState::FieldRefused => Some(("field refused", Tone::Fixed)),
             WarpState::Stretched => Some(("off: stretched", Tone::Dim)),
             WarpState::CalibratingMouse => Some(("calibrating mouse", Tone::Dim)),
+            WarpState::NoUiPlane => Some(("off: no UI plane", Tone::Dim)),
             WarpState::Ready | WarpState::Active => None,
         };
         if let Some((text, tone)) = blocked {

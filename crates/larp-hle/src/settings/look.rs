@@ -258,7 +258,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         "look.tab.frames",
         &[
             ("look.section.generation", &["frame_generation", "frame_generator", "+defer_lists"]),
-            ("look.section.latency", &["reflex", "frame_warp", "frame_warp_reach"]),
+            ("look.section.latency", &["reflex", "frame_pacing", "frame_warp", "frame_warp_reach"]),
             ("look.section.blur", &["motion_blur", "motion_blur_limit", "motion_blur_scale"]),
         ],
     ),
@@ -350,6 +350,7 @@ fn tabs(s: &State) -> Vec<Tab> {
     // given at the launch, the output size, is no row: nothing here can change it.)
     let other: Vec<Item> = (0..s.opts.len())
         .filter(|&o| !placed[o] && s.opts[o].def.page == Page::Picture && !s.opts[o].def.at_launch())
+        .filter(|&o| larp_game::settings::in_menu(s.opts[o].def.key))
         .map(Item::Opt)
         .collect();
     tabs[0].sections.push(Section { title: t("look.section.other").to_owned(), items: other });
@@ -3838,7 +3839,8 @@ pub(super) mod tests {
             }
         }
         for (o, opt) in s.opts.iter().enumerate() {
-            assert_eq!(seen[o], usize::from(!opt.def.at_launch()), "{}", opt.def.key);
+            let shown = !opt.def.at_launch() && larp_game::settings::in_menu(opt.def.key);
+            assert_eq!(seen[o], usize::from(shown), "{}", opt.def.key);
         }
     }
 

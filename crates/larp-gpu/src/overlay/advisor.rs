@@ -60,6 +60,17 @@ pub(crate) mod vram;
 /// by the pass recorder; F5, F6, F7, F9 and F10 are VODKA's too.
 pub const DISMISS_KEY: &str = "F11";
 
+/// True while the user remapped the performance overlay key onto [`DISMISS_KEY`].
+static DISMISS_OVERRIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Updates whether [`DISMISS_KEY`] currently belongs to the performance overlay
+/// so advisor banners and menu status avoid advertising a shadowed shortcut.
+pub fn set_dismiss_overridden(overridden: bool) {
+    if DISMISS_OVERRIDDEN.swap(overridden, Ordering::Relaxed) != overridden {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// How often the worker samples and decides.
 pub const TICK: Duration = Duration::from_millis(500);
 /// A memory problem lasts this long before its alert shows.
@@ -1553,6 +1564,7 @@ mod tests {
 
     #[test]
     fn a_recovering_alert_keeps_saying_what_raised_it() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let t0 = Instant::now();
         let mut alerts = Alerts::default();
         // RAM and pagefile run low; the shared GPU memory is fine.
@@ -1585,6 +1597,7 @@ mod tests {
 
     #[test]
     fn a_new_memory_cause_must_sustain_while_the_previous_one_recovers() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let mut alerts = Alerts::default();
         let t0 = Instant::now();
         let low = AdvisorSample { commit_left: Some(GB), ..healthy() };
@@ -1607,6 +1620,7 @@ mod tests {
 
     #[test]
     fn pressure_and_recovery_keep_the_last_valid_vram_reading() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let mut alerts = Alerts::default();
         let t0 = Instant::now();
         let full = AdvisorSample { vram: usage(16 * GB, 15 * GB), ..healthy() };
@@ -1719,6 +1733,7 @@ mod tests {
 
     #[test]
     fn always_shows_the_bar_and_the_key_toggles_it() {
+        let _globals = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
         let s = healthy();
         let d = diagnose(&s);
         let mut alerts = Alerts::default();
