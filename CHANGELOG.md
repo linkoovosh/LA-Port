@@ -6,6 +6,10 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.45
+
+- **Поле имени больше не теряет фокус.** На странице «Моды» в панелях «Мультиплеер» и MurCHAT каждая нажатая или стёртая буква выбивала курсор из поля «Ваше имя»: панель собиралась заново при каждой отрисовке. Теперь её рамка создаётся один раз, и поля остаются как есть.
+
 ## 0.8.44
 
 - **«Отправка кадра частями» ставит только то, что было в замере:** `LARP_SEND_AS_PREPARED_MIN_WEIGHT=128`. Строку `LARP_SEND_AS_PREPARED_PARTS=3`, которую добавляла 0.8.42, переключатель и «Вернуть всё» теперь убирают: сборка и так шлёт тремя частями.
