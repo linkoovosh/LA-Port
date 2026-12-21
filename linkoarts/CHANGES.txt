@@ -1,6 +1,7 @@
 ﻿LinkoArts build 0.49.10 (тестовый) - ИСХОДНИКИ РАННЕРА (runner\LinkoArts-VI.exe)
 =======================================================================
-Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета). Игры и файлов NVIDIA здесь нет.
+Лицензия: GPL-3.0-or-later (файл LICENSE в корне пакета); NOTICE.md - авторские права и бренд LinkoArts (CC BY-NC-ND 4.0),
+licenses\ - лицензии чужих проектов. Игры и файлов NVIDIA здесь нет.
 
 Основа:   VODKA 0.8.1 (skuza) - https://github.com/skuza-oss/vodka, коммит da4549a76 (тег v0.8.1, 19.12.2026);
           в 0.49.0 - VODKA 0.7.7, коммит 6a4f304a7.

@@ -59,6 +59,11 @@ jobs:
               }
           }
           Copy-Item LICENSE $stage
+          # Our notice (code GPL-3.0-or-later; the LinkoArts brand CC BY-NC-ND 4.0) and the other projects' licence
+          # texts, as in the launcher's package since 0.8.38 (taken from LA-Port main). The mods' own licences the
+          # launcher puts beside each mod (mods\licenses\<mod>).
+          Copy-Item NOTICE.md $stage
+          Copy-Item -Recurse licenses "$stage\licenses"
 
           # The runner. Not named larp.exe: the package is ours, and NVIDIA's driver keeps profiles by name.
           Copy-Item target\release\vodka.exe "$stage\runner\LinkoArts-VI.exe"
