@@ -19,9 +19,31 @@ use serde_json::Value;
 /// Where the mirror is.
 pub(crate) const BASE: &str = "https://linkoarst-murchat.ru/linkoarts/mirror/";
 
-/// The public key the list is signed for (ed25519, raw): its private half is the secret
-/// MIRROR_SIGNING_KEY of the build's repository, which only its Actions read.
-pub(crate) const PUBLIC_KEY: &str = "Ey4XA/GoaVrfe//hjEB/xT63UwJ8qh2hKiu9B2JDbR4=";
+/// The public keys a list may be signed for (ed25519, raw); each private half is the secret
+/// MIRROR_SIGNING_KEY of a repository of the build, which only its Actions read:
+/// linkoovosh/LinkoArts-build's (the lists before the move), and linkoovosh/LA-Port's, made for
+/// the move of 21 Dec 2026 (the old private half was not at hand to copy).
+pub(crate) const PUBLIC_KEYS: [&str; 2] = [
+    "Ey4XA/GoaVrfe//hjEB/xT63UwJ8qh2hKiu9B2JDbR4=",
+    "0pb8ekQn4LA/xdUl4LIcXzOVYHa+WULiXygNO5PU3KI=",
+];
+
+/// [`PUBLIC_KEYS`], raw.
+pub(crate) fn public_keys() -> Vec<Vec<u8>> {
+    PUBLIC_KEYS
+        .iter()
+        .map(|key| base64(key).expect("the public key is base64"))
+        .collect()
+}
+
+/// Whether `sig` is an ed25519 signature of `message` by one of `keys`.
+pub(crate) fn signed_by_one_of(message: &[u8], sig: &[u8], keys: &[Vec<u8>]) -> bool {
+    keys.iter().any(|key| {
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+            .verify(message, sig)
+            .is_ok()
+    })
+}
 
 /// How long a waiting turn at the mirror may last in all (it serves two at a time).
 const MOST_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -164,10 +186,9 @@ fn get_small(url: &str) -> Result<Vec<u8>, String> {
 fn checked(json: &[u8], sig: &[u8], seen: Option<&str>) -> Result<(String, Vec<Item>), String> {
     let sig = std::str::from_utf8(sig).map_err(|_| "the mirror's signature is not text")?;
     let sig = base64(sig.trim()).ok_or("the mirror's signature is not base64")?;
-    let key = base64(PUBLIC_KEY).expect("the public key is base64");
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
-        .verify(json, &sig)
-        .map_err(|_| "the MurCHAT mirror's list is not signed by LinkoArts")?;
+    if !signed_by_one_of(json, &sig, &public_keys()) {
+        return Err("the MurCHAT mirror's list is not signed by LinkoArts".into());
+    }
     let value: Value =
         serde_json::from_slice(json).map_err(|error| format!("the mirror's list: {error}"))?;
     if value["version"].as_u64() != Some(1) {
@@ -393,6 +414,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_list_signed_by_either_key_holds_and_by_another_does_not() {
+        use ring::signature::KeyPair as _;
+        let rng = ring::rand::SystemRandom::new();
+        let pair = |_: u8| {
+            let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+            ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap()
+        };
+        let (old, new, stranger) = (pair(0), pair(1), pair(2));
+        let keys = vec![
+            old.public_key().as_ref().to_vec(),
+            new.public_key().as_ref().to_vec(),
+        ];
+        let list = br#"{"version":1}"#;
+        for signer in [&old, &new] {
+            assert!(signed_by_one_of(list, signer.sign(list).as_ref(), &keys));
+            // A changed list does not hold.
+            assert!(!signed_by_one_of(b"{}", signer.sign(list).as_ref(), &keys));
+        }
+        assert!(!signed_by_one_of(list, stranger.sign(list).as_ref(), &keys));
+        // The list of the old key still holds with both keys known (the test files).
+        assert!(checked(JSON.as_bytes(), SIG.as_bytes(), None).is_ok());
+    }
+
+    #[test]
     fn the_lists_tested_keeps_plain_names_and_tags_only() {
         let value: Value = serde_json::from_str(
             r#"{"version":1,"tested":{"v0.49":{"vise":"v0.9.1","kerosene-solo":"v0.11.1-alpha","bad name":"v1","x":"../up","n":3},"../x":{"a":"b"},"v0.50":"no"}}"#,
@@ -473,7 +518,10 @@ mod tests {
 
     #[test]
     fn base64_reads_the_key() {
-        assert_eq!(base64(PUBLIC_KEY).unwrap().len(), 32);
+        for key in PUBLIC_KEYS {
+            assert_eq!(base64(key).unwrap().len(), 32, "{key}");
+        }
+        assert_eq!(public_keys().len(), 2);
         assert_eq!(base64("Zm9vYmFy").unwrap(), b"foobar");
     }
 }

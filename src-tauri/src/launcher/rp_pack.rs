@@ -3,7 +3,7 @@
 //! game starts (the owner's decision of 14 Dec 2026).
 //!
 //! The server's `welcome` says `pack { id, version, url, sha256, size, sig }`. The launcher takes
-//! it only if `sig` holds: ed25519 with the MurCHAT mirror's key (`mirror::PUBLIC_KEY`, whose
+//! it only if `sig` holds: ed25519 with a MurCHAT mirror's key (`mirror::PUBLIC_KEYS`, whose
 //! private half only the build repository's Actions have, `MIRROR_SIGNING_KEY`), over the text
 //! [`signed_text`]: the pack's id, version, SHA-256 and size. So the file itself is checked by its
 //! size and SHA-256 while it comes in, and a pack of one version cannot be passed off as another.
@@ -527,8 +527,14 @@ fn ensure_with(
     ))
 }
 
-fn key() -> Vec<u8> {
-    crate::mirror::base64(crate::mirror::PUBLIC_KEY).expect("the public key is base64")
+/// The mirror's key that signed `pack` (old or L/A Port's, `mirror::PUBLIC_KEYS`); the first when
+/// none did, which `signed_by` then refuses.
+fn key(pack: &Pack) -> Vec<u8> {
+    let keys = crate::mirror::public_keys();
+    keys.iter()
+        .find(|key| signed_by(pack, key).is_ok())
+        .cloned()
+        .unwrap_or_else(|| keys[0].clone())
 }
 
 /// One pack put in the build at a time: the card's «Where to play?», Play and the background pass
@@ -544,7 +550,7 @@ pub(crate) fn ensure(
     let _one = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
     ensure_with(
         pack,
-        &key(),
+        &key(pack),
         &cache_dir(),
         &super::linko::package_dir(),
         stopped,
