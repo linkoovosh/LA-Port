@@ -1,0 +1,12 @@
+name: Mirror manifest
+
+# Registration stub on the default branch. The real workflow lives on branch `larp`;
+# run it with workflow_dispatch on ref `larp` (release runs dispatch it there).
+on:
+  workflow_dispatch:
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Run this workflow on ref larp."
