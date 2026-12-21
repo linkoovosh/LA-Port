@@ -487,6 +487,9 @@ const DLSS_AUTO_EXPOSURE: i32 = 1 << 6;
 /// `NVSDK_NGX_DLSS_Hint_Render_Preset_K`: the transformer model's default
 /// for DLAA, Quality and Balanced.
 const PRESET_K: u32 = 11;
+/// DLSS's latest CNN model (LinkoArts 0.49.10: the default on RTX 20 and 30, where the
+/// transformer K costs the most of the card's time).
+const PRESET_E: u32 = 5;
 
 /// `NVSDK_NGX_SUCCEED`.
 pub(crate) fn succeeded(result: u32) -> bool {
@@ -800,7 +803,8 @@ fn probe(allocate: GetParams, destroy: DestroyParams) -> Option<Layout> {
     None
 }
 
-/// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), else K.
+/// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), else K, or E on an RTX 20 or
+/// 30 (LinkoArts 0.49.10; `LARP_DLSS_PRESET=K` keeps the transformer there).
 fn preset() -> u32 {
     match std::env::var("LARP_DLSS_PRESET") {
         Ok(v) => {
@@ -813,8 +817,13 @@ fn preset() -> u32 {
                 },
             }
         }
-        Err(_) => PRESET_K,
+        Err(_) => preset_by_card(crate::vendor::turing_or_ampere_gpu()),
     }
+}
+
+/// The preset without `LARP_DLSS_PRESET`: E on an RTX 20 or 30, K otherwise.
+fn preset_by_card(turing_or_ampere: bool) -> u32 {
+    if turing_or_ampere { PRESET_E } else { PRESET_K }
 }
 
 fn preset_name(preset: u32) -> String {
@@ -2296,6 +2305,15 @@ pub(crate) fn signed_jitter(jitter: [f32; 2], negate: bool) -> [f32; 2] {
 
 #[cfg(test)]
 mod tests {
+
+    /// LinkoArts 0.49.10: without LARP_DLSS_PRESET, the CNN model E on RTX 20 and 30, K elsewhere.
+    #[test]
+    fn rtx_20_and_30_take_the_cnn_model_by_default() {
+        assert_eq!(super::preset_by_card(true), super::PRESET_E);
+        assert_eq!(super::preset_by_card(false), super::PRESET_K);
+        assert_eq!(super::preset_name(super::PRESET_E), "E");
+    }
+
     #[test]
     fn jitter_overrides_apply_only_to_the_selected_backend() {
         let j = [0.25, -0.5];

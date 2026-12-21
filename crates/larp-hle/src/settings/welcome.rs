@@ -47,6 +47,9 @@ pub(super) enum Poll {
     Forbidden,
     /// A place's menu (world-sync's `open`): the player menu opens at this page.
     Page(super::look::player::Page),
+    /// The welcome window's greeting is up while the mod no longer waits for it (`welcome = 0`:
+    /// answered by the mod's own order or its time running out): the window shuts.
+    Close,
 }
 
 /// The server's refusal for mods it does not allow (world-sync 1220c36).
@@ -153,8 +156,17 @@ fn poll_at(s: &mut State, lobby: Option<&Lobby>, open: bool, now: Instant) -> Po
         s.menu.note = Some(note);
         changed = true;
     }
-    let page = &mut s.menu.look.welcome;
     let waits = account.as_ref().is_some_and(|a| a.welcome);
+    // The greeting's own face is up but the mod no longer waits for it: it is not kept on the
+    // screen (nor the mod's drawings under it). Its next faces, which the player asked for, stay.
+    let greeting_up = s.menu.look.greet.open && s.menu.look.greet.step == super::look::greet::Step::Hello;
+    if greeting_up && account.as_ref().is_some_and(|a| !a.welcome) {
+        let page = &mut s.menu.look.welcome;
+        page.since = None;
+        page.seen = account;
+        return Poll::Close;
+    }
+    let page = &mut s.menu.look.welcome;
     page.since = if waits { Some(page.since.unwrap_or(now)) } else { None };
     let waited = page.since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
     page.seen = account;
@@ -592,6 +604,35 @@ mod tests {
         assert_eq!(s.menu.note.as_deref(), Some(t("welcome.answer.saved")));
         // No server, or an old one: nothing.
         assert_eq!(poll_with(&mut state(), None, false), Poll::Nothing);
+    }
+
+    /// The greeting is not kept up once the mod stops waiting for it (`welcome = 0`, its own
+    /// order or time out): the window shuts at the next look, while «Изменить внешность?», asked
+    /// for by «Далее», stays; a greeting still waited for stays too.
+    #[test]
+    fn the_greeting_shuts_when_the_mod_no_longer_waits_for_it() {
+        use super::super::look::greet::{Step, open};
+        let lobby = |welcome: bool| Lobby {
+            state: "connected".into(),
+            in_world: Some(true),
+            account: Some(Account { welcome, ..account("free") }),
+            ..Lobby::default()
+        };
+        let now = Instant::now();
+        let mut s = state();
+        open(&mut s, Step::Hello);
+        assert_ne!(poll_at(&mut s, Some(&lobby(true)), true, now), Poll::Close, "still waited for");
+        assert_eq!(poll_at(&mut s, Some(&lobby(false)), true, now), Poll::Close);
+        // The next face, after «Далее»: stays.
+        s.menu.look.greet.step = Step::Look;
+        assert_ne!(poll_at(&mut s, Some(&lobby(false)), true, now), Poll::Close);
+        // The window shut: nothing to shut.
+        s.menu.look.greet.open = false;
+        s.menu.look.greet.step = Step::Hello;
+        assert_ne!(poll_at(&mut s, Some(&lobby(false)), false, now), Poll::Close);
+        // No status read (the mod's file old or gone): the greeting is not taken away for that.
+        open(&mut s, Step::Hello);
+        assert_ne!(poll_at(&mut s, None, true, now), Poll::Close);
     }
 
     #[test]

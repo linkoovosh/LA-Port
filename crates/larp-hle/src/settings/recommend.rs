@@ -258,7 +258,17 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
         // lists the monitor's own.)
         // The upscaler's mode: it barely moves the frame rate (the processor
         // is the limit), so it follows the card's memory.
+        // LinkoArts 0.49.10: on an RTX 20 or 30 the card's time is the limit (players' reports: 82-100% busy at
+        // 16-29 native fps), and DLSS Performance with the title's heavy effects low gives it back.
+        let native_30 = matches!(family, Family::Rtx20 | Family::Rtx30);
+        if native_30 {
+            lines.push(line(Settings, "upscaler_mode", "performance", Always, "recommend.why.mode_performance_rtx30", "LinkoArts 0.49.10: RTX 4060 in the city, DLSS balanced 38.0 -> performance 39.4 native fps; RTX 30 players' reports 82-100% card busy"));
+            for key in ["directional_shadow_quality", "local_shadow_quality", "global_illumination_quality", "volumetrics_quality", "reflection_quality", "water_quality", "lighting_quality", "mirror_quality"] {
+                lines.push(line(Settings, key, "low", Always, "recommend.why.quality_low_rtx30", "LinkoArts 0.49.10: RTX 4060, these at low: +4% native fps in the city, +13% by the water (draws 6796 -> 5510)"));
+            }
+        }
         match tier {
+            _ if native_30 => {}
             Tier::Gb8 => lines.push(line(Settings, "upscaler_mode", "balanced", Always, "recommend.why.mode_balanced", "settings-by-spec: pinned RTX 4060 preset with 6 confirmations, 4 more reports on RTX 3060 Ti/3070")),
             Tier::Gb12 | Tier::Gb16 => lines.push(line(Settings, "upscaler_mode", "quality", Always, "recommend.why.mode_quality", "settings-by-spec: 8 reports (RTX 3080, 4070 family, 4090, RX 6700/6700 XT); 4 reports that the mode does not change the frame rate")),
             _ => {}
@@ -442,6 +452,8 @@ pub(super) struct Review {
     body: Vec<(u16, String, Tone)>,
     top: usize,
     button: usize,
+    /// LinkoArts 0.49.10: an apply of recommended settings can be undone ([`UNDO_KEY`]).
+    undo: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -450,14 +462,18 @@ enum Button {
     NotNow,
     Never,
     Close,
+    /// LinkoArts 0.49.10: put back the values the last apply changed.
+    Undo,
 }
 
 impl Review {
     fn buttons(&self) -> &'static [Button] {
-        match (self.changes.iter().any(|c| c.fixed.is_none()), self.first) {
-            (true, true) => &[Button::Apply, Button::NotNow, Button::Never],
-            (true, false) => &[Button::Apply, Button::NotNow],
-            (false, _) => &[Button::Close],
+        match (self.changes.iter().any(|c| c.fixed.is_none()), self.first, self.undo) {
+            (true, true, _) => &[Button::Apply, Button::NotNow, Button::Never],
+            (true, false, false) => &[Button::Apply, Button::NotNow],
+            (true, false, true) => &[Button::Apply, Button::Undo, Button::NotNow],
+            (false, _, false) => &[Button::Close],
+            (false, _, true) => &[Button::Undo, Button::Close],
         }
     }
 }
@@ -558,7 +574,8 @@ fn review(s: &State, hw: &Hardware, p: &Proposal, first: bool) -> Review {
             }
         }
     }
-    let mut r = Review { first, changes: list, body, top: 0, button: 0 };
+    let undo = menu::value(s, UNDO_KEY).is_some_and(|v| !v.is_empty());
+    let mut r = Review { first, changes: list, body, top: 0, button: 0, undo };
     // The cursor starts on the button that changes nothing.
     r.button = r.buttons().iter().position(|&b| b != Button::Apply).unwrap_or(0);
     r
@@ -590,6 +607,14 @@ pub(super) fn open(s: &mut State, first: bool) -> bool {
 
 /// Applies the review's changes, as the menu's rows would. The number applied.
 fn apply(s: &mut State, list: &[Change]) -> usize {
+    // LinkoArts 0.49.10: what is about to change, kept to be put back (the first apply's, until
+    // undone, so that undoing goes back to before the recommended settings).
+    if menu::value(s, UNDO_KEY).is_none_or(|v| v.is_empty()) {
+        let before = before_of(s, list);
+        if !before.is_empty() {
+            menu::set_value(s, UNDO_KEY, Some(&before));
+        }
+    }
     let mut n = 0;
     for c in list.iter().filter(|c| c.fixed.is_none()) {
         match (c.line.place, c.line.key) {
@@ -611,6 +636,88 @@ fn apply(s: &mut State, list: &[Change]) -> usize {
             }
         }
         n += 1;
+    }
+    n
+}
+
+/// Where the values an apply changed are kept until undone (the menu's own values file).
+const UNDO_KEY: &str = "recommend_undo";
+
+/// The values `list` would change, as they are now: `s:key=index` (`-` for the default) for an
+/// option of the settings file, `c:console=s|x`, `e:key=index` for a start option of the menu;
+/// joined by `;`.
+fn before_of(s: &State, list: &[Change]) -> String {
+    let mut out = Vec::new();
+    for c in list.iter().filter(|c| c.fixed.is_none()) {
+        match (c.line.place, c.line.key) {
+            (Place::Settings, key) => {
+                let Some(o) = s.opts.iter().position(|o| o.def.key == key) else { continue };
+                out.push(format!("s:{key}={}", s.opts[o].wanted.map_or_else(|| "-".to_owned(), |i| i.to_string())));
+            }
+            (Place::Menu, "console") => out.push(format!("c:console={}", if menu::series_s(s) { "s" } else { "x" })),
+            (Place::Menu, key) => {
+                let Some(i) = extra::start(key) else { continue };
+                out.push(format!("e:{key}={}", extra::current(s, i)));
+            }
+        }
+    }
+    out.join(";")
+}
+
+/// One kept value of [`before_of`].
+#[derive(Debug, PartialEq, Eq)]
+enum Kept<'a> {
+    Setting(&'a str, Option<usize>),
+    Console(bool),
+    Start(&'a str, usize),
+}
+
+fn parse_kept(text: &str) -> Vec<Kept<'_>> {
+    text.split(';')
+        .filter_map(|item| {
+            let (kind, rest) = item.split_once(':')?;
+            let (key, value) = rest.split_once('=')?;
+            match kind {
+                "s" => Some(Kept::Setting(key, if value == "-" { None } else { Some(value.parse().ok()?) })),
+                "c" => Some(Kept::Console(value == "s")),
+                "e" => Some(Kept::Start(key, value.parse().ok()?)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Puts back what the kept apply changed; the count put back. The record is then gone.
+fn undo(s: &mut State) -> usize {
+    let Some(text) = menu::value(s, UNDO_KEY) else { return 0 };
+    let mut n = 0;
+    for kept in parse_kept(&text) {
+        match kept {
+            Kept::Setting(key, pick) => {
+                let Some(o) = s.opts.iter().position(|o| o.def.key == key) else { continue };
+                if pick.is_some_and(|i| i >= s.opts[o].def.choices.len()) {
+                    continue;
+                }
+                menu::change_batch(s, o, pick);
+            }
+            Kept::Console(series_s) => {
+                if menu::series_s(s) != series_s {
+                    menu::switch_console(s);
+                }
+            }
+            Kept::Start(key, to) => {
+                let Some(i) = extra::start(key) else { continue };
+                if to >= extra::STARTS[i].values.len() {
+                    continue;
+                }
+                extra::set(s, i, to);
+            }
+        }
+        n += 1;
+    }
+    menu::set_value(s, UNDO_KEY, None);
+    if let Some(r) = s.menu.review.as_mut() {
+        r.undo = false;
     }
     n
 }
@@ -648,6 +755,11 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             println!("settings       recommended settings: {n} applied on the player's yes");
             s.menu.note = Some(larp_core::i18n::format("recommend.applied", &[&n]));
             // The menu stays open on what was changed.
+        }
+        Button::Undo => {
+            let n = undo(s);
+            println!("settings       recommended settings: {n} put back as they were");
+            s.menu.note = Some(larp_core::i18n::format("recommend.undone", &[&n]));
         }
         Button::Never => {
             menu::set_value(s, PROMPT_KEY, Some("never"));
@@ -690,6 +802,7 @@ pub(super) fn show(s: &State) {
             Button::NotNow => "recommend.button.cancel",
             Button::Never => "recommend.button.never",
             Button::Close => "recommend.button.close",
+            Button::Undo => "recommend.button.undo",
         });
         let text = if i == r.button { format!("[ {name} ]") } else { format!("  {name}  ") };
         let width = larp_core::i18n::display_width(&text) as u16;
@@ -707,6 +820,12 @@ pub(super) fn show(s: &State) {
 /// after [`super::load`].
 pub fn offer() {
     let fresh = super::FRESH.swap(false, std::sync::atomic::Ordering::Relaxed);
+    // LinkoArts 0.49.9: automated test runs (LARP_NO_RECOMMEND=1) are not stopped by the first
+    // start's question; nothing is changed and nothing is marked, so a later start asks as usual.
+    if no_recommend_from(std::env::var("LARP_NO_RECOMMEND").ok().as_deref()) {
+        println!("settings       recommended settings: not asked (LARP_NO_RECOMMEND)");
+        return;
+    }
     let mut guard = super::state();
     let Some(s) = guard.as_mut() else { return };
     match menu::value(s, PROMPT_KEY).as_deref() {
@@ -717,11 +836,58 @@ pub fn offer() {
     s.menu.prompt_due = true;
 }
 
+/// `LARP_NO_RECOMMEND` is 1, on, true or yes.
+fn no_recommend_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use larp_game::settings::Page;
+
+    /// LinkoArts 0.49.9: LARP_NO_RECOMMEND as written; unset or off leaves the question.
+    #[test]
+    fn no_recommend_reads_its_switch() {
+        for on in ["1", "on", "TRUE", " yes "] {
+            assert!(no_recommend_from(Some(on)), "{on}");
+        }
+        for off in [None, Some("0"), Some("off"), Some("")] {
+            assert!(!no_recommend_from(off), "{off:?}");
+        }
+    }
     use larp_gpu::hwinfo::Display;
+
+    /// LinkoArts 0.49.10: an RTX 3060 is offered DLSS Performance and the title's heavy effects
+    /// low; an RTX 4070 keeps quality and the title's own effects.
+    #[test]
+    fn rtx_20_and_30_are_offered_native_frame_settings() {
+        let p = propose(&pc("NVIDIA GeForce RTX 3060", Vendor::Nvidia, 12288), None);
+        assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
+        for key in ["directional_shadow_quality", "global_illumination_quality", "volumetrics_quality", "reflection_quality", "water_quality"] {
+            assert_eq!(value(&p, key), Some("low"), "{key}");
+        }
+        let p = propose(&pc("NVIDIA GeForce RTX 2070 SUPER", Vendor::Nvidia, 8192), None);
+        assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
+        let p = propose(&pc("NVIDIA GeForce RTX 4070", Vendor::Nvidia, 12288), None);
+        assert_eq!(value(&p, "upscaler_mode"), Some("quality"));
+        assert_eq!(value(&p, "volumetrics_quality"), None);
+    }
+
+    /// LinkoArts 0.49.10: what an apply changed is kept as text and read back as it was.
+    #[test]
+    fn kept_values_read_back() {
+        assert_eq!(
+            parse_kept("s:upscaler_mode=2;s:volumetrics_quality=-;c:console=x;e:stream_budget=3;bad;z:a=1;s:k=x"),
+            [
+                Kept::Setting("upscaler_mode", Some(2)),
+                Kept::Setting("volumetrics_quality", None),
+                Kept::Console(false),
+                Kept::Start("stream_budget", 3),
+            ]
+        );
+        assert!(parse_kept("").is_empty());
+    }
 
     fn pc(gpu: &str, vendor: Vendor, vram_mb: u64) -> Hardware {
         Hardware {
@@ -787,7 +953,9 @@ mod tests {
             let p = propose(&pc(name, vendor, 8192), None);
             assert_eq!(p.tier, Tier::Gb8, "{name}");
             assert_eq!(value(&p, "console"), Some("series-s"), "{name}");
-            assert_eq!(value(&p, "upscaler_mode"), Some("balanced"), "{name}");
+            // LinkoArts 0.49.10: an RTX 30 is offered performance ([`native_30`] in `propose`).
+            let mode = if name.contains("RTX 30") { "performance" } else { "balanced" };
+            assert_eq!(value(&p, "upscaler_mode"), Some(mode), "{name}");
             assert_eq!(value(&p, "texture_detail"), Some("1 level down"), "{name}");
             assert_eq!(value(&p, "stream_budget"), Some("default"), "{name}");
             assert_eq!(value(&p, "frame_generation"), None, "{name}");
@@ -799,8 +967,9 @@ mod tests {
         let p = propose(&pc("NVIDIA GeForce RTX 2060", Vendor::Nvidia, 6144), None);
         assert_eq!(value(&p, "console"), Some("series-s"));
         assert_eq!(value(&p, "texture_detail"), Some("2 levels down"));
-        // The layer's default mode is performance already.
-        assert_eq!(value(&p, "upscaler_mode"), None);
+        // LinkoArts 0.49.10: an RTX 20 is offered performance, and the title's heavy effects low.
+        assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
+        assert_eq!(value(&p, "volumetrics_quality"), Some("low"));
         assert_eq!(value(&p, "frame_generation"), None);
     }
 
@@ -850,7 +1019,8 @@ mod tests {
         assert_eq!(value(&p, "frame_generation"), None);
         assert!(p.advice.contains(&Advice::ThirdPartyFrameGeneration));
         assert_eq!(value(&p, "console"), Some("series-s"));
-        assert_eq!(value(&p, "upscaler_mode"), Some("quality"));
+        // LinkoArts 0.49.10: performance on an RTX 30, its card being the limit.
+        assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
     }
 
     #[test]
@@ -975,8 +1145,9 @@ mod tests {
     /// illumination on an RX 9000.
     #[test]
     fn changes_are_what_differs_and_guards_hold() {
-        let p = propose(&pc("NVIDIA GeForce RTX 3070", Vendor::Nvidia, 8192), None);
+        let p = propose(&pc("NVIDIA GeForce RTX 4060", Vendor::Nvidia, 8192), None);
         let keys = |list: &[Change]| list.iter().map(|c| c.line.key).collect::<Vec<_>>();
+        // (An 8 GB card without LinkoArts 0.49.10's RTX 20/30 lines.)
         assert_eq!(keys(&changes(&p, &nothing_set)), ["console", "upscaler_mode", "texture_detail"]);
         let set = |place: Place, key: &str| match (place, key) {
             (Place::Menu, "console") => "series-s".to_owned(),
@@ -1013,7 +1184,7 @@ mod tests {
         let settings = dir.join("settings.ini");
         std::fs::write(&settings, "[picture]\nmotion_blur = off\nupscaler_mode = performance ; mine\n").expect("written");
         std::fs::write(dir.join("menu_style.ini"), "style = new\nstream_budget = 4000\n").expect("written");
-        let p = propose(&pc("NVIDIA GeForce RTX 3070", Vendor::Nvidia, 8192), None);
+        let p = propose(&pc("NVIDIA GeForce RTX 4060", Vendor::Nvidia, 8192), None);
         let list = changes(&p, &current_in_files(&settings));
         let n = apply_to_files(&settings, &list).expect("applied");
         let text = std::fs::read_to_string(&settings).unwrap_or_default();
@@ -1079,14 +1250,16 @@ mod tests {
         s.menu.review = Some(review(&s, &hw, &p, false));
         act_on(&mut s, LEFT);
         act_on(&mut s, CONFIRM);
-        let quality = SETTINGS.iter().find(|d| d.key == "upscaler_mode").and_then(|d| d.choices.iter().position(|c| c.text == "quality"));
-        assert_eq!(mode(&s), quality);
+        // LinkoArts 0.49.10: performance on an RTX 30.
+        let performance = SETTINGS.iter().find(|d| d.key == "upscaler_mode").and_then(|d| d.choices.iter().position(|c| c.text == "performance"));
+        assert_eq!(mode(&s), performance);
         assert_eq!(menu::value(&s, PROMPT_KEY).as_deref(), Some("done"));
         let text = std::fs::read_to_string(dir.join("settings.ini")).unwrap_or_default();
         // Applied: nothing is left to change, and the review only closes.
         let after = review(&s, &hw, &p, false);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(text.contains("upscaler_mode = quality"), "{text}");
+        assert!(text.contains("upscaler_mode = performance"), "{text}");
+        assert!(text.contains("volumetrics_quality = low"), "{text}");
         assert!(after.changes.iter().all(|c| c.line.key == "console"), "{:?}", after.changes);
     }
 }

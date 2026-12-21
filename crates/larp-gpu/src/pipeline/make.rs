@@ -2179,6 +2179,14 @@ static AT_PHASES: AtomicBool = AtomicBool::new(false);
 /// its start screen.
 static PHASES_BUILT: AtomicBool = AtomicBool::new(false);
 
+/// LinkoArts 0.49.10: the title is before its world, at its start screen or the screens before it:
+/// the startup hold is over (or never held) and its render phases are not built yet
+/// ([`PHASES_BUILT`], set once it is past its start screen). For `LARP_AUTO_USER` (tests), whose
+/// key is given only then.
+pub(super) fn before_the_world() -> bool {
+    !HOLD.load(Ordering::Relaxed) && !PHASES_BUILT.load(Ordering::Relaxed)
+}
+
 /// LinkoArts: what to say, if anything, about the title still at its start screen `since_ready`
 /// after the start's pipelines were made, `said` lines in: a line at each whole minute. A UI
 /// session's start of 0.49.1 stood 16 minutes at «press a key» with every pipeline made, and its

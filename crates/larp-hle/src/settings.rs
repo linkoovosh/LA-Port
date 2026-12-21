@@ -1495,6 +1495,39 @@ unsafe fn apply_draw_scale(block: *mut u8, opts: &[Opt], scale: Option<f64>) {
     }
 }
 
+/// LinkoArts: the title's autosave switch, a byte of its settings block. The
+/// script native `_SAVEGAME_IS_AUTOSAVE_ENABLED` (0x14447F5E0 in 1.0.2.1)
+/// reads the byte at +0x410 of what the settings manager's vt+0x48 gives,
+/// and that slot (0x145073A10) is `lea rax, [rcx+848h]`: the manager's
+/// current block, the one [`applying`] fills.
+const AUTOSAVE_AT: usize = 0x410;
+const _: () = assert!(AUTOSAVE_AT < BLOCK_SIZE);
+
+/// Whether a start keeps the title's autosave: not with a saves profile
+/// (`LARP_SAVES_PROFILE`, online and RP play), whose progress is the
+/// server's, so that an autosave at a moment the title refuses (the hero
+/// held still, moved or under the map) shows no failure that pauses the
+/// game. Single-player keeps it as the player set it.
+fn autosave_kept(saves_profile: Option<&str>) -> bool {
+    saves_profile.is_none()
+}
+
+/// The autosave switch of `block` turned off; whether it was on.
+///
+/// # Safety
+/// `block` must be the title's settings block, [`BLOCK_SIZE`] bytes, writable.
+unsafe fn autosave_off(block: *mut u8) -> bool {
+    // SAFETY: inside the block (checked against its size above), writable by the caller.
+    unsafe {
+        let was = read(block, AUTOSAVE_AT, Kind::Bool) != 0.0;
+        write(block, AUTOSAVE_AT, Kind::Bool, 0.0);
+        was
+    }
+}
+
+/// Said once a run: the autosave turned off for a saves profile.
+static AUTOSAVE_SAID: AtomicBool = AtomicBool::new(false);
+
 /// At the entry of `frame_settings_mgr_apply(manager, block, flag)`: our
 /// values into `block`, which the title is about to make current; the
 /// title's own values read from it first where ours are not in it.
@@ -1509,6 +1542,18 @@ pub unsafe fn applying(block: *mut u8) {
     // SAFETY: block is BLOCK_SIZE bytes and contains this field at +0x230.
     let strength = unsafe { block.add(0x230).cast::<u32>().read_unaligned() };
     crate::modules::gameinput::set_feedback_strength(strength);
+    let profile = crate::runtime::saves_profile();
+    if !autosave_kept(profile.as_deref()) {
+        // SAFETY: the caller's block, BLOCK_SIZE bytes, writable.
+        let was = unsafe { autosave_off(block) };
+        if !AUTOSAVE_SAID.swap(true, Ordering::Relaxed) {
+            println!(
+                "game saves     autosave off for the saves profile {} (online progress is the server's; it was {})",
+                profile.as_deref().unwrap_or_default(),
+                if was { "on" } else { "off already" }
+            );
+        }
+    }
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
     let first = !s.applied;
@@ -2108,6 +2153,24 @@ fn thread() -> String {
 }
 #[cfg(test)]
 mod tests {
+    /// A saves profile (online, RP) turns the title's autosave off in every block it applies;
+    /// single-player leaves the switch as it is.
+    #[test]
+    fn a_saves_profile_turns_the_titles_autosave_off() {
+        assert!(super::autosave_kept(None));
+        assert!(!super::autosave_kept(Some("rp")));
+        assert!(!super::autosave_kept(Some("online")));
+        let mut block = vec![0xAA_u8; larp_game::settings::BLOCK_SIZE];
+        block[super::AUTOSAVE_AT] = 1;
+        // SAFETY: a block of BLOCK_SIZE bytes, ours.
+        assert!(unsafe { super::autosave_off(block.as_mut_ptr()) });
+        assert_eq!(block[super::AUTOSAVE_AT], 0);
+        // Nothing else of the block is touched.
+        assert!(block.iter().enumerate().all(|(i, &b)| i == super::AUTOSAVE_AT || b == 0xAA));
+        // SAFETY: as above.
+        assert!(!unsafe { super::autosave_off(block.as_mut_ptr()) }, "off already");
+    }
+
     use super::*;
 
     /// The row of `key` picked as `text` in the menu and applied: what Enter on a choice of the

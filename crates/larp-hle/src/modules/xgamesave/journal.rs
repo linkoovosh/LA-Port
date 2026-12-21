@@ -1,10 +1,13 @@
-//! The title's saves in the log, one line each: a container written or
-//! deleted (its name, the bytes written, the result and how long it took,
-//! with the containers the title opened for it and whether it asked how
-//! much room is left), and an attempt the title gave up (containers opened
-//! and the room asked for, then nothing written). The title saves about once
-//! a minute, so this stays a line a minute; opening a container is not a
-//! line of its own (an autosave opens four).
+//! The title's saves in the log: a line when an attempt begins (the first
+//! container opened, or the room asked for, after a quiet of [`APART`]), so
+//! that an attempt the title shows its failure in without going further is
+//! still seen; a line for a container written or deleted (its name, the
+//! bytes written, the result and how long it took, with the containers the
+//! title opened for it and whether it asked how much room is left); and a
+//! line for an attempt that wrote nothing (what it opened and whether it
+//! asked for room), said when the next one begins. The title saves about once
+//! a minute, so this stays two lines a minute; each further container opened
+//! is not a line of its own (an autosave opens four).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -34,15 +37,29 @@ impl Journal {
         if !stale {
             return None;
         }
-        let line = self.room_asked.map(|asked| {
-            format!(
+        let line = match self.room_asked {
+            Some(asked) => Some(format!(
                 "game saves: the title asked how much room is left {:.1} s ago and wrote nothing (opened {})",
                 now.saturating_duration_since(asked).as_secs_f32(),
                 self.opened_list()
-            )
-        });
+            )),
+            // Opened and given up before asking for room: a read, or an attempt the title
+            // failed before it reached the platform's room and writes.
+            None if !self.opened.is_empty() => Some(format!(
+                "game saves: the title opened {} and wrote nothing (no room asked)",
+                self.opened_list()
+            )),
+            None => None,
+        };
         *self = Self::default();
         line
+    }
+
+    /// The line an attempt begins with, when `what` is its first step.
+    fn begun(&self, what: &str) -> Option<String> {
+        self.last
+            .is_none()
+            .then(|| format!("game saves: an attempt begins: {what}"))
     }
 
     fn opened_list(&self) -> String {
@@ -54,21 +71,23 @@ impl Journal {
     }
 
     /// The title opened a container.
-    pub(super) fn opened(&mut self, name: &str, now: Instant) -> Option<String> {
-        let line = self.close_stale(now);
+    pub(super) fn opened(&mut self, name: &str, now: Instant) -> Vec<String> {
+        let mut lines: Vec<String> = self.close_stale(now).into_iter().collect();
+        lines.extend(self.begun(&format!("opened {name}")));
         if !self.opened.iter().any(|n| n == name) {
             self.opened.push(name.to_owned());
         }
         self.last = Some(now);
-        line
+        lines
     }
 
     /// The title asked how much room is left.
-    pub(super) fn room_asked(&mut self, now: Instant) -> Option<String> {
-        let line = self.close_stale(now);
+    pub(super) fn room_asked(&mut self, now: Instant) -> Vec<String> {
+        let mut lines: Vec<String> = self.close_stale(now).into_iter().collect();
+        lines.extend(self.begun("asked how much room is left"));
         self.room_asked = Some(now);
         self.last = Some(now);
-        line
+        lines
     }
 
     /// An update of `name` came back with `hr` after `took`, `bytes` written.
@@ -127,15 +146,23 @@ mod tests {
     fn an_autosave_is_one_line_with_what_was_opened_and_asked() {
         let t0 = Instant::now();
         let mut j = Journal::default();
-        for (i, name) in ["Player", "SARC0015", "SettingsProfileSettings"]
-            .iter()
-            .enumerate()
-        {
-            assert_eq!(j.opened(name, t0 + Duration::from_millis(i as u64)), None);
+        // The attempt's first step is a line; the others are not.
+        assert_eq!(
+            j.opened("Player", t0),
+            ["game saves: an attempt begins: opened Player"]
+        );
+        for (i, name) in ["SARC0015", "SettingsProfileSettings"].iter().enumerate() {
+            assert!(
+                j.opened(name, t0 + Duration::from_millis(1 + i as u64))
+                    .is_empty()
+            );
         }
-        assert_eq!(j.room_asked(t0 + Duration::from_millis(100)), None);
+        assert!(j.room_asked(t0 + Duration::from_millis(100)).is_empty());
         // The container the update goes to is opened once more just before it.
-        assert_eq!(j.opened("SARC0015", t0 + Duration::from_millis(500)), None);
+        assert!(
+            j.opened("SARC0015", t0 + Duration::from_millis(500))
+                .is_empty()
+        );
         let lines = j.written(
             "SARC0015",
             643_040,
@@ -177,27 +204,55 @@ mod tests {
     fn an_attempt_that_asked_for_room_and_wrote_nothing_is_said_when_the_next_one_starts() {
         let t0 = Instant::now();
         let mut j = Journal::default();
-        assert_eq!(j.opened("Player", t0), None);
-        assert_eq!(j.opened("SARC0015", t0), None);
-        assert_eq!(j.room_asked(t0 + Duration::from_millis(80)), None);
+        assert_eq!(j.opened("Player", t0).len(), 1);
+        assert!(j.opened("SARC0015", t0).is_empty());
+        assert!(j.room_asked(t0 + Duration::from_millis(80)).is_empty());
         // Nothing written; the next attempt opens a container 60 s later.
         let next = t0 + Duration::from_secs(60) + Duration::from_millis(80);
         assert_eq!(
             j.opened("Player", next),
-            Some("game saves: the title asked how much room is left 60.0 s ago and wrote nothing (opened Player, SARC0015)".to_owned())
+            [
+                "game saves: the title asked how much room is left 60.0 s ago and wrote nothing (opened Player, SARC0015)",
+                "game saves: an attempt begins: opened Player",
+            ]
         );
         assert_eq!(j.opened, ["Player"]);
     }
 
+    /// An attempt the title gives up before asking for room (it shows its failure without
+    /// going further, or only read): what it opened is said when the next one begins, and its
+    /// beginning was said at once, so a game paused on the failure still shows it.
     #[test]
-    fn containers_opened_only_to_read_are_no_line() {
+    fn an_attempt_given_up_before_asking_for_room_is_said_too() {
         let t0 = Instant::now();
         let mut j = Journal::default();
-        assert_eq!(j.opened("Player", t0), None);
-        assert_eq!(j.opened("SARC0015", t0), None);
-        // A minute later the autosave starts: the reads asked for no room, so nothing is said.
-        assert_eq!(j.opened("Player", t0 + Duration::from_secs(60)), None);
+        assert_eq!(
+            j.opened("Player", t0),
+            ["game saves: an attempt begins: opened Player"]
+        );
+        assert!(j.opened("SARC0015", t0).is_empty());
+        assert_eq!(
+            j.opened("Player", t0 + Duration::from_secs(60)),
+            [
+                "game saves: the title opened Player, SARC0015 and wrote nothing (no room asked)",
+                "game saves: an attempt begins: opened Player",
+            ]
+        );
         assert_eq!(j.opened, ["Player"]);
+        // Within the same attempt (under 5 s apart): no line.
+        assert!(
+            j.opened("SARC0015", t0 + Duration::from_secs(62))
+                .is_empty()
+        );
+        // An attempt that begins with the room asked says so.
+        let later = t0 + Duration::from_secs(120);
+        assert_eq!(
+            j.room_asked(later),
+            [
+                "game saves: the title opened Player, SARC0015 and wrote nothing (no room asked)",
+                "game saves: an attempt begins: asked how much room is left",
+            ]
+        );
     }
 
     #[test]

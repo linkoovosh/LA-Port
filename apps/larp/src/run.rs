@@ -336,6 +336,8 @@ pub fn run(
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
     crate::hooks::spatial_audio_init(&hash, image.base());
+    // LinkoArts 0.49.9: words of our own for the online mod's map marks.
+    crate::text_labels::install(&hash, image.base());
     // SAFETY: the image matches the original hash and the title has not started.
     unsafe { crate::hooks::audio_mix_unlock(&hash, image.base()) };
     crate::hooks::capacities(&hash, image.base());

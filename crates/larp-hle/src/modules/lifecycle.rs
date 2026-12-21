@@ -116,6 +116,14 @@ pub extern "system" fn CreateWindowExA(
 /// its proportions, and centred; what it shows is scaled to it (the swap
 /// chain stretches).
 fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32, i32) {
+    // LinkoArts 0.49.9: the monitor asked for, from the start (the window is not moved there
+    // later, while the title builds its shaders and does not answer).
+    if parent.is_null()
+        && let Some(placed) = asked_placement(width, height)
+    {
+        tracing::info!(?placed, width, height, "title window: made where LARP_WINDOW_DISPLAY / LARP_WINDOW_POS put it");
+        return placed;
+    }
     let mut area = RECT::default();
     // SAFETY: `area` receives the primary monitor's work area.
     let known =
@@ -129,6 +137,91 @@ fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32,
     let left = area.left + (area.right - area.left - w) / 2;
     let top = area.top + (area.bottom - area.top - h) / 2;
     (left, top, w, h)
+}
+
+/// Where the title's window goes when the environment says (LinkoArts 0.49.9: every test run is
+/// on the owner's second monitor): `LARP_WINDOW_DISPLAY=N`, centred in the work area of display N
+/// (`\\.\DISPLAYN`), or `LARP_WINDOW_POS=x,y`, its top left there; the size fitted to that
+/// monitor's work area as [`fit`] fits it to the primary one. Coordinates are those this thread's
+/// DPI awareness gives both the monitors' and the window's. `None`: not asked, or no such monitor.
+fn asked_placement(want_w: i32, want_h: i32) -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+    if let Some((x, y)) = std::env::var("LARP_WINDOW_POS").ok().as_deref().and_then(position) {
+        // SAFETY: a plain query of the monitor nearest a point.
+        let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+        let (w, h) = work_area(monitor).map_or((want_w, want_h), |area| fit_into(&area, want_w, want_h));
+        return Some((x, y, w, h));
+    }
+    let number = std::env::var("LARP_WINDOW_DISPLAY").ok().as_deref().and_then(display_number)?;
+    let Some(area) = display_area(number) else {
+        tracing::warn!(number, "title window: LARP_WINDOW_DISPLAY names no such display; placed as usual");
+        return None;
+    };
+    Some(centred(&area, want_w, want_h))
+}
+
+/// `x,y` in `LARP_WINDOW_POS`.
+fn position(text: &str) -> Option<(i32, i32)> {
+    let (x, y) = text.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+/// `N` in `LARP_WINDOW_DISPLAY` (1 and up).
+fn display_number(text: &str) -> Option<u32> {
+    text.trim().parse().ok().filter(|&n| n >= 1)
+}
+
+/// The number of a display device name, `\\.\DISPLAY2` -> 2.
+fn number_of_device(name: &[u16]) -> Option<u32> {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let name = String::from_utf16_lossy(&name[..end]);
+    name.strip_prefix(r"\\.\DISPLAY")?.parse().ok()
+}
+
+/// `width` x `height` fitted into `area` ([`fit_into`]) and centred in it.
+fn centred(area: &RECT, width: i32, height: i32) -> (i32, i32, i32, i32) {
+    let (w, h) = fit_into(area, width, height);
+    let (w, h) = if w <= 0 || h <= 0 { (area.right - area.left, area.bottom - area.top) } else { (w, h) };
+    (area.left + (area.right - area.left - w) / 2, area.top + (area.bottom - area.top - h) / 2, w, h)
+}
+
+/// The work area of a monitor.
+fn work_area(monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<RECT> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+    // SAFETY: plain data the call fills; its size set.
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<MONITORINFO>() as u32;
+    // SAFETY: a query of a monitor handle Windows gave.
+    (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rcWork)
+}
+
+/// The work area of display `number` (`\\.\DISPLAY<number>`), if there is one.
+fn display_area(number: u32) -> Option<RECT> {
+    use windows_sys::Win32::Foundation::LPARAM;
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
+    struct Search {
+        number: u32,
+        found: Option<RECT>,
+    }
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> i32 {
+        // SAFETY: the search below, alive through the enumeration.
+        let search = unsafe { &mut *(data as *mut Search) };
+        // SAFETY: plain data the call fills; its size set.
+        let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: a monitor Windows enumerates; MONITORINFOEXW starts with a MONITORINFO.
+        let known = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) } != 0;
+        if known && number_of_device(&info.szDevice) == Some(search.number) {
+            search.found = Some(info.monitorInfo.rcWork);
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { number, found: None };
+    // SAFETY: every monitor of the desktop; the callback reads `search` only while this runs.
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), (&raw mut search) as LPARAM) };
+    search.found
 }
 
 /// `width` x `height` scaled down to fit `area`, or unchanged if it fits
@@ -156,12 +249,35 @@ fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
     }
+    set_icon(hwnd);
     // SAFETY: a window this thread just created. The title's procedure is
     // stored before ours can run.
     unsafe {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+    }
+}
+
+/// LinkoArts 0.49.10: the program's own icon (resource 1 of the executable, the LA ARTS logo)
+/// on the title's window, big and small, for its title bar, the taskbar and Alt+Tab. Nothing if
+/// the executable has none.
+fn set_icon(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    // SAFETY: plain queries and loads from this process's own executable; the window is one
+    // this thread just made. The icons stay for the window's life (the process's).
+    unsafe {
+        let exe = GetModuleHandleW(std::ptr::null());
+        // Each at its own size, so that Windows takes the ICO's frame of that size (the 16 and 24
+        // pixel frames are cut to the sign) rather than shrinking the 32; not shared, as a shared
+        // load is cached by resource and could give the other size back.
+        for (which, x, y) in [(wm::ICON_BIG, wm::SM_CXICON, wm::SM_CYICON), (wm::ICON_SMALL, wm::SM_CXSMICON, wm::SM_CYSMICON)] {
+            let (cx, cy) = (wm::GetSystemMetrics(x), wm::GetSystemMetrics(y));
+            let icon = wm::LoadImageW(exe, 1usize as PCWSTR, wm::IMAGE_ICON, cx, cy, wm::LR_DEFAULTCOLOR);
+            if !icon.is_null() {
+                wm::SendMessageW(hwnd, wm::WM_SETICON, which as WPARAM, icon as LPARAM);
+            }
+        }
     }
 }
 
@@ -211,6 +327,16 @@ extern "system" fn window_proc(
         // DefWindowProc asks the parent first and honors its cursor only on TRUE.
         return isize::from(message == wm::WM_SETCURSOR);
     }
+    // LinkoArts 0.49.9: with LARP_KEEP_ACTIVE=1 the title is not told it lost the foreground (our
+    // mouse handler above has seen it and let the cursor go), so a game on a second monitor does
+    // not pause itself while the PC's user works on the first.
+    if keep_active() && swallowed_when_kept(message, wparam) {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Ordering::Relaxed) {
+            tracing::info!("title window: deactivation kept from the title (LARP_KEEP_ACTIVE=1); it does not pause on focus loss");
+        }
+        return 0;
+    }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {
         let title = wm::GetPropW(hwnd, TITLE_PROC);
@@ -226,6 +352,26 @@ extern "system" fn window_proc(
 /// destroyed under the swap chain): the title ends as on a close, with no
 /// `std::process::exit`, whose DLL teardown would run under the frame
 /// generation threads.
+/// `LARP_KEEP_ACTIVE` is 1, on, true or yes.
+fn keep_active() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("LARP_KEEP_ACTIVE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    })
+}
+
+/// The messages that tell a window it lost the foreground or the keyboard: kept from the title
+/// with [`keep_active`]. Activation itself, and everything else, still reaches it.
+fn swallowed_when_kept(message: u32, wparam: WPARAM) -> bool {
+    match message {
+        wm::WM_ACTIVATEAPP => wparam == 0,
+        wm::WM_ACTIVATE => (wparam & 0xFFFF) as u32 == wm::WA_INACTIVE,
+        wm::WM_KILLFOCUS => true,
+        _ => false,
+    }
+}
+
 pub(crate) fn window_gone() {
     end_title("window gone", Box::new(|| {}));
 }
@@ -361,6 +507,51 @@ pub(crate) fn module() -> HleModule {
 
 // Adapted from rinsrevenge's #385. The real shutdown path terminates
 // the process, so only exercise it in a separately filtered test binary.
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    /// LinkoArts 0.49.9: with LARP_KEEP_ACTIVE only the losing of the foreground and of the
+    /// keyboard is kept from the title; activation and other messages pass.
+    #[test]
+    fn only_deactivation_is_kept_from_the_title() {
+        assert!(swallowed_when_kept(wm::WM_ACTIVATEAPP, 0));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATEAPP, 1));
+        assert!(swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_INACTIVE as usize));
+        assert!(swallowed_when_kept(wm::WM_ACTIVATE, (7 << 16) | wm::WA_INACTIVE as usize));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_ACTIVE as usize));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_CLICKACTIVE as usize));
+        assert!(swallowed_when_kept(wm::WM_KILLFOCUS, 0));
+        assert!(!swallowed_when_kept(wm::WM_SETFOCUS, 0));
+        assert!(!swallowed_when_kept(wm::WM_SIZE, 0));
+    }
+
+    /// LinkoArts 0.49.9: LARP_WINDOW_POS and LARP_WINDOW_DISPLAY as written, and a window
+    /// centred in the asked monitor's work area, fitted when it is larger.
+    #[test]
+    fn the_asked_monitor_and_position_are_read_and_the_window_centred_there() {
+        assert_eq!(position("1920,4"), Some((1920, 4)));
+        assert_eq!(position(" -1280 , 0 "), Some((-1280, 0)));
+        assert_eq!(position("1920"), None);
+        assert_eq!(position("a,b"), None);
+        assert_eq!(display_number("2"), Some(2));
+        assert_eq!(display_number(" 1 "), Some(1));
+        assert_eq!(display_number("0"), None);
+        assert_eq!(display_number("two"), None);
+        let name: Vec<u16> = r"\\.\DISPLAY2".encode_utf16().chain([0, 0, 0]).collect();
+        assert_eq!(number_of_device(&name), Some(2));
+        let other: Vec<u16> = "DISPLAY2".encode_utf16().collect();
+        assert_eq!(number_of_device(&other), None);
+        // Display 2 at 1920,4, 1920x1040 of work area; the title asks 3840x2160.
+        let area = RECT { left: 1920, top: 4, right: 3840, bottom: 1044 };
+        let (x, y, w, h) = centred(&area, 3840, 2160);
+        assert!(w <= 1920 && h <= 1040 && (w * 9 - h * 16).abs() <= 16, "{w}x{h}");
+        assert!(x >= 1920 && y >= 4 && x + w <= 3840 && y + h <= 1044, "{x},{y}");
+        // One that fits keeps its size and is centred.
+        assert_eq!(centred(&area, 1280, 720), (1920 + 320, 4 + 160, 1280, 720));
+    }
+}
+
 #[cfg(test)]
 mod close_tests {
     use super::*;

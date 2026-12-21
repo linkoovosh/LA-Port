@@ -3220,22 +3220,92 @@ mod host {
         }
     }
 
-    /// Keys held down while our process has focus, none without it.
+    /// Keys held down while our process has focus, none without it; with `LARP_AUTO_USER` the
+    /// start screen's Enter as well, focused or not ([`auto_start_key`]).
     pub(super) fn keys() -> Vec<KeyState> {
+        let auto = auto_start_key();
         if !focused() {
-            return Vec::new();
+            return key_states(auto.into_iter());
         }
         // Left/right modifier keys only, as devices report them; no mouse buttons (below 0x08).
         let held = (0x08..=0xFE_u8)
             .filter(|vk| !(0x10..=0x12).contains(vk))
             // SAFETY: plain queries.
-            .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0);
-        key_states(held)
+            .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+            .filter(move |&vk| Some(vk) != auto);
+        key_states(held.chain(auto))
+    }
+
+    /// LinkoArts 0.49.10, tests only: with `LARP_AUTO_USER` on, an Enter pressed for the title
+    /// while it is before its world ([`larp_gpu::pipeline::before_the_world`]): its start
+    /// screen (the online and RP profiles' one names the user, «Player», with an account
+    /// switch) passes under the user it names, with no key from the keyboard and no window
+    /// brought to the front (the owner works on the other display; Windows gives a background
+    /// script's window no foreground and our keyboard is read only in it). Off by default.
+    fn auto_start_key() -> Option<u8> {
+        static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        if !auto_user() || !larp_gpu::pipeline::before_the_world() {
+            return None;
+        }
+        let since = STARTED.get_or_init(Instant::now).elapsed();
+        auto_pulse_down(since).then_some(ENTER)
+    }
+
+    const ENTER: u8 = 0x0D;
+    /// One press this long in every period: a tap the title sees as one, again until it goes on.
+    const AUTO_PERIOD: Duration = Duration::from_secs(3);
+    const AUTO_HELD: Duration = Duration::from_millis(200);
+
+    /// Whether the auto key is down `since` its first ask: the first [`AUTO_HELD`] of each
+    /// [`AUTO_PERIOD`], from the first period's end (the screen settled).
+    fn auto_pulse_down(since: Duration) -> bool {
+        let period = AUTO_PERIOD.as_millis();
+        let at = since.as_millis();
+        at >= period && at % period < AUTO_HELD.as_millis()
+    }
+
+    /// `LARP_AUTO_USER` is 1, on, true or yes; logged once when it is.
+    fn auto_user() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = auto_user_from(std::env::var("LARP_AUTO_USER").ok().as_deref());
+            if on {
+                tracing::info!(
+                    "input: LARP_AUTO_USER=1 (tests): Enter given to the title until its world, without the keyboard"
+                );
+            }
+            on
+        })
+    }
+
+    fn auto_user_from(value: Option<&str>) -> bool {
+        value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn auto_user_is_off_unless_asked() {
+            assert!(!auto_user_from(None));
+            assert!(!auto_user_from(Some("")));
+            assert!(!auto_user_from(Some("0")));
+            assert!(auto_user_from(Some("1")));
+            assert!(auto_user_from(Some(" Yes ")));
+        }
+
+        #[test]
+        fn the_auto_key_is_a_tap_every_period_after_the_first() {
+            let ms = Duration::from_millis;
+            assert!(!auto_pulse_down(ms(0)), "not before the screen settles");
+            assert!(!auto_pulse_down(ms(150)));
+            assert!(auto_pulse_down(ms(3000)));
+            assert!(auto_pulse_down(ms(3199)));
+            assert!(!auto_pulse_down(ms(3200)));
+            assert!(!auto_pulse_down(ms(5999)));
+            assert!(auto_pulse_down(ms(6100)));
+        }
 
         #[test]
         fn key_states_preserve_order_and_virtual_keys() {
