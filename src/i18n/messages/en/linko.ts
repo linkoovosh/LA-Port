@@ -54,7 +54,7 @@ export default {
     keptNote: "Online is moving to a launcher of its own, LinkoArts Launcher Online. Until it is out, everything stays here as it was; then “Play with others / RP” on the left will download it.",
     keep: "Keep online here",
     kept: "Online is back in this launcher: the Online page is in the menu on the left. It stays until the online launcher is out.",
-    getOnline: "The page of the online launcher has opened: download LinkoArts-Launcher-Online.exe there and start it. It keeps its own folder and settings beside this launcher's.",
+    getOnline: "LinkoArts-Launcher-Online.exe is downloading in your browser. Put it in a folder of its own (not this launcher's folder, not the game's) and start it from there. It keeps its own settings and saves beside this launcher's.",
     toSp: "Single player: LinkoArts Launcher",
     toSpHint: "LinkoArts Launcher: the stable single-player game with the base mods and the trainer, with saves of its own that the online game's updates do not touch.",
     getSp: "The single-player launcher is not on this PC yet: download LinkoArts-Launcher.exe from the page that opened and start it once.",

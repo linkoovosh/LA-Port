@@ -189,8 +189,14 @@ pub fn online_release() -> Option<String> {
 }
 
 /// The page of a release.
+#[cfg(test)]
 pub fn release_page(tag: &str) -> String {
     format!("{RELEASES}/tag/{tag}")
+}
+
+/// The online launcher's download in its release `tag`: opened in the browser, it downloads.
+pub fn online_download(tag: &str) -> String {
+    format!("{RELEASES}/download/{tag}/{}", crate::brand::ONLINE_ASSET)
 }
 
 /// The newest release of the online launcher's series that has its download.
@@ -675,6 +681,10 @@ fn the_online_launcher_s_release_is_found_once_it_is_out() {
         ])
         .as_deref(),
         Some("launcher-online-v0.1.10")
+    );
+    assert_eq!(
+        online_download("launcher-online-v0.8.41"),
+        "https://github.com/linkoovosh/LA-Port/releases/download/launcher-online-v0.8.41/LinkoArts-Launcher-Online.exe"
     );
     assert_eq!(
         release_page("launcher-online-v0.1.10"),

@@ -1381,8 +1381,10 @@ impl App {
                     json!({ "opened": "program" })
                 }
                 None if brand::SP => match crate::updater::online_release() {
+                    // Its exe straight away (the owner's word of 22 Dec 2026), from L/A Port's
+                    // newest launcher-online release; the window says where to put it.
                     Some(tag) => {
-                        crate::platform::open_url(&crate::updater::release_page(&tag))?;
+                        crate::platform::open_url(&crate::updater::online_download(&tag))?;
                         json!({ "opened": "page" })
                     }
                     None => json!({ "opened": "soon" }),
