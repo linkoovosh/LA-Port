@@ -225,7 +225,14 @@ fn watched() -> (Vec<PathBuf>, Vec<PathBuf>) {
     (folders, files)
 }
 
-type Stamp = Option<(SystemTime, u64)>;
+/// A file's time, length and its bytes' digest. The digest too: two writes of the same length in
+/// one tick of the system clock (some 15 ms on Windows) have the same time, and a change of a
+/// value to another of the same width ("a = 2" to "a = 3") was then never seen (the watcher's
+/// test failed on CI so, 21 Dec 2026). F10's files are a few KB, so reading them costs nothing.
+type Stamp = Option<(SystemTime, u64, u64)>;
+
+/// The largest file whose bytes go into its stamp (F10's are a few KB).
+const STAMP_BYTES: u64 = 1024 * 1024;
 /// Every watched file's stamp.
 type Stamps = HashMap<PathBuf, Stamp>;
 /// A change told: by whom (`game`, `launcher`) and the file.
@@ -233,7 +240,12 @@ type Change = (&'static str, String);
 
 fn stamp(file: &Path) -> Stamp {
     let m = std::fs::metadata(file).ok()?;
-    Some((m.modified().unwrap_or(UNIX_EPOCH), m.len()))
+    let content = if m.len() <= STAMP_BYTES {
+        std::fs::read(file).map(|b| digest(&b)).unwrap_or(0)
+    } else {
+        0
+    };
+    Some((m.modified().unwrap_or(UNIX_EPOCH), m.len(), content))
 }
 
 /// One look: what changed since `last` (the stamps then); folders put in step. Returns the
@@ -372,6 +384,30 @@ mod tests {
         assert!(sync_folders(&f).is_empty());
         // No `.new` file of the launcher's is left.
         assert!(!part(&f[0], "7952987A/settings.ini.launcher.new").exists());
+        let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
+    }
+
+    #[test]
+    fn a_change_of_the_same_length_in_the_same_tick_is_seen() {
+        let f = folders("tick");
+        let file = part(&f[0], S);
+        put(&f[0], S, "a = 2\n");
+        let before = stamp(&file);
+        let time = std::fs::metadata(&file).unwrap().modified().unwrap();
+        put(&f[0], S, "a = 3\n");
+        // The clock's tick: the same time as before, as on Windows for two quick writes.
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        let after = stamp(&file);
+        assert_eq!(after.map(|s| (s.0, s.1)), before.map(|s| (s.0, s.1)));
+        assert_ne!(
+            after, before,
+            "the same time and length, other bytes: a change"
+        );
         let _ = std::fs::remove_dir_all(f[0].parent().unwrap());
     }
 
