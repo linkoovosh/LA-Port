@@ -55,7 +55,7 @@
 <a name="english"></a>
 ## English
 
-**L/A Port** is a ready-to-play GTA VI PC build for Windows. It is based on the open larp and VODKA projects, with our own **LinkoArts Launcher** on top.
+**L/A Port** is a ready-to-play GTA VI PC build for Windows. It is based on the open larp project, with our own **LinkoArts Launcher** on top.
 
 - **Settings for your PC.** The launcher picks resolution, DLSS/FSR and quality from your GPU, CPU and RAM. RTX 20/30 get the lighter DLSS model by default, and one click undoes it.
 - **In-game F10 settings window**: display, resolution, fullscreen, upscaling, quality, controls, mods, with search.
