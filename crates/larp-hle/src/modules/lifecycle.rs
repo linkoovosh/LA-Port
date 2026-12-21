@@ -304,6 +304,16 @@ extern "system" fn window_proc(
         // DefWindowProc asks the parent first and honors its cursor only on TRUE.
         return isize::from(message == wm::WM_SETCURSOR);
     }
+    // LinkoArts 0.49.9: with LARP_KEEP_ACTIVE=1 the title is not told it lost the foreground (our
+    // mouse handler above has seen it and let the cursor go), so a game on a second monitor does
+    // not pause itself while the PC's user works on the first.
+    if keep_active() && swallowed_when_kept(message, wparam) {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Ordering::Relaxed) {
+            tracing::info!("title window: deactivation kept from the title (LARP_KEEP_ACTIVE=1); it does not pause on focus loss");
+        }
+        return 0;
+    }
     // SAFETY: the procedure `hook` stored, called the way the system would.
     unsafe {
         let title = wm::GetPropW(hwnd, TITLE_PROC);
@@ -319,6 +329,26 @@ extern "system" fn window_proc(
 /// destroyed under the swap chain): the title ends as on a close, with no
 /// `std::process::exit`, whose DLL teardown would run under the frame
 /// generation threads.
+/// `LARP_KEEP_ACTIVE` is 1, on, true or yes.
+fn keep_active() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("LARP_KEEP_ACTIVE")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+    })
+}
+
+/// The messages that tell a window it lost the foreground or the keyboard: kept from the title
+/// with [`keep_active`]. Activation itself, and everything else, still reaches it.
+fn swallowed_when_kept(message: u32, wparam: WPARAM) -> bool {
+    match message {
+        wm::WM_ACTIVATEAPP => wparam == 0,
+        wm::WM_ACTIVATE => (wparam & 0xFFFF) as u32 == wm::WA_INACTIVE,
+        wm::WM_KILLFOCUS => true,
+        _ => false,
+    }
+}
+
 pub(crate) fn window_gone() {
     end_title("window gone", Box::new(|| {}));
 }
@@ -457,6 +487,21 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod placement_tests {
     use super::*;
+
+    /// LinkoArts 0.49.9: with LARP_KEEP_ACTIVE only the losing of the foreground and of the
+    /// keyboard is kept from the title; activation and other messages pass.
+    #[test]
+    fn only_deactivation_is_kept_from_the_title() {
+        assert!(swallowed_when_kept(wm::WM_ACTIVATEAPP, 0));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATEAPP, 1));
+        assert!(swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_INACTIVE as usize));
+        assert!(swallowed_when_kept(wm::WM_ACTIVATE, (7 << 16) | wm::WA_INACTIVE as usize));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_ACTIVE as usize));
+        assert!(!swallowed_when_kept(wm::WM_ACTIVATE, wm::WA_CLICKACTIVE as usize));
+        assert!(swallowed_when_kept(wm::WM_KILLFOCUS, 0));
+        assert!(!swallowed_when_kept(wm::WM_SETFOCUS, 0));
+        assert!(!swallowed_when_kept(wm::WM_SIZE, 0));
+    }
 
     /// LinkoArts 0.49.9: LARP_WINDOW_POS and LARP_WINDOW_DISPLAY as written, and a window
     /// centred in the asked monitor's work area, fitted when it is larger.
