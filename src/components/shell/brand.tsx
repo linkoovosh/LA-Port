@@ -4,7 +4,7 @@ import { toast } from "sonner"
 import { t } from "@/i18n"
 import { pawsUnlocked, unlockPaws, useEdition, useTheme } from "@/lib/theme"
 
-/** The LinkoArts mark and the name: "LinkoArts" in the title's face, "Launcher" beside it in the accent's colour ("Online" in the online launcher: brand.rs). */
+/** The LinkoArts mark (the yellow mask with the star, the owner's of 21 Dec 2026) and the name: "LinkoArts" in the title's face, "Launcher" beside it in the accent's colour ("Online" in the online launcher: brand.rs). */
 export function Brand() {
   const theme = useTheme()
   const online = useEdition() === "mp"
@@ -19,7 +19,7 @@ export function Brand() {
   return (
     <div className="flex items-center gap-2">
       <img
-        src="/logo.svg"
+        src="/logo.png"
         alt=""
         onClick={onLogo}
         data-tauri-drag-region="false"
