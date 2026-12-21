@@ -18,13 +18,17 @@ import urllib.request
 from datetime import datetime, timezone
 
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
+# The repository this list is made in: the launcher's and the build's releases are its own
+# (linkoovosh/LA-Port since 21 Dec 2026; linkoovosh/LinkoArts-build keeps its own list for older
+# launchers, from its own releases).
+HOME = os.environ.get("GITHUB_REPOSITORY") or "linkoovosh/LA-Port"
 
 # (id, repo, tag prefix, asset prefix, asset suffix) - as LinkoArts Launcher picks them.
 # mod:kerosene is LinkoArts' Kerosene (our servers, the online mod); mod:kerosene-solo is its
 # author's, which the single-player launcher takes. Menyoo DX12 is all MIT since its 4.x.
 ITEMS = [
-    ("launcher", "linkoovosh/LinkoArts-build", "launcher-v", "LinkoArts-Launcher", ".exe"),
-    ("build", "linkoovosh/LinkoArts-build", "v", "LinkoArts-build", ".zip"),
+    ("launcher", HOME, "launcher-v", "LinkoArts-Launcher", ".exe"),
+    ("build", HOME, "v", "LinkoArts-build", ".zip"),
     ("mod:kerosene-multi", "linkoovosh/Kerosene-multiplayer", "v", "kerosene-multi-", ".zip"),
     ("mod:kerosene", "linkoovosh/Kerosene", "", "Kerosene-", "-larp.zip"),
     ("mod:kerosene-solo", "ACDevkit/Kerosene", "", "Kerosene-", "-larp.zip"),
@@ -117,7 +121,7 @@ def newest(repo, tag_prefix, prefix, suffix, ceiling=None):
         if ceiling and not not_newer(r["tag_name"], ceiling):
             continue
         # The build's tag is v<n>; the launcher's own tags start with launcher-v.
-        if tag_prefix == "v" and repo.endswith("LinkoArts-build") and not r["tag_name"][1:2].isdigit():
+        if tag_prefix == "v" and repo == HOME and not r["tag_name"][1:2].isdigit():
             continue
         for a in r.get("assets", []):
             name = a["name"]
