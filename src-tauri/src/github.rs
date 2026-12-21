@@ -132,9 +132,20 @@ pub(crate) fn releases(max_age: Duration) -> Result<String, String> {
                 error = "not modified, with no list kept"
             )),
         },
+        // The repository is gone or private (404): no list kept stands for it; the caller takes
+        // the MurCHAT mirror's (the move to L/A Port of 21 Dec 2026: an old repository made
+        // private must not leave a launcher on its last list for good).
+        Err(error) if error == GONE => Err(msg!(
+            "GitHub has no repository {repo} (404): it moved or is closed.",
+            repo = crate::brand::REPOSITORY
+        )),
         Err(error) => last.map(|(_, body)| body).ok_or(error),
     }
 }
+
+/// `ask`'s word for a 404 on the repository's releases: the repository is not there (or not
+/// public). Said to the player in their language by `releases`.
+const GONE: &str = "404";
 
 /// GitHub's answer: a list with its ETag, or "not modified" (304) for the ETag sent.
 enum Answer {
@@ -175,8 +186,8 @@ fn ask(etag: Option<&str>) -> Result<Answer, String> {
                 )),
             }
         }
-        // No releases page at all: an empty list, not a failure.
-        Err(ureq::Error::Status(404, _)) => Ok(Answer::List("[]".into(), None)),
+        // No repository there (moved, made private): a failure, so that the mirror is asked.
+        Err(ureq::Error::Status(404, _)) => Err(GONE.to_owned()),
         Err(ureq::Error::Status(code @ (403 | 429), response)) => {
             let at = now();
             let used_up = response.header("x-ratelimit-remaining") == Some("0");

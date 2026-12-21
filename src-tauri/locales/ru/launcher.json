@@ -190,6 +190,7 @@
   "A test build: the game can crash. Save your open work before you play.": "Сборка тестовая: игра может вылететь. Перед игрой сохраните открытую работу.",
   "Downloading LinkoArts build": "Скачивание LinkoArts build",
   "GitHub could not be reached: {error}.": "Не удалось связаться с GitHub: {error}.",
+  "GitHub has no repository {repo} (404): it moved or is closed.": "На GitHub нет репозитория {repo} (404): он переехал или закрыт.",
   "GitHub sent something unreadable: {error}.": "GitHub вернул нечитаемый ответ: {error}.",
   "No release of LinkoArts build has a download yet.": "Ни в одном выпуске LinkoArts build пока нет файла для скачивания.",
   "The build ZIP unpacks to more than this launcher accepts.": "ZIP со сборкой после распаковки больше, чем принимает запускатель.",
