@@ -1,27 +1,70 @@
-<p align="center"><img src="assets/linkoarts-icon.png" width="220" alt="L/A Port"></p>
+<p align="center"><img src="assets/linkoarts-icon.png" width="200" alt="L/A Port"></p>
 
-# L/A Port
+<h1 align="center">L/A Port</h1>
 
-Сборка GTA VI для ПК на основе **larp + VODKA** и свой лаунчер. Без файлов игры.
+<p align="center"><b>GTA VI на ПК — сборка LinkoArts на основе larp + VODKA и свой лаунчер</b><br>
+<a href="../../releases/latest">Скачать</a> · <a href="#english">English</a></p>
 
-- **Настройки под ваш ПК** автоматически: RTX 20/30/40, 16–32 ГБ ОЗУ
-- **Окно настроек F10**: разрешение, полноэкранный режим, качество
-- **Моды в один клик**: Kerosene, Menyoo, ViceMon, Modmee
-- **Онлайн и РП-сервер** через MurCHAT
-- Цель серии 0.49: **30–40 стабильных fps на RTX 30**
+<p align="center"><img src="shots/1.png" width="80%"></p>
 
-## Как установить
+## Что это
+
+**L/A Port** — готовая к игре сборка порта GTA VI для Windows. Её основа — открытые проекты larp и VODKA, а сверху наш **LinkoArts Launcher**. Лаунчер ставит и обновляет сборку, сам подбирает настройки под ваш ПК и в один клик ставит моды. Файлов игры здесь нет: нужна ваша собственная копия.
+
+## Возможности
+
+- **Настройки под ваш ПК.** При первом запуске лаунчер смотрит на видеокарту, процессор и память и выбирает разрешение, DLSS/FSR и качество. На RTX 20/30 по умолчанию стоит облегчённая модель DLSS. Кнопка «Вернуть как было» отменяет рекомендацию.
+- **Окно настроек F10 прямо в игре:** экран, разрешение и полноэкранный режим, апскейлинг (DLSS/FSR), качество, управление, моды. Есть поиск по настройкам.
+- **Моды в один клик:** Kerosene, Menyoo, ViceMon, Modmee. Версии проверены со сборкой, обновления приходят через лаунчер.
+- **Онлайн и РП-сервер** через MurCHAT: работы, свой персонаж, дома, метки мест на карте.
+- **Защита памяти на ПК с 16 ГБ ОЗУ:** сборка следит за памятью и предупреждает до вылета.
+- **Обновления** приходят автоматически; если GitHub недоступен, их раздаёт зеркало.
+
+## Цель серии 0.49
+
+**30–40 стабильных fps на RTX 30** (эталон: RTX 3060 + i5-11400F, 1080p) без генерации кадров. Потом RTX 20 и GTX 10.
+
+## Установка
+
 1. Скачайте `LinkoArts-Launcher.exe` из [последнего выпуска](../../releases/latest).
-2. Запустите, укажите папку с вашей копией игры — лаунчер сам скачает сборку и подберёт настройки.
-3. Играйте. Настройки в игре — клавиша **F10**.
+2. Запустите его и укажите папку с вашей копией игры.
+3. Лаунчер скачает сборку, подберёт настройки и запустит игру. Настройки в игре — клавиша **F10**.
+
+В выпуске лежит и `LinkoArts-build.zip`: та же сборка для установки вручную.
+
+**Системные требования:** Windows 10/11 x64, видеокарта NVIDIA RTX 20 и новее (лучше всего RTX 30/40), 16 ГБ ОЗУ (лучше 32), SSD.
+
+## Снимки
+
+| Окно настроек F10 | Поиск по настройкам |
+|---|---|
+| <img src="shots/f10-screen.png"> | <img src="shots/f10-dlss.png"> |
+| **Моды в F10** | **Лаунчер** |
+| <img src="shots/f10-linkomods.png"> | <img src="shots/launcher.png"> |
+| **Моды в один клик** | **Игра** |
+| <img src="shots/launcher-mods.png"> | <img src="shots/3.png"> |
+| <img src="shots/2.png"> | <img src="shots/4.png"> |
+| <img src="shots/5.png"> | <img src="shots/6.png"> |
+
+## Сообщество
+
+Новости, помощь и онлайн — в **MurCHAT**. Журнал вылета лаунчер отправляет нам в один клик: по таким отчётам мы и чиним.
 
 ---
 
-**English.** A GTA VI PC build on larp + VODKA with its own launcher: auto settings for your PC, an F10 settings window, one-click mods (Kerosene, Menyoo, ViceMon, Modmee), online and RP via MurCHAT. Goal of 0.49: stable 30–40 fps on RTX 30. No game files — bring your own copy.
+<a name="english"></a>
+## English
 
-Install: download `LinkoArts-Launcher.exe` from the [latest release](../../releases/latest), run it, point it at your game folder.
+**L/A Port** is a ready-to-play GTA VI PC build for Windows. It is based on the open larp and VODKA projects, with our own **LinkoArts Launcher** on top.
 
-## Screenshots
-<img src="shots/1.png" width="49%"> <img src="shots/2.png" width="49%">
-<img src="shots/3.png" width="49%"> <img src="shots/4.png" width="49%">
-<img src="shots/5.png" width="49%"> <img src="shots/6.png" width="49%">
+- **Settings for your PC.** The launcher picks resolution, DLSS/FSR and quality from your GPU, CPU and RAM. RTX 20/30 get the lighter DLSS model by default, and one click undoes it.
+- **In-game F10 settings window**: display, resolution, fullscreen, upscaling, quality, controls, mods, with search.
+- **One-click mods**: Kerosene, Menyoo, ViceMon, Modmee, version-checked against the build.
+- **Online and an RP server** via MurCHAT.
+- **Memory guard** for 16 GB PCs, automatic updates and an update mirror.
+
+**Install:** download `LinkoArts-Launcher.exe` from the [latest release](../../releases/latest), run it, point it at your own game folder. **No game files are included.**
+
+**Requirements:** Windows 10/11 x64, NVIDIA RTX 20 or newer (RTX 30/40 recommended), 16 GB RAM (32 GB recommended), SSD.
+
+**Goal of the 0.49 series:** stable 30–40 fps on RTX 30 (RTX 3060 + i5-11400F, 1080p), native, without frame generation.
