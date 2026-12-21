@@ -33,12 +33,10 @@ ITEMS = [
     ("mod:kerosene", "linkoovosh/Kerosene", "", "Kerosene-", "-larp.zip"),
     ("mod:kerosene-solo", "ACDevkit/Kerosene", "", "Kerosene-", "-larp.zip"),
     ("mod:vise", "letilav0/VISE", "", "VISE-Runner-Bundle-", "-windows-x64.zip"),
-    ("mod:modmee", "Modmee/modmee-character-editor", "", "ModmeeCharacterEditor-", ".zip"),
-    ("mod:protagonist-swap", "Sweet-Victory/protagonist-swap-mod", "", "ProtagonistSwapMod-", ".zip"),
-    # Since 1.1.0 a ZIP (ViceMon-v<version>-win64.zip); the launcher takes only that.
-    ("mod:vicemon", "PEVsufferer/ViceMon", "", "ViceMon-", "-win64.zip"),
     ("mod:menyoo", "joeplenty/menyoo-dx12", "", "Menyoo-DX12-", "-Windows-x64.zip"),
-    ("mod:meritline", "iamdopamine/Meritline", "", "Achievements", ".dll"),
+    # Not mirrored, so that every copy comes from its author's own release page with its license
+    # and source (GPL-3.0 §6, MIT notice): ViceMon, Modmee, Protagonist Swap (GPL-3.0) and
+    # Meritline (a bare DLL without its notice files). The launcher takes them from GitHub only.
 ]
 
 
