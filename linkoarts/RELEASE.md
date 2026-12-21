@@ -7,6 +7,7 @@
 >   bottoms and shoes and new players get into the world.
 > - RP places on the map are named («Hospital», «Hotel», the server's names): the game's text labels look up our words for
 >   the online mod's marks.
+> - The welcome window closes by itself once the online mod no longer waits for it, and the mod's plates stay on screen.
 
 > **0.49.8: the game's own monitor in F10, and one crash guarded.**
 > - F10 → Resolution lists the sizes of the monitor the game's window is on (the primary one before the window
@@ -679,6 +680,7 @@
 > - Редактор персонажа РП, шаг «Одежда»: выбранный «Образ N» считается полным комплектом — «Далее» больше не требует
 >   верх, низ и обувь, и новый игрок попадает в мир.
 > - Места РП на карте подписаны («Больница», «Отель», названия с сервера): игра берёт для меток онлайн-мода наши слова.
+> - Окно приветствия закрывается само, как только онлайн-мод его больше не ждёт, и плашки мода не прячутся.
 
 > **0.49.8: монитор игры в F10 и защита от одного вылета.**
 > - F10 → «Разрешение» показывает размеры того монитора, где стоит окно игры (до появления окна — основного): игра на
