@@ -6,6 +6,12 @@ LinkoArts Launcher starts from VILauncher 1.2.2. VILauncher's own history is in
 [its changelog](https://github.com/dazacode/vilauncher/blob/main/CHANGELOG.md); what was changed
 from it is in [CHANGES.md](CHANGES.md).
 
+## 0.8.37
+
+- **Лицензии модов ставятся вместе с модами.** Файлы лицензий и уведомлений из архива каждого мода (LICENSE, NOTICE, THIRD_PARTY…) теперь ставятся в билд вместе с ним, в `mods\licenses\<мод>\`: у ViceMon — GPL-3.0 и уведомление Dear ImGui (MIT), у Modmee, Protagonist Swap и Kerosene — их файлы. Если мод — отдельный файл выпуска (Meritline), берутся файлы лицензий того же выпуска; если в архиве их нет (VISE) — LICENSE из репозитория автора на теге выпуска. Уже установленные моды переставятся сами перед ближайшим запуском.
+- **Авторы на карточках модов.** На каждой карточке: «ViceMon — автор PEVsufferer» со ссылкой на репозиторий автора.
+- **«Благодарности и лицензии»** в Настройках → «О программе» и в README: VODKA (skuza), larp (LarpCity), VIctory (Marvisak), VI-Ultrawide (outcome), VILauncher и все моды с авторами и лицензиями.
+
 ## 0.8.36
 
 - **Переезд на новый репозиторий L/A Port** ([linkoovosh/LA-Port](https://github.com/linkoovosh/LA-Port)). Обновления лаунчера, сборки, канал одиночного лаунчера, ссылки в окне и отчёты теперь идут оттуда. Установленная сборка, сохранения, моды и настройки остаются на месте, ничего не перекачивается заново. Старый репозиторий linkoovosh/LinkoArts-build остаётся: через него старые лаунчеры получают это обновление.

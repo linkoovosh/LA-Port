@@ -104,6 +104,10 @@ pub(crate) struct ModDef {
     ini: &'static [(&'static str, &'static str, &'static str)],
     /// Whether it opens its menu on F5, which the build also uses (on-foot mode).
     pub frees_f5: bool,
+    /// Its author (GitHub account), and their repository of it: the card says "<mod> by
+    /// <author>" with that link (ViceMon's author asked for it, issue #128 of 12 Dec 2026).
+    pub author: &'static str,
+    pub author_url: &'static str,
 }
 
 /// The catalogue, in the order the Mods tab shows it.
@@ -141,6 +145,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &["menyoo"],
         ini: &[],
         frees_f5: false,
+        author: "Satanas1275",
+        author_url: "https://github.com/Satanas1275/Kerosene-multiplayer",
     },
     ModDef {
         id: "kerosene",
@@ -165,6 +171,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &["menyoo"],
         ini: &[],
         frees_f5: true,
+        author: "ACDevkit",
+        author_url: "https://github.com/ACDevkit/Kerosene",
     },
     ModDef {
         id: "vise",
@@ -191,6 +199,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &[],
         ini: &[],
         frees_f5: false,
+        author: "letilav0",
+        author_url: "https://github.com/letilav0/VISE",
     },
     ModDef {
         id: "modmee",
@@ -216,6 +226,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &[],
         ini: &[],
         frees_f5: true,
+        author: "Modmee",
+        author_url: "https://github.com/Modmee/modmee-character-editor",
     },
     ModDef {
         id: "protagonist-swap",
@@ -237,6 +249,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &[],
         ini: &[],
         frees_f5: true,
+        author: "Sweet-Victory",
+        author_url: "https://github.com/Sweet-Victory/protagonist-swap-mod",
     },
     ModDef {
         id: "vicemon",
@@ -260,6 +274,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &[],
         ini: &[],
         frees_f5: false,
+        author: "PEVsufferer",
+        author_url: "https://github.com/PEVsufferer/ViceMon",
     },
     ModDef {
         id: "menyoo",
@@ -293,6 +309,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         // It opens on F7, which turns first person on and off in the build.
         ini: &[("mods/menyooStuff/menyooConfig.ini", "open_key", "F3")],
         frees_f5: false,
+        author: "joeplenty",
+        author_url: "https://github.com/joeplenty/menyoo-dx12",
     },
     ModDef {
         id: "meritline",
@@ -313,6 +331,8 @@ pub(crate) const CATALOGUE: &[ModDef] = &[
         conflicts: &[],
         ini: &[],
         frees_f5: false,
+        author: "iamdopamine",
+        author_url: "https://github.com/iamdopamine/Meritline",
     },
 ];
 
@@ -392,6 +412,8 @@ pub(crate) fn community_def(
         conflicts: &[],
         ini: &[],
         frees_f5: false,
+        author: leak(repo.split('/').next().unwrap_or_default().to_owned()),
+        author_url: leak(format!("https://github.com/{repo}")),
     }));
     defs.push(def);
     def
@@ -491,12 +513,70 @@ struct Record {
 }
 
 /// The launcher's way of taking a mod from its file, counted up when it takes more: 1, Modmee's
-/// .txt files (14 Dec 2026: "Any person" was empty, its list left out).
+/// .txt files (14 Dec 2026: "Any person" was empty, its list left out); then every mod's licence
+/// and notice files in `mods/licenses/<id>/` (0.8.37: ViceMon's author, issue #128 — GPL-3.0 and
+/// Dear ImGui's MIT notice must go with every copy).
 fn take_revision(id: &str) -> u32 {
     match id {
-        "modmee" => 1,
-        _ => 0,
+        "modmee" => 2,
+        _ => 1,
     }
+}
+
+/// Where a mod's licence and notice files go, in the build and the launcher's copy of the mod.
+fn licences_dir(id: &str) -> String {
+    format!("mods/licenses/{id}")
+}
+
+/// Whether a file of a mod's ZIP or release is a licence or a notice: LICENSE, LICENCE, COPYING,
+/// NOTICE, THIRD_PARTY / THIRD-PARTY, OFL (fonts' licence), as text or none.
+fn is_licence_name(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let text = matches!(
+        extension(&file).as_str(),
+        "" | "txt" | "md" | "rtf" | "html"
+    );
+    // `LICENSE` has no dot; `LICENSE-MinHook.txt` and `OFL-Oswald.txt` have one.
+    let stem = if file.contains('.') && !extension(&file).is_empty() {
+        file.rsplit_once('.')
+            .map_or(file.as_str(), |(stem, _)| stem)
+    } else {
+        file.as_str()
+    };
+    text && [
+        "license",
+        "licence",
+        "copying",
+        "notice",
+        "third_party",
+        "third-party",
+        "thirdparty",
+        "ofl",
+    ]
+    .iter()
+    .any(|word| stem.starts_with(word))
+}
+
+/// The licence and notice files of a mod's ZIP, each into `mods/licenses/<id>/` by its name (a
+/// second of the same name gets its folder's name before it): (where it goes; the ZIP path).
+fn licence_plan(id: &str, names: &[String]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut taken = BTreeSet::new();
+    let mut found: Vec<&String> = names.iter().filter(|n| is_licence_name(n)).collect();
+    found.sort_by_key(|n| (n.matches('/').count(), n.to_ascii_lowercase()));
+    for n in found {
+        let file = n.rsplit('/').next().unwrap_or(n);
+        let mut name = file.to_owned();
+        if !taken.insert(name.to_ascii_lowercase()) {
+            let folder = n.rsplit('/').nth(1).unwrap_or("more");
+            name = format!("{folder}-{file}");
+            if !taken.insert(name.to_ascii_lowercase()) {
+                continue;
+            }
+        }
+        out.push((format!("{}/{name}", licences_dir(id)), n.clone()));
+    }
+    out
 }
 
 fn record(id: &str) -> Option<Record> {
@@ -562,6 +642,11 @@ struct Found {
     sha256: Option<String>,
     /// Its name in the MurCHAT mirror's list (`mod:<name>`); empty: the mod's id.
     mirror: String,
+    /// The repository it comes from (`owner/name`): its LICENSE at `tag` when the file has none.
+    repo: String,
+    /// The release's licence and notice files beside the mod's own (Meritline's LICENSE-MinHook,
+    /// OFL-...): name, address, size.
+    licences: Vec<(String, String, u64)>,
 }
 
 fn agent() -> ureq::Agent {
@@ -629,6 +714,13 @@ fn pick_within(def: &ModDef, releases: Vec<ApiRelease>, ceiling: Option<&str>) -
                     url: asset.browser_download_url,
                     sha256,
                     mirror: String::new(),
+                    repo: String::new(),
+                    licences: assets
+                        .iter()
+                        .filter(|a| is_licence_name(&a.name) && a.size <= MAX_LICENCE)
+                        .filter(|a| clean(&a.name).is_some_and(|n| !n.contains('/')))
+                        .map(|a| (a.name.clone(), a.browser_download_url.clone(), a.size))
+                        .collect(),
                 },
             ))
         })
@@ -670,12 +762,15 @@ fn look_up(def: &ModDef) -> Result<Found, String> {
                     url: String::new(),
                     sha256: Some(item.sha256),
                     mirror: String::new(),
+                    repo: String::new(),
+                    licences: Vec::new(),
                 })
             }
             _ => Err(error),
         },
     }?;
     found.mirror = format!("mod:{name}");
+    found.repo = repo.to_owned();
     Ok(found)
 }
 
@@ -1130,13 +1225,15 @@ fn unpack(def: &ModDef, found: &Found, bytes: &[u8], to: &Path) -> Result<Vec<St
                 names.push(name);
             }
         }
-        let wanted = plan(def, &names);
+        let mut wanted = plan(def, &names);
         if wanted.is_empty() {
             return Err(msg!(
                 "{asset} does not hold the files the launcher installs from it.",
                 asset = found.asset
             ));
         }
+        // Its licence and notice files go with it (GPL-3.0 §4/§6, MIT: with every copy).
+        wanted.extend(licence_plan(def.id, &names));
         let mut total = 0u64;
         for (rel, name) in wanted {
             let mut entry = zip
@@ -1211,13 +1308,16 @@ fn install_now(def: &ModDef) -> Result<(), String> {
     let fresh = dir.join("files.new");
     let _ = std::fs::remove_dir_all(&fresh);
     std::fs::create_dir_all(&fresh).map_err(|error| error.to_string())?;
-    let files = match unpack(def, &found, &bytes, &fresh) {
+    let mut files = match unpack(def, &found, &bytes, &fresh) {
         Ok(files) => files,
         Err(error) => {
             let _ = std::fs::remove_dir_all(&fresh);
             return Err(error);
         }
     };
+    files.extend(fetch_licences(def.id, &found, &files, &fresh));
+    files.sort();
+    files.dedup();
     // The player's settings of the version before stay.
     let old = files_dir(def.id);
     for rel in files.iter().filter(|r| is_setting(r)) {
@@ -1244,6 +1344,56 @@ fn install_now(def: &ModDef) -> Result<(), String> {
         serde_json::to_string_pretty(&record).unwrap_or_default(),
     )
     .map_err(|error| error.to_string())
+}
+
+/// The largest licence or notice file taken from a release or a repository.
+const MAX_LICENCE: u64 = 1024 * 1024;
+
+/// A small text file from GitHub (a licence): none when it cannot be had or is too big.
+fn fetch_small(url: &str) -> Option<Vec<u8>> {
+    let response = agent().get(url).call().ok()?;
+    let mut data = Vec::new();
+    response
+        .into_reader()
+        .take(MAX_LICENCE + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    (!data.is_empty() && data.len() as u64 <= MAX_LICENCE).then_some(data)
+}
+
+/// The mod's licence files that are not in its own file, into `to`: the release's (Meritline's
+/// beside its .dll), else, when the mod brought none at all, its repository's LICENSE at the
+/// release's tag (VISE's bundle has none). Returns them as `mods/licenses/<id>/...`. Nothing is
+/// a failure here: the mod is installed either way, and the next update tries again.
+fn fetch_licences(id: &str, found: &Found, files: &[String], to: &Path) -> Vec<String> {
+    let put = |name: &str, data: &[u8]| -> Option<String> {
+        let rel = format!("{}/{name}", licences_dir(id));
+        let path = to.join(&rel);
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        std::fs::write(&path, data).ok()?;
+        Some(rel)
+    };
+    let mut got: Vec<String> = found
+        .licences
+        .iter()
+        .filter(|(_, _, size)| *size <= MAX_LICENCE)
+        .filter_map(|(name, url, _)| put(name, &fetch_small(url)?))
+        .collect();
+    let prefix = format!("{}/", licences_dir(id));
+    let has_one = files.iter().chain(&got).any(|f| f.starts_with(&prefix));
+    if !has_one && !found.repo.is_empty() && !found.tag.is_empty() {
+        for name in ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"] {
+            let url = format!(
+                "https://raw.githubusercontent.com/{}/{}/{name}",
+                found.repo, found.tag
+            );
+            if let Some(rel) = fetch_small(&url).and_then(|data| put(name, &data)) {
+                got.push(rel);
+                break;
+            }
+        }
+    }
+    got
 }
 
 /// Installs (or updates) a mod and those it needs in the background, and turns them on.
@@ -2942,6 +3092,8 @@ pub(crate) fn fetch_our_modmee() -> Option<String> {
         ),
         sha256: Some(ours.sha256.to_owned()),
         mirror: String::new(),
+        repo: String::new(),
+        licences: Vec::new(),
     };
     let bytes = match download("modmee-linkoarts", &found) {
         Ok(bytes) => bytes,
@@ -3754,6 +3906,8 @@ pub(crate) fn view() -> Value {
                 "name": def.name,
                 "source": def.source,
                 "licence": def.licence,
+                "author": def.author,
+                "author_url": def.author_url,
                 "requires": def.requires,
                 "network": def.network,
                 "installed": rec.as_ref().map(|r| r.tag.clone()),
@@ -3815,6 +3969,79 @@ pub(crate) fn community_state(id: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_mods_licence_and_notice_files_go_with_it() {
+        for yes in [
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+            "licenses/THIRD-PARTY.txt",
+            "Licenses/NOTICE-Z-ROX.md",
+            "LICENSE-MinHook.txt",
+            "OFL-Oswald.txt",
+            "COPYING",
+            "Licence.txt",
+        ] {
+            assert!(is_licence_name(yes), "{yes}");
+        }
+        for no in [
+            "ViceMon.asi",
+            "licensed.dll",
+            "notice.exe",
+            "mods/Kerosene/settings.ini",
+            "README.md",
+        ] {
+            assert!(!is_licence_name(no), "{no}");
+        }
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        // ViceMon 1.2.0's ZIP (issue #128): its GPL-3.0 and Dear ImGui's notice.
+        let vicemon = licence_plan(
+            "vicemon",
+            &names(&["ViceMon.asi", "LICENSE", "THIRD_PARTY_NOTICES.md"]),
+        );
+        assert_eq!(
+            vicemon,
+            [
+                (
+                    "mods/licenses/vicemon/LICENSE".to_owned(),
+                    "LICENSE".to_owned()
+                ),
+                (
+                    "mods/licenses/vicemon/THIRD_PARTY_NOTICES.md".to_owned(),
+                    "THIRD_PARTY_NOTICES.md".to_owned()
+                ),
+            ]
+        );
+        // Two of the same name: the second gets its folder's name.
+        let two = licence_plan("x", &names(&["LICENSE", "sub/LICENSE"]));
+        assert_eq!(two[1].0, "mods/licenses/x/sub-LICENSE");
+        // ViceMon's recipe plus its licences, from the ZIP's names.
+        let vm = find("vicemon").unwrap();
+        let all = names(&["ViceMon.asi", "LICENSE", "THIRD_PARTY_NOTICES.md"]);
+        let mut wanted = plan(vm, &all);
+        wanted.extend(licence_plan(vm.id, &all));
+        let to: Vec<&str> = wanted.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(
+            to,
+            [
+                "mods/ViceMon.asi",
+                "mods/licenses/vicemon/LICENSE",
+                "mods/licenses/vicemon/THIRD_PARTY_NOTICES.md"
+            ]
+        );
+        // Every mod of the catalogue names its author and their repository.
+        for def in CATALOGUE {
+            assert!(
+                !def.author.is_empty() && def.author_url.starts_with("https://github.com/"),
+                "{}",
+                def.id
+            );
+        }
+        assert_eq!(
+            find("vicemon").unwrap().author_url,
+            "https://github.com/PEVsufferer/ViceMon"
+        );
+    }
 
     #[test]
     fn kerosene_is_its_authors_in_single_player_and_ours_with_online() {
@@ -4986,7 +5213,9 @@ mod tests {
             serde_json::from_str(r#"{"tag":"v0.31.21","asset":"a","sha256":"b","files":[]}"#)
                 .unwrap();
         assert!(old.take < take_revision("modmee"));
-        assert_eq!(take_revision("vise"), 0);
+        // 0.8.37 counts every mod up once more: their licence files (issue #128).
+        assert_eq!(take_revision("vise"), 1);
+        assert_eq!(take_revision("modmee"), 2);
     }
 
     #[test]

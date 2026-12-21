@@ -478,6 +478,9 @@ export interface ModView {
   installed: string | null
   /** The newest release, once GitHub was asked. */
   latest: string | null
+  /** Its author (GitHub account) and their repository of it: "<mod> by <author>" on the card. */
+  author?: string
+  author_url?: string
   /** Whether the newest releases were looked up: a mod with none then could not be. */
   checked?: boolean
   enabled: boolean

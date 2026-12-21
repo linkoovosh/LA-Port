@@ -95,12 +95,33 @@ pnpm ci:check                  # те же проверки, что в CI
 
 LinkoArts Launcher — форк [VILauncher](https://github.com/dazacode/vilauncher) 1.2.2 команды VIPortLive, сделанный с разрешения его автора. VILauncher, в свою очередь, — форк [Mandyhub](https://github.com/TheGameOnAddict/mandyhub-sinkfinger) от Zettrox. VILauncher умеет вести много проектов сообщества; здесь он урезан до одного билда и дополнен его режимами. Что именно изменено — в [CHANGES.md](CHANGES.md).
 
-## Благодарности
+## Благодарности и лицензии
+
+Билд и лаунчер стоят на работе этих людей:
+
+- [VODKA](https://github.com/skuza-oss/vodka) — skuza: основа билда, GPL-3.0-or-later
+- [larp (LarpCity)](https://github.com/larpcity/larp) — LarpCity: основа, из которой выросла VODKA, GPL-3.0-or-later
+- [VIctory](https://github.com/Marvisak/VIctory) — Marvisak и участники; VIctory-NVIDIA — trustno1-coder
+- VI-Ultrawide — outcome: поддержка широких экранов
+
+Моды, которые ставит лаунчер, — их авторов. Лаунчер берёт их с GitHub авторов, под их лицензиями. Файлы лицензий и уведомлений каждого мода (LICENSE, NOTICE, THIRD_PARTY…) ставятся вместе с ним, в `mods\licenses\<мод>\` билда. Если в архиве мода их нет, берётся LICENSE из репозитория автора на теге выпуска.
+
+| Мод | Автор | Лицензия |
+|---|---|---|
+| [Kerosene Multi](https://github.com/Satanas1275/Kerosene-multiplayer) | Satanas1275 | CC BY-NC-SA 4.0 (только некоммерческое использование) |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | ACDevkit | MIT |
+| [VISE](https://github.com/letilav0/VISE) | letilav0 | MIT |
+| [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) | Modmee | GPL-3.0 |
+| [Protagonist Swap](https://github.com/Sweet-Victory/protagonist-swap-mod) | Sweet-Victory | GPL-3.0 |
+| [ViceMon](https://github.com/PEVsufferer/ViceMon) | PEVsufferer | GPL-3.0; внутри Dear ImGui (MIT) |
+| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | MIT |
+| [Meritline](https://github.com/iamdopamine/Meritline) | iamdopamine | MIT |
+
+Лаунчер:
 
 - VILauncher — команда VIPortLive; редизайн — ellion369; порт на macOS — Dolo22; поддержка Linux — karrot0
 - Mandyhub — Zettrox и участники; выбор сохранений, контрольные точки и отслеживание сборок — TheGameOnAddict
 - Русский перевод VILauncher — Le-Maxime
-- VIctory — Marvisak и участники; VIctory-NVIDIA — trustno1-coder
 - Шрифты: Inter и Schibsted Grotesk (SIL Open Font License), Yellowtail (Apache License 2.0), через Fontsource
 
 ## Лицензия
@@ -116,3 +137,5 @@ LinkoArts Launcher installs, updates and starts [LinkoArts build](https://github
 **No game is included**, and none is downloaded. The build is test software: it can crash, and the frame rates shown are its author's measurements on one PC. The exe is not code-signed; compare its SHA-256 with the release page.
 
 It is a fork of [VILauncher](https://github.com/dazacode/vilauncher) 1.2.2 by the VIPortLive team, made with its author's permission, which is itself a fork of [Mandyhub](https://github.com/TheGameOnAddict/mandyhub-sinkfinger) by Zettrox. What was changed is listed in [CHANGES.md](CHANGES.md). Licence: GPL-3.0-or-later. Legal notice: [LEGAL.md](LEGAL.md).
+
+**Thanks and licences.** The build stands on [VODKA](https://github.com/skuza-oss/vodka) by skuza (GPL-3.0-or-later), a fork of [larp (LarpCity)](https://github.com/larpcity/larp), which grew from [VIctory](https://github.com/Marvisak/VIctory) by Marvisak; VI-Ultrawide by outcome. The mods the launcher installs are their authors' and come from their GitHub under their licences: Kerosene Multi by Satanas1275 (CC BY-NC-SA 4.0), Kerosene by ACDevkit (MIT), VISE by letilav0 (MIT), Modmee Character Editor by Modmee (GPL-3.0), Protagonist Swap by Sweet-Victory (GPL-3.0), ViceMon by PEVsufferer (GPL-3.0, with Dear ImGui, MIT), Menyoo DX12 by joeplenty (MIT), Meritline by iamdopamine (MIT). Each mod's licence and notice files are installed with it, in the build's `mods\licenses\<mod>\`.

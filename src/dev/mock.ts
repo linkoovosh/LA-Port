@@ -228,6 +228,7 @@ const changed = () => listeners.forEach((l) => l())
 function MOCK_MODS(some: boolean): ModView[] {
   const mod = (id: string, name: string, source: string, licence: string, requires: string[], network: boolean, installed: string | null, latest: string): ModView => ({
     id, name, source, licence, requires, network, installed, latest, checked: true, enabled: installed !== null, busy: false, error: null,
+    author: /github\.com\/([^/]+)/.exec(source)?.[1], author_url: source,
   })
   // ?soloMods: the single-player launcher's page as 0.8.34 shows it: no online mod, the versions of 20 Dec 2026
   // (VISE with an update, ViceMon not looked up).

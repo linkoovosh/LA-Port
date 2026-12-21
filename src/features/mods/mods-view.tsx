@@ -113,6 +113,13 @@ function ModCard({ mod, picture, names, act }: { mod: ModView; picture: string |
             {newest && <span className="rounded-full bg-ok/15 px-2 py-0.5 text-caption font-medium text-ok">{t("mods.card.newest")}</span>}
             {update && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-caption font-medium text-accent-fg">{t("mods.card.newer", { tag: update })}</span>}
           </h2>
+          {mod.author && (
+            <p className="text-secondary text-fg-3">
+              <button type="button" className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => void openUrl(mod.author_url ?? mod.source)}>
+                {t("mods.card.by", { name: mod.name, author: mod.author })}
+              </button>
+            </p>
+          )}
           <p className="text-secondary text-fg-2">{t(`mods.items.${id}.what`)}</p>
           <p className="text-secondary text-fg-3">{t(`mods.items.${id}.keys`)}</p>
           <p className="text-secondary text-fg-3">{t(`mods.items.${id}.note`)}</p>

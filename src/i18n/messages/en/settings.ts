@@ -225,6 +225,21 @@ export default {
     legal: "Legal notice",
     legalHint: "You provide your own copy of the game, and you are responsible for what you install and run. LinkoArts Launcher only manages the build.",
   },
+  credits: {
+    title: "Thanks and licences",
+    description: "LinkoArts build and this launcher stand on the work of these people; the mods are theirs and come from their GitHub under their licences. Each mod's licence and notice files are installed with it, in the build's mods\\licenses folder.",
+    by: "{name} by {author}",
+    licenced: "{what} · {licence}",
+    what: {
+      vodka: "The build's base",
+      larp: "The base VODKA grew from",
+      victory: "Where larp grew from",
+      ultrawide: "Ultrawide support",
+      launcher: "The launcher this one grew from",
+      mod: "A mod the launcher installs",
+      modImgui: "A mod the launcher installs (with Dear ImGui, MIT)",
+    },
+  },
   cleanup: {
     title: "Clearing",
     description: "The build keeps a cache so later starts are faster. Clearing frees space and helps when the cache is damaged: after a crash, an antivirus or a full drive. Saves are never deleted.",
