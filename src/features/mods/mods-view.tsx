@@ -12,6 +12,7 @@ import { run } from "@/lib/store"
 import type { ModsView as Mods, ModView } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { MurchatPanel, ReportsPanel } from "./murchat-panel"
+import { PanelWrap } from "./panel-wrap"
 import { ServerPanel } from "./server-panel"
 import { OnlineSetup } from "./online-setup"
 import { ModPicture, PortwatchCatalog, repoOf, usePortwatch } from "./catalog"
@@ -221,15 +222,8 @@ function MultiPanel({ mods, onChange, bare = false }: { mods: Mods; onChange: (v
   const stateText = status
     ? ({ off: t("mods.multi.status.off"), connecting: t("mods.multi.status.connecting"), connected: t("mods.multi.status.connected"), error: t("mods.multi.status.error") } as Record<string, string>)[status.state] ?? status.state
     : null
-  const Wrap = bare
-    ? ({ children }: { children: React.ReactNode }) => <>{children}</>
-    : ({ children }: { children: React.ReactNode }) => (
-        <Group title={t("mods.multi.title")} description={t("mods.multi.description")}>
-          {children}
-        </Group>
-      )
   return (
-    <Wrap>
+    <PanelWrap bare={bare} title={t("mods.multi.title")} description={t("mods.multi.description")}>
       {!bare && <Row label={t("mods.multi.enabled")} hint={t("mods.multi.enabledHint")}>
         <Switch
           checked={enabled}
@@ -282,6 +276,6 @@ function MultiPanel({ mods, onChange, bare = false }: { mods: Mods; onChange: (v
         )}
       </Row>
       <div className="px-4 py-3 text-secondary text-fg-3">{t("mods.multi.how")}</div>
-    </Wrap>
+    </PanelWrap>
   )
 }

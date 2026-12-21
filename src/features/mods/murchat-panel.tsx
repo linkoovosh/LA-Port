@@ -3,6 +3,7 @@ import { Check, LogIn, MessageCircle, Play, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Group, Row } from "@/components/ui/group";
+import { PanelWrap } from "./panel-wrap";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
 import { playNow } from "@/features/library/primary-action";
@@ -54,18 +55,12 @@ export function MurchatPanel({
     const repo = linkoRepo();
     if (play && !running && repo) await playNow(repo);
   };
-  const Wrap = bare
-    ? ({ children }: { children: React.ReactNode }) => <>{children}</>
-    : ({ children }: { children: React.ReactNode }) => (
-        <Group
-          title={t("mods.murchat.title")}
-          description={t("mods.murchat.description")}
-        >
-          {children}
-        </Group>
-      );
   return (
-    <Wrap>
+    <PanelWrap
+      bare={bare}
+      title={t("mods.murchat.title")}
+      description={t("mods.murchat.description")}
+    >
       <Row
         label={
           bare ? t("mods.murchat.stateLabel", { state: stateText }) : stateText
@@ -227,7 +222,7 @@ export function MurchatPanel({
       {m.error && (
         <div className="px-4 py-2 text-secondary text-fg-3">{m.error}</div>
       )}
-    </Wrap>
+    </PanelWrap>
   );
 }
 
