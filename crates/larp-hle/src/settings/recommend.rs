@@ -263,9 +263,10 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
         let native_30 = matches!(family, Family::Rtx20 | Family::Rtx30);
         if native_30 {
             lines.push(line(Settings, "upscaler_mode", "performance", Always, "recommend.why.mode_performance_rtx30", "LinkoArts 0.49.10: RTX 4060 in the city, DLSS balanced 38.0 -> performance 39.4 native fps; RTX 30 players' reports 82-100% card busy"));
-            for key in ["directional_shadow_quality", "local_shadow_quality", "global_illumination_quality", "volumetrics_quality", "reflection_quality", "water_quality", "lighting_quality", "mirror_quality"] {
-                lines.push(line(Settings, key, "low", Always, "recommend.why.quality_low_rtx30", "LinkoArts 0.49.10: RTX 4060, these at low: +4% native fps in the city, +13% by the water (draws 6796 -> 5510)"));
-            }
+            // LinkoArts 0.49.11: the heavy effects are no longer offered at low here. The owner saw
+            // textures flicker in a 0.49.10 run with exactly these at low (RTX 4060, 21.12 22:30),
+            // and none at the title's own; until it is known which one flickers, they stay as
+            // they are.
         }
         match tier {
             _ if native_30 => {}
@@ -858,14 +859,14 @@ mod tests {
     }
     use larp_gpu::hwinfo::Display;
 
-    /// LinkoArts 0.49.10: an RTX 3060 is offered DLSS Performance and the title's heavy effects
-    /// low; an RTX 4070 keeps quality and the title's own effects.
+    /// LinkoArts 0.49.10: an RTX 3060 is offered DLSS Performance; an RTX 4070 keeps quality.
+    /// 0.49.11: no effect is offered at low (they flickered in a run with them low).
     #[test]
     fn rtx_20_and_30_are_offered_native_frame_settings() {
         let p = propose(&pc("NVIDIA GeForce RTX 3060", Vendor::Nvidia, 12288), None);
         assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
         for key in ["directional_shadow_quality", "global_illumination_quality", "volumetrics_quality", "reflection_quality", "water_quality"] {
-            assert_eq!(value(&p, key), Some("low"), "{key}");
+            assert_eq!(value(&p, key), None, "{key}");
         }
         let p = propose(&pc("NVIDIA GeForce RTX 2070 SUPER", Vendor::Nvidia, 8192), None);
         assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
@@ -967,9 +968,9 @@ mod tests {
         let p = propose(&pc("NVIDIA GeForce RTX 2060", Vendor::Nvidia, 6144), None);
         assert_eq!(value(&p, "console"), Some("series-s"));
         assert_eq!(value(&p, "texture_detail"), Some("2 levels down"));
-        // LinkoArts 0.49.10: an RTX 20 is offered performance, and the title's heavy effects low.
+        // LinkoArts 0.49.10: an RTX 20 is offered performance (0.49.11: and no effect at low).
         assert_eq!(value(&p, "upscaler_mode"), Some("performance"));
-        assert_eq!(value(&p, "volumetrics_quality"), Some("low"));
+        assert_eq!(value(&p, "volumetrics_quality"), None);
         assert_eq!(value(&p, "frame_generation"), None);
     }
 
@@ -1259,7 +1260,7 @@ mod tests {
         let after = review(&s, &hw, &p, false);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(text.contains("upscaler_mode = performance"), "{text}");
-        assert!(text.contains("volumetrics_quality = low"), "{text}");
+        assert!(!text.contains("volumetrics_quality = low"), "{text}");
         assert!(after.changes.iter().all(|c| c.line.key == "console"), "{:?}", after.changes);
     }
 }
