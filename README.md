@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/linkoarts-icon.png" width="220" alt="LinkoArts"></p>
+<p align="center"><img src="assets/linkoarts-icon.png" width="220" alt="L/A Port"></p>
 
-# LinkoArts
+# L/A Port
 
 Сборка GTA VI для ПК на основе **larp + VODKA** и свой лаунчер. Без файлов игры.
 
