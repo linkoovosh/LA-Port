@@ -116,6 +116,14 @@ pub extern "system" fn CreateWindowExA(
 /// its proportions, and centred; what it shows is scaled to it (the swap
 /// chain stretches).
 fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32, i32) {
+    // LinkoArts 0.49.9: the monitor asked for, from the start (the window is not moved there
+    // later, while the title builds its shaders and does not answer).
+    if parent.is_null()
+        && let Some(placed) = asked_placement(width, height)
+    {
+        tracing::info!(?placed, width, height, "title window: made where LARP_WINDOW_DISPLAY / LARP_WINDOW_POS put it");
+        return placed;
+    }
     let mut area = RECT::default();
     // SAFETY: `area` receives the primary monitor's work area.
     let known =
@@ -129,6 +137,91 @@ fn fit(parent: HWND, x: i32, y: i32, width: i32, height: i32) -> (i32, i32, i32,
     let left = area.left + (area.right - area.left - w) / 2;
     let top = area.top + (area.bottom - area.top - h) / 2;
     (left, top, w, h)
+}
+
+/// Where the title's window goes when the environment says (LinkoArts 0.49.9: every test run is
+/// on the owner's second monitor): `LARP_WINDOW_DISPLAY=N`, centred in the work area of display N
+/// (`\\.\DISPLAYN`), or `LARP_WINDOW_POS=x,y`, its top left there; the size fitted to that
+/// monitor's work area as [`fit`] fits it to the primary one. Coordinates are those this thread's
+/// DPI awareness gives both the monitors' and the window's. `None`: not asked, or no such monitor.
+fn asked_placement(want_w: i32, want_h: i32) -> Option<(i32, i32, i32, i32)> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+    if let Some((x, y)) = std::env::var("LARP_WINDOW_POS").ok().as_deref().and_then(position) {
+        // SAFETY: a plain query of the monitor nearest a point.
+        let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+        let (w, h) = work_area(monitor).map_or((want_w, want_h), |area| fit_into(&area, want_w, want_h));
+        return Some((x, y, w, h));
+    }
+    let number = std::env::var("LARP_WINDOW_DISPLAY").ok().as_deref().and_then(display_number)?;
+    let Some(area) = display_area(number) else {
+        tracing::warn!(number, "title window: LARP_WINDOW_DISPLAY names no such display; placed as usual");
+        return None;
+    };
+    Some(centred(&area, want_w, want_h))
+}
+
+/// `x,y` in `LARP_WINDOW_POS`.
+fn position(text: &str) -> Option<(i32, i32)> {
+    let (x, y) = text.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+/// `N` in `LARP_WINDOW_DISPLAY` (1 and up).
+fn display_number(text: &str) -> Option<u32> {
+    text.trim().parse().ok().filter(|&n| n >= 1)
+}
+
+/// The number of a display device name, `\\.\DISPLAY2` -> 2.
+fn number_of_device(name: &[u16]) -> Option<u32> {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    let name = String::from_utf16_lossy(&name[..end]);
+    name.strip_prefix(r"\\.\DISPLAY")?.parse().ok()
+}
+
+/// `width` x `height` fitted into `area` ([`fit_into`]) and centred in it.
+fn centred(area: &RECT, width: i32, height: i32) -> (i32, i32, i32, i32) {
+    let (w, h) = fit_into(area, width, height);
+    let (w, h) = if w <= 0 || h <= 0 { (area.right - area.left, area.bottom - area.top) } else { (w, h) };
+    (area.left + (area.right - area.left - w) / 2, area.top + (area.bottom - area.top - h) / 2, w, h)
+}
+
+/// The work area of a monitor.
+fn work_area(monitor: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<RECT> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+    // SAFETY: plain data the call fills; its size set.
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<MONITORINFO>() as u32;
+    // SAFETY: a query of a monitor handle Windows gave.
+    (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rcWork)
+}
+
+/// The work area of display `number` (`\\.\DISPLAY<number>`), if there is one.
+fn display_area(number: u32) -> Option<RECT> {
+    use windows_sys::Win32::Foundation::LPARAM;
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
+    struct Search {
+        number: u32,
+        found: Option<RECT>,
+    }
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> i32 {
+        // SAFETY: the search below, alive through the enumeration.
+        let search = unsafe { &mut *(data as *mut Search) };
+        // SAFETY: plain data the call fills; its size set.
+        let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: a monitor Windows enumerates; MONITORINFOEXW starts with a MONITORINFO.
+        let known = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast::<MONITORINFO>()) } != 0;
+        if known && number_of_device(&info.szDevice) == Some(search.number) {
+            search.found = Some(info.monitorInfo.rcWork);
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { number, found: None };
+    // SAFETY: every monitor of the desktop; the callback reads `search` only while this runs.
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(each), (&raw mut search) as LPARAM) };
+    search.found
 }
 
 /// `width` x `height` scaled down to fit `area`, or unchanged if it fits
@@ -361,6 +454,36 @@ pub(crate) fn module() -> HleModule {
 
 // Adapted from rinsrevenge's #385. The real shutdown path terminates
 // the process, so only exercise it in a separately filtered test binary.
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    /// LinkoArts 0.49.9: LARP_WINDOW_POS and LARP_WINDOW_DISPLAY as written, and a window
+    /// centred in the asked monitor's work area, fitted when it is larger.
+    #[test]
+    fn the_asked_monitor_and_position_are_read_and_the_window_centred_there() {
+        assert_eq!(position("1920,4"), Some((1920, 4)));
+        assert_eq!(position(" -1280 , 0 "), Some((-1280, 0)));
+        assert_eq!(position("1920"), None);
+        assert_eq!(position("a,b"), None);
+        assert_eq!(display_number("2"), Some(2));
+        assert_eq!(display_number(" 1 "), Some(1));
+        assert_eq!(display_number("0"), None);
+        assert_eq!(display_number("two"), None);
+        let name: Vec<u16> = r"\\.\DISPLAY2".encode_utf16().chain([0, 0, 0]).collect();
+        assert_eq!(number_of_device(&name), Some(2));
+        let other: Vec<u16> = "DISPLAY2".encode_utf16().collect();
+        assert_eq!(number_of_device(&other), None);
+        // Display 2 at 1920,4, 1920x1040 of work area; the title asks 3840x2160.
+        let area = RECT { left: 1920, top: 4, right: 3840, bottom: 1044 };
+        let (x, y, w, h) = centred(&area, 3840, 2160);
+        assert!(w <= 1920 && h <= 1040 && (w * 9 - h * 16).abs() <= 16, "{w}x{h}");
+        assert!(x >= 1920 && y >= 4 && x + w <= 3840 && y + h <= 1044, "{x},{y}");
+        // One that fits keeps its size and is centred.
+        assert_eq!(centred(&area, 1280, 720), (1920 + 320, 4 + 160, 1280, 720));
+    }
+}
+
 #[cfg(test)]
 mod close_tests {
     use super::*;
