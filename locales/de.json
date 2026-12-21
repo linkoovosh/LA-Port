@@ -751,6 +751,8 @@
         "setting.reflection_quality.label": "Reflexionsqualität",
         "setting.reflex.about": "Startet jeden Frame-Tick so spät wie möglich für geringere Eingabelatenz. Boost hält den höchsten Takt (NVIDIA).",
         "setting.reflex.label": "NVIDIA Reflex",
+        "setting.frame_pacing.about": "Hält die Abstände zwischen Bildern gleich, wenn das Spiel unter der Bildratenbegrenzung läuft. Kann die Eingabeverzögerung leicht erhöhen.",
+        "setting.frame_pacing.label": "Gleichmäßige Bildausgabe",
         "setting.resolution.about": "Ausgabegröße des Titels: Fenster, Backbuffer und davon skalierte Ziele.",
         "setting.resolution.label": "Auflösung",
         "setting.right_stick_curve.about": "Nur Controller. Quadratisch dämpft kleine Bewegungen, der volle Ausschlag bleibt.",

@@ -750,6 +750,8 @@
         "setting.reflection_quality.label": "反射品質",
         "setting.reflex.about": "驅動程式盡量延遲每幀遊戲邏輯以降低控制器延遲；增強模式還會鎖定顯示卡高頻。僅限 NVIDIA 顯示卡。",
         "setting.reflex.label": "NVIDIA Reflex",
+        "setting.frame_pacing.about": "遊戲幀率低於上限時保持影格間隔均勻。可能略微增加輸入延遲。",
+        "setting.frame_pacing.label": "平滑影格節奏",
         "setting.resolution.about": "遊戲算圖輸出尺寸：包含視窗、後台緩衝區及依輸出縮放的算圖目標。",
         "setting.resolution.label": "解析度",
         "setting.right_stick_curve.about": "僅限手把。二次曲線讓小幅操作更柔和，推到底時不變。",

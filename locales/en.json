@@ -757,6 +757,8 @@
         "setting.reflection_quality.label": "Reflection quality",
         "setting.reflex.about": "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
         "setting.reflex.label": "NVIDIA Reflex",
+        "setting.frame_pacing.about": "Keeps frames evenly spaced when the game runs below the frame rate limit. May add a little input delay.",
+        "setting.frame_pacing.label": "Smooth frame pacing",
         "setting.resolution.about": "Output resolution: the size of the game's window and back buffers (the render size is a part of it). The list has the modes of the monitor the game is on, its desktop resolution first; default is the game's own (1920x1080). Takes effect at the next start of the game (\"Restart game\" below).",
         "setting.resolution.label": "Resolution",
         "setting.right_stick_curve.about": "Controller only. Quadratic softens small moves and keeps the full push.",

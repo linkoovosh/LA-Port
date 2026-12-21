@@ -2,13 +2,13 @@
 //! `vodka.exe` (and in `LARP_MODS_DIR`, when set) is loaded before the title
 //! starts. Ported from LarpCity's `apps/larp/src/mods.rs` (the `mods\`
 //! loader; its MFG Unlocker, `winmm.dll` and host-name parts are not part of
-//! this port). `LARP_NO_MODS=1` turns it off.
+//! this port). `LARP_NO_MODS=1` turns it off, and `LARP_MODS_DIR_ONLY=1`
+//! restricts loading to `LARP_MODS_DIR` alone (skipping `mods\` beside the
+//! executable).
 //!
-//! `LARP_ULTRAWIDE=1` (the launcher's Ultrawide toggle) starts the built-in
-//! VI-Ultrawide by outcome (github.com/outcome/VI-Ultrawide, crate
-//! `larp-ultrawide`), its options in `ultrawide\uw-options.ini`. Choosing 3440x1440
-//! or a 16:10 preset through `LARP_RESOLUTION` starts only the resolution,
-//! aspect and UI patches at the requested size.
+//! With Auto, `LARP_ULTRAWIDE=1` enables VI-Ultrawide by outcome
+//! (github.com/outcome/VI-Ultrawide) with options from `ultrawide\uw-options.ini`.
+//! Explicit sizes always bypass the ini and use patches only for unlisted sizes.
 //!
 //! The `.asi` files beside a plugin host ([`ASI_HOSTS`], ViceHook) are left
 //! to that host, which loads them itself once it has loaded; if it fails to
