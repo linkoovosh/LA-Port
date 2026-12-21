@@ -685,6 +685,10 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                     return true;
                 }
             }
+            super::welcome::Poll::Close => {
+                close(s);
+                return true;
+            }
             super::welcome::Poll::Repaint => show(s),
             super::welcome::Poll::Nothing => {}
         }
