@@ -287,6 +287,11 @@ fn keep_pending(link: &Link) {
 
 /// One line in `murchat.log` beside the link (what MurCHAT refused, what was sent, why an
 /// invite waits): a player can send it when the link does not work. Never the key.
+/// A line of MurCHAT's log, from the browser's sign-in (`murchat_web.rs`).
+pub(crate) fn log_line(text: &str) {
+    log(text);
+}
+
 fn log(text: &str) {
     if dry() {
         return;
@@ -309,7 +314,7 @@ fn log(text: &str) {
     }
 }
 
-fn folder() -> PathBuf {
+pub(crate) fn folder() -> PathBuf {
     // (A test keeps its files out of the player's.)
     if let Some(dir) = std::env::var_os("LINKOARTS_MURCHAT_DIR") {
         return PathBuf::from(dir);
@@ -2324,6 +2329,9 @@ pub(crate) fn view() -> Value {
                 "handle": m["handle"],
                 "avatar": kept_avatar(&m["avatar"]),
             })),
+            // Signed in at all: through the MurCHAT app (`state` on) or the browser (`web`).
+            "signed_in": (l.state == "on" && l.me.is_some()) || super::murchat_web::signed_in(),
+            "web": super::murchat_web::view(),
             "friends": friends,
             "players": players,
             "asked_in": l.asked_in.as_ref().map(|(who, yes)| json!({ "from": who, "let_in": yes })),
@@ -2357,7 +2365,7 @@ impl std::fmt::Debug for GameToken {
 }
 
 /// The game token's answer as MurCHAT gives it (`{ token, server, expires_in }`).
-fn game_token_of(data: &Value, asked: &str) -> Result<GameToken, String> {
+pub(crate) fn game_token_of(data: &Value, asked: &str) -> Result<GameToken, String> {
     let token = data["token"].as_str().unwrap_or_default().trim();
     if token.is_empty() || token.len() > 4096 || token.chars().any(char::is_whitespace) {
         return Err("bad_answer".into());
@@ -2401,9 +2409,10 @@ pub(crate) fn game_token(server: &str, wait: Duration) -> Result<GameToken, Stri
 }
 
 /// Whether a MurCHAT account is signed in here: the link is on and MurCHAT said who the player
-/// is. The online launcher plays only so (`launcher.rs`, Play).
+/// is, or the launcher signed in through the browser (`murchat_web.rs`). The online launcher plays
+/// only so (`launcher.rs`, Play).
 pub(crate) fn signed_in() -> bool {
-    with(|l| l.state == "on" && l.me.is_some())
+    with(|l| l.state == "on" && l.me.is_some()) || super::murchat_web::signed_in()
 }
 
 /// Whether the launcher is linked with MurCHAT now, and why the last game token was refused

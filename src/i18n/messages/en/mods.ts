@@ -204,6 +204,10 @@ export default {
     stateLabel: "MurCHAT: {state}",
     connect: "Connect MurCHAT",
     disconnect: "Disconnect",
+    web: {
+      title: "Signed in through the browser",
+      signOut: "Sign out",
+    },
     state: {
       off: "Not connected.",
       waiting: "Start MurCHAT 1.4.6 or newer (Windows) — the launcher connects by itself.",

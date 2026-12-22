@@ -15,7 +15,6 @@ export type Dialog =
   | { kind: "first_run" }
   | { kind: "old_driver"; repo: string }
   | { kind: "game_version"; repo: string }
-  | { kind: "murchat_missing" }
   | { kind: "cold_start"; repo: string }
   | { kind: "trust"; repo: string }
   | { kind: "saves"; repo: string }
@@ -29,6 +28,8 @@ export type Dialog =
   | { kind: "pad_check" }
   /** The first start's tutorial, opened again from the Overview's guide. */
   | { kind: "tutorial" }
+  /** Sign in to MurCHAT through the browser or with a code, when the MurCHAT app is not running. */
+  | { kind: "murchat_sign_in"; back?: boolean }
   | null
 
 /** How many lines each job's log has: "" for the launcher's job, else a project's repo for its build. */

@@ -1179,6 +1179,20 @@ pub(crate) fn before_play() -> Vec<String> {
                 notes.push(format!("Signing in to the {server} server with MurCHAT."));
                 mur = Some(token);
             }
+            // No MurCHAT app here: the launcher's own key, when it signed in through the browser.
+            Err(e) if e == "not_connected" && super::murchat_web::signed_in() => {
+                match super::murchat_web::game_token(server) {
+                    Ok(token) => {
+                        notes.push(format!(
+                            "Signing in to the {server} server with MurCHAT (signed in through the browser)."
+                        ));
+                        mur = Some(token);
+                    }
+                    Err(e) => notes.push(format!(
+                        "MurCHAT gave no game sign-in through the browser's sign-in ({e})."
+                    )),
+                }
+            }
             Err(e) if e == "not_connected" => {}
             Err(e) => {
                 notes.push(format!("MurCHAT gave no game sign-in ({e})."));

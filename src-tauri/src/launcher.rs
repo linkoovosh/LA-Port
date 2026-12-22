@@ -35,6 +35,7 @@ mod mgv;
 pub(crate) mod mod_log;
 pub(crate) mod mods;
 pub(crate) mod murchat;
+pub(crate) mod murchat_web;
 pub(crate) mod online;
 #[cfg(all(test, windows))]
 mod parallel_install_tests;

@@ -98,6 +98,16 @@ export function MurchatPanel({
           </Button>
         )}
       </Row>
+      {m.web?.stage === "on" && m.web.me && (
+        <Row
+          label={t("mods.murchat.web.title")}
+          hint={t("mods.murchat.me", { name: `${m.web.me.name}#${m.web.me.tag}` })}
+        >
+          <Button size="sm" onClick={() => void run({ type: "murchat_web", what: "sign_out" })}>
+            {t("mods.murchat.web.signOut")}
+          </Button>
+        </Row>
+      )}
       {m.state === "on" && (
         <>
           <Row

@@ -204,6 +204,10 @@ export default {
     stateLabel: "MurCHAT: {state}",
     connect: "Подключить MurCHAT",
     disconnect: "Отключить",
+    web: {
+      title: "Вход через браузер",
+      signOut: "Выйти",
+    },
     state: {
       off: "Не подключено.",
       waiting: "Запустите MurCHAT 1.4.6 или новее (Windows) — лаунчер подключится сам.",

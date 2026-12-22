@@ -195,6 +195,11 @@ pub(crate) enum Action {
         #[serde(default)]
         ids: Vec<String>,
     },
+    /// Signing in to MurCHAT through the browser (murchat_web.rs): `browser`, `code` (a short
+    /// code to type on MurCHAT's page), `cancel`, `sign_out`.
+    MurchatWeb {
+        what: String,
+    },
     /// Kerosene Multi: its switch, the lobby code and the player's name.
     SetMulti {
         enabled: bool,
@@ -1100,6 +1105,18 @@ impl App {
             Action::OpenMurchat => super::online::open_murchat()?,
             Action::Murchat { what, on, ids } => {
                 super::murchat::act(&what, on, &ids)?;
+                super::mods::view()
+            }
+            Action::MurchatWeb { what } => {
+                let ctx = self.ctx.clone();
+                let changed = move || ctx.request_repaint();
+                match what.as_str() {
+                    "browser" => super::murchat_web::begin_browser(changed)?,
+                    "code" => super::murchat_web::begin_code(changed)?,
+                    "cancel" => super::murchat_web::cancel(),
+                    "sign_out" => super::murchat_web::sign_out(),
+                    _ => return Err(format!("{what} is not a step of the browser's sign-in")),
+                }
                 super::mods::view()
             }
             Action::Cleanup => super::cleanup::view(),

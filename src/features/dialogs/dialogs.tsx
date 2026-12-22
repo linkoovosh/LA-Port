@@ -22,6 +22,7 @@ import { NoticeDialog } from "./notice-dialog"
 import { ServersDialog } from "./servers-dialog"
 import { requestInstall, TrustDialog } from "./trust-dialog"
 import { TutorialDialog } from "./tutorial-dialog"
+import { MurchatSignInDialog } from "./murchat-sign-in"
 
 /** Every dialog, opened from the store or by the launcher itself (a failed import, a move). */
 export function Dialogs() {
@@ -38,7 +39,7 @@ export function Dialogs() {
       {dialog?.kind === "first_run" && <FirstRunDialog onClose={close} />}
       {dialog?.kind === "old_driver" && <OldDriverDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "game_version" && <GameVersionDialog repo={dialog.repo} onClose={close} />}
-      {dialog?.kind === "murchat_missing" && <MurchatMissingDialog onClose={close} />}
+      {dialog?.kind === "murchat_sign_in" && <MurchatSignInDialog onClose={dialog.back ? () => open({ kind: "first_run" }) : close} />}
       {dialog?.kind === "cold_start" && <ColdStartDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "trust" && <TrustDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
@@ -400,47 +401,6 @@ function ColdStartDialog({ repo, onClose }: { repo: string; onClose(): void }) {
   )
 }
 
-/** «Sign in with MurCHAT» while MurCHAT does not answer on this PC: open it, or get it from its
- * site. Closes by itself once MurCHAT answers (it asks the player, or the link is on). */
-function MurchatMissingDialog({ onClose }: { onClose(): void }) {
-  const t = useT()
-  const state = useStore((s) => s.snap?.murchat?.state ?? "off")
-  const [absent, setAbsent] = useState(false)
-  useEffect(() => {
-    if (state === "asking" || state === "on" || state === "not_signed_in") onClose()
-  }, [state, onClose])
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t("dialogs.murchatMissing.title")}
-      className="w-[min(600px,calc(100vw-48px))]"
-      description={t("dialogs.murchatMissing.text")}
-      footer={
-        <>
-          <Button
-            variant="primary"
-            onClick={async () => {
-              const r = await run<{ opened: boolean }>({ type: "open_murchat" })
-              setAbsent(r?.opened === false)
-            }}
-          >
-            <ExternalLink /> {t("dialogs.murchatMissing.open")}
-          </Button>
-          <Button variant="secondary" onClick={() => void openUrl(MURCHAT_URL)}>
-            <Download /> {t("dialogs.murchatMissing.download")}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2">
-        {absent ? <AlertTriangle className="size-4 shrink-0 text-warn" /> : <Spinner />}
-        <p className="min-w-0 flex-1 text-secondary text-fg-2">{absent ? t("dialogs.murchatMissing.absent") : t("dialogs.murchatMissing.waiting")}</p>
-      </div>
-    </Dialog>
-  )
-}
-
 /** The game's version is not the one the build was checked on: which was found, which is needed. */
 function GameVersionDialog({ repo, onClose }: { repo: string; onClose(): void }) {
   const t = useT()
@@ -534,7 +494,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   // The online launcher plays with a MurCHAT account only: signing in is a step of its own, second.
   const mp = snap.brand.edition === "mp"
   const mur = snap.murchat
-  const signedIn = mur?.state === "on" && !!mur.me
+  const signedIn = !!mur?.signed_in
   const murState = ["waiting", "asking", "not_signed_in"].includes(mur?.state ?? "") ? mur!.state : "off"
   // «Войти» pressed while MurCHAT does not answer on this PC: said plainly what to do, and the
   // launcher waits for it (a new player of 22 Dec 2026 pressed it and saw nothing change).
@@ -544,7 +504,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
     busy: mur?.state === "asking" || noMurchat,
     title: t("dialogs.firstRun.murchatSignIn.title"),
     detail: signedIn
-      ? t("dialogs.firstRun.murchatSignIn.done", { name: `${mur!.me!.name}#${mur!.me!.tag}` })
+      ? t("dialogs.firstRun.murchatSignIn.done", { name: `${(mur!.me ?? mur!.web?.me)?.name}#${(mur!.me ?? mur!.web?.me)?.tag}` })
       : noMurchat
         ? t("library.note.signIn.notRunning")
         : t(`library.note.signIn.${murState}` as never),

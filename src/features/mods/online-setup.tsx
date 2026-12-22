@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Segmented } from "@/components/ui/segmented"
 import { Spinner } from "@/components/ui/spinner"
 import { useT } from "@/i18n"
+import { signIn } from "@/features/library/primary-action"
 import { run } from "@/lib/store"
 import type { ModsView as Mods } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -51,11 +52,14 @@ export function OnlineSetup({ open, onOpenChange, mods, onChange }: { open: bool
   const job = m.online_job ?? ""
   const installing = job === "installing"
   const modsOk = modsReady(mods)
-  const chatOk = m.state === "on"
+  const chatOk = !!m.signed_in
+  const who = m.me ?? m.web?.me ?? null
   const nameOk = NAME.test(name)
   const lobbyOk = mode === "new" || CODE.test(code)
   const all = modsOk && chatOk && nameOk && lobbyOk
   const act = async (what: "online_prepare" | "connect") => {
+    // Sign in: the MurCHAT app when it runs, else the window to sign in through the browser.
+    if (what === "connect") return void signIn()
     const view = await run<Mods>({ type: "murchat", what })
     if (view) onChange(view)
   }
@@ -101,7 +105,7 @@ export function OnlineSetup({ open, onOpenChange, mods, onChange }: { open: bool
             </Button>
           )}
         </Step>
-        <Step n={2} icon={<MessageCircle />} done={chatOk} title={t("mods.setup.murchat")} hint={chatOk && m.me ? t("mods.murchat.me", { name: `${m.me.name}#${m.me.tag}` }) : m.wanted ? chatText : t("mods.setup.murchatHint")}>
+        <Step n={2} icon={<MessageCircle />} done={chatOk} title={t("mods.setup.murchat")} hint={chatOk && who ? t("mods.murchat.me", { name: `${who.name}#${who.tag}` }) : m.wanted ? chatText : t("mods.setup.murchatHint")}>
           {!chatOk && (
             <Button size="sm" variant="primary" disabled={m.wanted && m.state === "asking"} onClick={() => void act("connect")}>
               <MessageCircle className="size-3.5" /> {m.wanted ? t("mods.setup.again") : t("mods.murchat.connect")}
