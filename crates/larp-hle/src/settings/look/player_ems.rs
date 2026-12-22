@@ -7,6 +7,9 @@
 //! * «Здоровье» (the one hurt, part `health`): blood, bleeding, the leg, the wounds, the bed and the
 //!   bill so far; leaving the hospital.
 //!
+//! * A treatment under way (`ems_treating*`: anyone's, a medic or not): what, whom or by whom, how
+//!   long is left, and for the one treating «Прервать лечение» ([`treating_rows`]).
+//!
 //! The orders go through the mod as they are (`rp_ems_*`); the server's refusals are its own texts.
 
 use crate::settings::menu::rpems::{EmsRow, RpEms};
@@ -15,9 +18,37 @@ use super::*;
 /// The crew's statuses (server `STATUSES`).
 const STATUSES: [&str; 6] = ["free", "enroute", "onscene", "transport", "hospital", "break"];
 
-/// The main page's rows: «EMS» for a medic on duty, «Здоровье» when hurt.
+/// The treatment under way, with «Прервать лечение» for the one treating; nothing without one (the
+/// mod writes `ems_treating*` only while it goes on).
+fn treating_rows(e: &RpEms) -> Vec<Row> {
+    if e.key("ems_treating").is_empty() {
+        return Vec::new();
+    }
+    let mine = e.key("ems_treating_mine") == "1";
+    let who = match e.key("ems_treating_name") {
+        "" => String::new(),
+        name => tf(if mine { "rp.ems.treating.whom" } else { "rp.ems.treating.by" }, &[&name]),
+    };
+    let left = e.key("ems_treating_s").parse::<i64>().map_or_else(|_| String::new(), left_text);
+    let mut out = vec![Row { icon: "clock", sub: who, value_tone: Some(ACCENT_FG), ..row(e.key("ems_treating"), left, Kind::Info) }];
+    if mine {
+        out.push(Row { icon: "x", ..row(t("rp.ems.cancel"), "", act("rp_ems_cancel", Vec::new(), false, t("rp.ems.cancelled").to_owned())) });
+    }
+    out
+}
+
+/// The help offered to the one near (or to oneself: `aid_to` empty), as the mod's key gives it.
+fn aid_row(e: &RpEms) -> Option<Row> {
+    let offered = e.key("aid_act") == "1" && !e.key("aid_text").is_empty() && e.key("ems_treating").is_empty();
+    offered.then(|| Row { icon: "cross", ..row(e.key("aid_text"), "", act("rp_aid", vec![("uid", e.key("aid_to").to_owned())], false, t("admin.done").to_owned())) })
+}
+
+/// The main page's rows: a treatment under way or the help offered, «EMS» for a medic on duty,
+/// «Здоровье» when hurt.
 pub(super) fn main_rows(rp: &Rp, out: &mut Vec<Row>) {
     let e = &rp.ems;
+    out.extend(treating_rows(e));
+    out.extend(aid_row(e));
     if e.on_duty() {
         let urgent = e.calls.iter().filter(|c| c.num("priority") == Some(1)).count();
         let value = if e.calls.is_empty() { status_text(e.key("ems_status")) } else { tf("rp.ems.calls_count", &[&e.calls.len()]) };
@@ -55,6 +86,12 @@ fn dist(r: &EmsRow) -> String {
 /// The rows of the EMS's pages and of «Здоровье».
 pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
     let e = &rp.ems;
+    let mut out = if matches!(m.page, Page::Ems | Page::EmsPatient | Page::Health) { treating_rows(e) } else { Vec::new() };
+    out.extend(page_rows(m, e));
+    out
+}
+
+fn page_rows(m: &Menu, e: &RpEms) -> Vec<Row> {
     match m.page {
         Page::Ems => ems_rows(e),
         Page::EmsStatus => STATUSES

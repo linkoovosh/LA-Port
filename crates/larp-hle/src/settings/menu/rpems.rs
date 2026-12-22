@@ -27,7 +27,7 @@ impl EmsRow {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpEms {
-    /// `[rp]`'s `ems_*` and `inj_*`.
+    /// `[rp]`'s `ems_*`, `inj_*` and `aid_*`.
     pub(in crate::settings) keys: EmsRow,
     pub(in crate::settings) calls: Vec<EmsRow>,
     pub(in crate::settings) crew: Vec<EmsRow>,
@@ -84,7 +84,7 @@ impl RpEms {
 
     /// A key of `[rp]`: kept when it is this part's.
     pub(in crate::settings) fn rp_key(&mut self, k: &str, v: String) -> bool {
-        let mine = k.starts_with("ems_") || k.starts_with("inj_");
+        let mine = ["ems_", "inj_", "aid_"].iter().any(|p| k.starts_with(p));
         if mine {
             self.keys.0.push((k.to_owned(), v));
         }

@@ -7377,6 +7377,34 @@ mod tests {
         assert_eq!(list(&s, &l)[0].label, t("rp.house.none"));
     }
 
+    /// A treatment under way as the medics' contract writes it (only while it goes on): stopped by
+    /// the one treating, only told to the patient; the help offered goes to the one near.
+    #[test]
+    fn a_treatment_under_way_is_shown_and_stopped_by_the_one_treating() {
+        let _g = crate::settings::test_globals();
+        let status = |more: &str| linkomods::tests_parse(&format!("state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\ninj_blood=80\n{more}"));
+        let on = |l: &Lobby, page: Page| {
+            let mut s = opened();
+            go(&mut s.menu.look.player, page);
+            rows(&s.menu.look.player, l, &l.account.clone().unwrap())
+        };
+        let has = |l: &Lobby, page: Page, what: &str| on(l, page).into_iter().find_map(|r| match r.kind { Kind::RpAct { cmd, keys, .. } if cmd == what => Some(keys), _ => None });
+        let work = |mine: &str| format!("ems_treating=Жгут\nems_treating_s=4\nems_treating_all_s=6\nems_treating_item=tourniquet\nems_treating_mine={mine}\nems_treating_name=Анна Смирнова\n");
+        let (treats, treated) = (status(&work("1")), status(&work("0")));
+        for page in [Page::Main, Page::Health] {
+            let list = on(&treats, page);
+            let r = list.iter().find(|r| r.label == "Жгут").unwrap_or_else(|| panic!("{page:?}"));
+            assert_eq!((r.sub.clone(), r.value.clone()), (tf("rp.ems.treating.whom", &[&"Анна Смирнова"]), left_text(4)));
+            assert_eq!(has(&treats, page, "rp_ems_cancel"), Some(Vec::new()));
+            assert!(on(&treated, page).iter().any(|r| r.sub == tf("rp.ems.treating.by", &[&"Анна Смирнова"])));
+            assert_eq!(has(&treated, page, "rp_ems_cancel"), None, "not the patient's to stop");
+        }
+        let idle = status("aid_to=u7\naid_text=Поднять: Анна Смирнова\naid_act=1\naid_key=H\n");
+        assert!(!on(&idle, Page::Main).iter().any(|r| r.label == "Жгут") && has(&idle, Page::Main, "rp_ems_cancel").is_none());
+        assert_eq!(has(&idle, Page::Main, "rp_aid"), Some(vec![("uid", "u7".to_owned())]));
+        assert_eq!(has(&status("aid_to=\naid_text=Нужен медик\naid_act=0\n"), Page::Main, "rp_aid"), None, "nothing the key would do");
+    }
+
     /// An employer's window as the contract's keys give it: the buttons the server's, what cannot be
     /// pressed with the server's reason, a question asked first in its words; where one is hired on
     /// «Работа», only with a server that has employers.
