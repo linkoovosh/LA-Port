@@ -54,6 +54,7 @@ mod police;
 mod dept;
 
 /// LinkoArts: one's own property's page: in and out, the storage, the keys.
+mod cuffs;
 mod fine;
 mod house;
 
@@ -294,6 +295,8 @@ enum Write {
     Mech { kind: &'static str, vehicle: String, title: String },
     /// A fine's amount (`max` at most) and reason, for the player `uid`.
     Fine { uid: String, name: String, max: i64 },
+    /// Why the cuffs come off the player `uid` (`cmd`: taken off, or let go), when the server asks.
+    Uncuff { cmd: &'static str, uid: String, name: String, why: String, done: String },
     /// The passport's number of the one given a key to the property `id`.
     HouseKey { id: String },
     /// The passport's number of the one hired into the business `id` as `role` (manager, worker).
@@ -320,6 +323,7 @@ impl Write {
             Write::Mech { .. } => Page::Mechanic,
             Write::Hire { .. } => Page::BizStaff,
             Write::Fine { .. } => Page::Fine,
+            Write::Uncuff { .. } => Page::Case,
             Write::HouseKey { .. } => Page::House(house::View::Keys),
             Write::Reject { .. } => Page::Applications,
             Write::City(c) => c.home(),
@@ -2270,6 +2274,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
                 Some(Write::HouseKey { .. }) => t("rp.write.house_key").to_owned(),
+                Some(Write::Uncuff { name, why, .. }) => cuffs::prompt(name, why),
                 Some(Write::Fine { name, max, .. }) => tf("rp.write.fine", &[name, &grouped(*max)]),
                 Some(Write::City(c)) => c.what(),
                 Some(Write::Police(a)) => a.prompt(),
@@ -3452,7 +3457,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 reason: none.then(|| t("rp.case.pick").to_owned()),
                 ..row(t("rp.case.book"), "", if none { Kind::Info } else { act("rp_case_book", vec![("uid", x.uid.clone()), ("charges", picked.join(","))], false, tf("rp.case.booked", &[&x.name])) })
             });
-            out.push(Row { icon: "logout", ..row(t("rp.case.release"), "", act("rp_case_release", vec![("uid", x.uid.clone())], false, tf("rp.case.released", &[&x.name]))) });
+            out.extend(cuffs::rows(m, rp, x));
             out.extend(fine::frisk_rows(rp, x));
             // The convoy: lead them, seat them in the car, take them out.
             let uid = || vec![("uid", x.uid.clone())];
@@ -3548,6 +3553,9 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_faction_apply", keys, tf("rp.apply.sent", &[title]))
         }
         Write::Reject { id, name } => ("rp_application_reject", vec![("id", id.clone()), ("reason", text)], tf("rp.apply.rejected", &[name])),
+        Write::Uncuff { cmd, uid, done, .. } => {
+            (*cmd, vec![("uid", uid.clone()), ("reason", text.chars().take(120).collect())], done.clone())
+        }
         Write::Fine { uid, name, max } => {
             let (amount, reason) = fine::typed(&text, *max)?;
             ("rp_police_fine", vec![("uid", uid.clone()), ("amount", amount.to_string()), ("reason", reason)], tf("rp.police.fine.done", &[name]))
@@ -7481,6 +7489,51 @@ mod tests {
         s.menu.look.player.rp_asked = Some((62, "rp_taxi_duty", "на линии".into(), now));
         poll(&mut s, Some(&linkomods::tests_parse(&format!("{base}answer=62:rp_taxi_duty:error:no_own_car\nanswer_text=Своей машины нет.\n"))), now);
         assert_eq!(s.menu.note.as_deref(), Some("Своей машины нет."), "a real refusal is said");
+    }
+
+    /// The cuffs come off freely or with a reason, as the server says for this policeman; while the
+    /// work goes on neither button can be pressed; an older server: at once, as before.
+    #[test]
+    fn the_cuffs_come_off_with_a_reason_when_the_server_asks_and_not_twice() {
+        let _g = crate::settings::test_globals();
+        let status = |keys: &str, row: &str| {
+            linkomods::tests_parse(&format!(
+                "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\n{keys}[rp_suspect]\nuid=u7\nname=Анна Смирнова\npassport=444444\nheld=1\n{row}"
+            ))
+        };
+        let mut s = opened();
+        let case = |s: &mut State, l: &Lobby| {
+            s.menu.look.player.suspect = Some(l.rp.as_ref().unwrap().suspects[0].clone());
+            go(&mut s.menu.look.player, Page::Case);
+            rows(&s.menu.look.player, l, &l.account.clone().unwrap())
+        };
+        let at = |list: &[Row], label: &str| list.iter().find(|r| r.label == t(label)).unwrap_or_else(|| panic!("{label}")).kind.clone();
+        let both = [("rp.near.uncuff", "rp_uncuff"), ("rp.case.release", "rp_case_release")];
+
+        for l in [status("", "held_by=Иван Петров\nuncuff=free\n"), status("", "")] {
+            let list = case(&mut s, &l);
+            for (label, order) in both {
+                assert!(matches!(at(&list, label), Kind::RpAct { cmd, keys, .. } if cmd == order && keys == vec![("uid", "u7".to_owned())]), "{label}");
+            }
+        }
+        let asked = status("", "held_by=Иван Петров\nuncuff=reason\nuncuff_why=наручники надел Иван Петров\n");
+        let list = case(&mut s, &asked);
+        assert!(list.iter().any(|r| r.label == t("rp.cuffs.by") && r.value == "Иван Петров"));
+        for (label, order) in both {
+            let Kind::WriteTo(w) = at(&list, label) else { panic!("{label}: the reason is asked for first") };
+            let (cmd, keys, _) = write_order(&w, "по ошибке").unwrap();
+            assert_eq!((cmd, keys), (order, vec![("uid", "u7".to_owned()), ("reason", "По ошибке".to_owned())]));
+            assert!(write_order(&w, "  ").is_err(), "no reason, no order");
+            assert_eq!(write_order(&w, &"я".repeat(200)).unwrap().1[1].1.chars().count(), 120);
+            assert_eq!(w.home(), Page::Case);
+        }
+        // The work under way, and the order not answered yet.
+        let list = case(&mut s, &status("cuffing=off\ncuffing_name=Анна Смирнова\ncuffing_pct=40\n", "uncuff=free\n"));
+        assert!(list.iter().any(|r| r.label == tf("rp.cuffs.taking", &[&"Анна Смирнова"]) && r.value == "40 %"));
+        assert!(both.iter().all(|(label, _)| at(&list, label) == Kind::Info));
+        s.menu.look.player.rp_asked = Some((61, "rp_uncuff", String::new(), Instant::now()));
+        let list = case(&mut s, &status("", "uncuff=free\n"));
+        assert!(both.iter().all(|(label, _)| at(&list, label) == Kind::Info));
     }
 
     /// The police's fine as the server's part `suspects` allows it: the administrative articles

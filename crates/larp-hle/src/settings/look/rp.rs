@@ -301,6 +301,10 @@ pub(in crate::settings) struct Win {
     near: Vec<RpNear>,
     near_at: usize,
     police: bool,
+    /// Whether the cuffs are this player's to handle (`cuff_right`; without it, the tablet's), and
+    /// those near whose cuffs come off only with a reason (typed in Home, on their case).
+    cuffs: bool,
+    reasons: Vec<String>,
     /// The start as the mod last said it, the editor's step last seen, and what is picked on the
     /// steps that are sent with «Далее» (tattoos, clothes: slot, id).
     start: RpStart,
@@ -357,8 +361,11 @@ fn acts(w: &Win) -> Vec<Act> {
     if p.down == Some(true) {
         out.push(Act::Revive);
     }
+    if w.cuffs {
+        out.extend([Act::Cuff, Act::Uncuff]);
+    }
     if w.police {
-        out.extend([Act::Cuff, Act::Uncuff, Act::Escort, Act::Seat]);
+        out.extend([Act::Escort, Act::Seat]);
     }
     if w.near.len() > 1 {
         out.push(Act::Next);
@@ -681,6 +688,15 @@ fn kind_words(kind: &str) -> String {
 /// How near a player is to be dealt with (the mod lists them up to 10 m).
 const NEAR_REACH: f32 = 5.0;
 
+/// Whether this player handles handcuffs now: the mod's `cuff_right` (a ranger in their park too);
+/// from a mod that does not say, whoever has the police's tablet.
+fn cuffs_right(rp: &linkomods::Rp) -> bool {
+    match rp.tablet.key("cuff_right") {
+        "" => rp.tablet.flag("tablet"),
+        right => right == "1",
+    }
+}
+
 /// Y on an RP server: the window of what can be done with the player nearest. Whether it opened
 /// (no one near: said in the corner).
 pub(in crate::settings) fn open_near(s: &mut State, now: Instant) -> bool {
@@ -700,6 +716,8 @@ pub(in crate::settings) fn open_near(s: &mut State, now: Instant) -> bool {
     w.near_at = 0;
     w.place = place;
     w.police = rp.tablet.flag("tablet");
+    w.cuffs = cuffs_right(&rp);
+    w.reasons = rp.suspects.iter().filter(|x| x.uncuff == "reason").map(|x| x.uid.clone()).collect();
     w.focus = 0;
     w.note = None;
     w.asked = None;
@@ -731,6 +749,11 @@ fn press_near(s: &mut State, now: Instant) {
         (Some(p), Act::Use) => p[0].clone(),
         _ => w.near.get(w.near_at).map(|p| p.uid.clone()).unwrap_or_default(),
     };
+    // Nothing is typed in this window: the reason is asked for on their case, in Home.
+    if act == Act::Uncuff && w.reasons.contains(&uid) {
+        w.note = Some(t("rp.near.uncuff.reason").to_owned());
+        return;
+    }
     let Some((cmd, fields)) = act_order(act, &uid) else { return };
     let keys: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
     send(s, cmd, &keys, now);
@@ -3076,6 +3099,7 @@ mod tests {
         assert_eq!(act_order(Act::Next, "u2"), None);
         // The police's tablet: the cuffs, the escort, the car.
         w.police = true;
+        w.cuffs = true;
         w.near_at = 1;
         assert_eq!(acts(&w), vec![Act::Passport, Act::Cash(100), Act::Cash(500), Act::Cash(1000), Act::Cuff, Act::Uncuff, Act::Escort, Act::Seat, Act::Next]);
         assert_eq!(act_order(Act::Escort, "u4"), Some(("rp_escort", vec![("uid", "u4".to_owned()), ("on", "1".to_owned())])));
@@ -3084,6 +3108,26 @@ mod tests {
         w.near.truncate(1);
         w.near_at = 0;
         assert!(!acts(&w).contains(&Act::Next));
+    }
+
+    /// The cuffs are offered to whom the mod says (a ranger without the tablet too); with a reason
+    /// wanted, the way to where it is typed is said and nothing is sent.
+    #[test]
+    fn the_cuffs_are_offered_by_right_and_a_reason_is_asked_for_in_home() {
+        let _g = crate::settings::test_globals();
+        let rp = |keys: &str| linkomods::tests_parse(&format!("state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\n{keys}")).rp.unwrap();
+        assert!(cuffs_right(&rp("cuff_right=1\n")) && !cuffs_right(&rp("tablet=1\ncuff_right=0\n")));
+        assert!(cuffs_right(&rp("tablet=1\n")) && !cuffs_right(&rp("")), "a mod that does not say: the tablet's");
+
+        let mut s = state();
+        let w = Win { open: true, face: Face::Near, near: vec![near("u2", "Анна", 1.0, false)], cuffs: true, reasons: vec!["u2".into()], ..Win::default() };
+        let list = acts(&w);
+        assert!(list.contains(&Act::Uncuff) && !list.contains(&Act::Escort), "without the tablet no escort");
+        let focus = list.iter().position(|a| *a == Act::Uncuff).unwrap();
+        s.menu.look.rp = Win { focus, ..w };
+        press_near(&mut s, Instant::now());
+        assert_eq!(s.menu.look.rp.note.as_deref(), Some(t("rp.near.uncuff.reason")));
+        assert!(s.menu.look.rp.asked.is_none(), "nothing was sent");
     }
 
     #[test]

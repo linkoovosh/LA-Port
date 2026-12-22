@@ -1261,7 +1261,7 @@ impl RpTablet {
     /// Whether `[rp]`'s key `k` is the tablet's.
     pub(in crate::settings) fn is_key(k: &str) -> bool {
         const EXACT: [&str; 10] = ["tablet", "police_rank", "police_lead", "calls_open", "radio", "siren", "spot", "police_fine_max", "police_fine_m", "law_ticket_m"];
-        const STARTS: [&str; 6] = ["anpr", "raid", "plate", "person_", "bodycam", "kit"];
+        const STARTS: [&str; 7] = ["anpr", "raid", "plate", "person_", "bodycam", "kit", "cuff"];
         EXACT.contains(&k) || STARTS.iter().any(|p| k.starts_with(p))
     }
 
@@ -1381,6 +1381,11 @@ pub(in crate::settings) struct RpSuspect {
     /// Led by this policeman, seated in his car (when the mod says).
     pub(in crate::settings) escort: bool,
     pub(in crate::settings) seated: bool,
+    /// Who put the cuffs on; whether this policeman takes them off freely (`free`) or says why
+    /// (`reason`), and why so. Empty from a server that does not say: freely.
+    pub(in crate::settings) held_by: String,
+    pub(in crate::settings) uncuff: String,
+    pub(in crate::settings) uncuff_why: String,
     /// Where they are (`zone_title`) and the department leading the case (`lead`, its title and
     /// short name).
     pub(in crate::settings) zone_title: String,
@@ -3150,6 +3155,9 @@ fn parse_lobby(text: &str) -> Lobby {
                             "held" => x.held = v == "1",
                             "escort" => x.escort = v == "1",
                             "seated" => x.seated = v == "1",
+                            "held_by" => x.held_by = whole,
+                            "uncuff" => x.uncuff = v,
+                            "uncuff_why" => x.uncuff_why = whole,
                             "zone_title" => x.zone_title = whole,
                             "lead" => x.lead = v,
                             "lead_title" => x.lead_title = whole,
