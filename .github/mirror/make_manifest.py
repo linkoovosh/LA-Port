@@ -28,6 +28,9 @@ HOME = os.environ.get("GITHUB_REPOSITORY") or "linkoovosh/LA-Port"
 # author's, which the single-player launcher takes. Menyoo DX12 is all MIT since its 4.x.
 ITEMS = [
     ("launcher", HOME, "launcher-v", "LinkoArts-Launcher", ".exe"),
+    # The online launcher. "mod:" because the MurCHAT server and the launchers already out refuse the
+    # whole list for an id of any other form; no launcher takes it for a mod: they ask by name.
+    ("mod:launcher-online", HOME, "launcher-online-v", "LinkoArts-Launcher-Online", ".exe"),
     ("build", HOME, "v", "LinkoArts-build", ".zip"),
     ("mod:kerosene-multi", "linkoovosh/Kerosene-multiplayer", "v", "kerosene-multi-", ".zip"),
     ("mod:kerosene", "linkoovosh/Kerosene", "", "Kerosene-", "-larp.zip"),
