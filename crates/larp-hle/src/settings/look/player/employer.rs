@@ -23,8 +23,8 @@ fn icon(what: &str) -> &'static str {
     match what {
         "hire" => "check",
         "start" => "clock",
-        "unload" => "wallet",
-        "vehicle" => "car",
+        "unload" | "rent" => "wallet",
+        "vehicle" | "own" => "car",
         "stop" | "quit" => "logout",
         _ => "arrow",
     }

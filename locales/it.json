@@ -1490,6 +1490,8 @@
         "rp.taxi.driver": "Tassista",
         "rp.taxi.driver.sub": "Trasporta giocatori: la tariffa meno la quota della città è tua",
         "rp.taxi.driver_name": "Autista",
+        "rp.taxi.car.rent": "Taxi a noleggio",
+        "rp.taxi.car.own": "La tua auto",
         "rp.taxi.duty": "In servizio",
         "rp.taxi.duty_off": "Non sei più in servizio.",
         "rp.taxi.duty_on": "Sei in servizio: le chiamate appaiono qui.",

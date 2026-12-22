@@ -1461,6 +1461,10 @@ pub(in crate::settings) struct RpTaxi {
     /// may rate the ride now (`taxi_rate = 1`, after `taxi {state: done, rate: true}`).
     pub(in crate::settings) tariff_title: String,
     pub(in crate::settings) rate: bool,
+    /// The driver's car on the line (`taxi_car`: `rent`, or `own`), what the rent was, whose taxi.
+    pub(in crate::settings) car: String,
+    pub(in crate::settings) rent: Option<i64>,
+    pub(in crate::settings) company: String,
 }
 
 /// An open call, for a driver on duty (`[rp_taxi_call]`): its tariff, and for the city's ride
@@ -2735,6 +2739,9 @@ fn parse_lobby(text: &str) -> Lobby {
                     "taxi_message" => r.taxi.message = whole(),
                     "taxi_tariff_title" => r.taxi.tariff_title = whole(),
                     "taxi_rate" => r.taxi.rate = v == "1",
+                    "taxi_car" => r.taxi.car = v,
+                    "taxi_rent" => r.taxi.rent = number(&v),
+                    "taxi_company" => r.taxi.company = whole(),
                     "faction" => r.faction.id = v,
                     "faction_title" => r.faction.title = whole(),
                     "rank" => r.faction.rank = v.parse().unwrap_or(0),

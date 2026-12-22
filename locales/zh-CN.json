@@ -1493,6 +1493,8 @@
         "rp.taxi.driver": "出租车司机",
         "rp.taxi.driver.sub": "载玩家：车费扣除城市抽成归你",
         "rp.taxi.driver_name": "司机",
+        "rp.taxi.car.rent": "租用的出租车",
+        "rp.taxi.car.own": "自己的车",
         "rp.taxi.duty": "接单中",
         "rp.taxi.duty_off": "你已停止接单。",
         "rp.taxi.duty_on": "你已开始接单：叫车会显示在这里。",

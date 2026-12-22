@@ -1487,6 +1487,8 @@
     "rp.taxi.driver": "Такси-водитель",
     "rp.taxi.driver.sub": "Возите игроков: плата по счётчику за вычетом доли города",
     "rp.taxi.driver_name": "Водитель",
+    "rp.taxi.car.rent": "Арендованное такси",
+    "rp.taxi.car.own": "Своя машина",
     "rp.taxi.duty": "На линии",
     "rp.taxi.duty_off": "Вы сошли с линии.",
     "rp.taxi.duty_on": "Вы на линии: вызовы появятся здесь.",

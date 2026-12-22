@@ -1493,6 +1493,8 @@
         "rp.taxi.driver": "Chauffeur de taxi",
         "rp.taxi.driver.sub": "Transportez des joueurs : la course moins la part de la ville est à vous",
         "rp.taxi.driver_name": "Chauffeur",
+        "rp.taxi.car.rent": "Taxi loué",
+        "rp.taxi.car.own": "Votre propre voiture",
         "rp.taxi.duty": "En service",
         "rp.taxi.duty_off": "Vous n'êtes plus en service.",
         "rp.taxi.duty_on": "Vous êtes en service : les appels apparaissent ici.",

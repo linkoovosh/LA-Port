@@ -1491,6 +1491,8 @@
         "rp.taxi.driver": "Taxista",
         "rp.taxi.driver.sub": "Lleva a jugadores: la tarifa menos la parte de la ciudad es tuya",
         "rp.taxi.driver_name": "Conductor",
+        "rp.taxi.car.rent": "Taxi alquilado",
+        "rp.taxi.car.own": "Tu propio coche",
         "rp.taxi.duty": "De servicio",
         "rp.taxi.duty_off": "Has dejado el servicio.",
         "rp.taxi.duty_on": "Estás de servicio: los pedidos aparecen aquí.",

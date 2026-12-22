@@ -1490,6 +1490,8 @@
         "rp.taxi.driver": "Taksi şoförü",
         "rp.taxi.driver.sub": "Oyuncuları taşıyın: şehir payı düşülen ücret sizin",
         "rp.taxi.driver_name": "Sürücü",
+        "rp.taxi.car.rent": "Kiralık taksi",
+        "rp.taxi.car.own": "Kendi aracınız",
         "rp.taxi.duty": "Görevde",
         "rp.taxi.duty_off": "Görevden çıktınız.",
         "rp.taxi.duty_on": "Görevdesiniz: çağrılar burada görünür.",

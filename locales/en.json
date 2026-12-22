@@ -1490,6 +1490,8 @@
         "rp.taxi.driver": "Taxi driver",
         "rp.taxi.driver.sub": "Drive players: the fare less the city's share is yours",
         "rp.taxi.driver_name": "Driver",
+        "rp.taxi.car.rent": "Rented taxi",
+        "rp.taxi.car.own": "Your own car",
         "rp.taxi.duty": "On duty",
         "rp.taxi.duty_off": "You are off duty.",
         "rp.taxi.duty_on": "You are on duty: calls appear here.",

@@ -2027,7 +2027,16 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             if !x.message.is_empty() {
                 out.push(Row { dim: true, ..row(x.message.clone(), "", Kind::Info) });
             }
-            // The driver's side: on duty or not, and the open calls.
+            // The driver's side: on duty or not, the car on the line, and the open calls.
+            if x.duty && matches!(x.car.as_str(), "rent" | "own") {
+                let paid = x.rent.filter(|r| x.car == "rent" && *r > 0).map_or_else(String::new, |r| format!("$ {}", grouped(r)));
+                out.push(Row {
+                    icon: "car",
+                    rule_above: true,
+                    sub: x.company.clone(),
+                    ..row(t(if x.car == "rent" { "rp.taxi.car.rent" } else { "rp.taxi.car.own" }), paid, Kind::Info)
+                });
+            }
             out.push(Row {
                 icon: "car",
                 rule_above: true,
@@ -5061,6 +5070,14 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             }
         }
     }
+    // On the line without saying whose car: the server opens the window with the choice and names
+    // the order's refusal `choose_car`. The window is the answer: nothing is said.
+    if let Some((id, "rp_taxi_duty", ..)) = s.menu.look.player.rp_asked
+        && lobby.and_then(|l| l.rp.as_ref()).is_some_and(|r| r.answer == format!("{id}:rp_taxi_duty:error:choose_car"))
+    {
+        s.menu.look.player.rp_asked = None;
+        s.menu.note = None;
+    }
     // An RP order of the jobs and papers: what the server answered.
     if let Some((id, cmd, done, since)) = s.menu.look.player.rp_asked.clone() {
         let got = lobby
@@ -7429,6 +7446,41 @@ mod tests {
         assert!(!on(&idle, Page::Main).iter().any(|r| r.label == "Жгут") && has(&idle, Page::Main, "rp_ems_cancel").is_none());
         assert_eq!(has(&idle, Page::Main, "rp_aid"), Some(vec![("uid", "u7".to_owned())]));
         assert_eq!(has(&status("aid_to=\naid_text=Нужен медик\naid_act=0\n"), Page::Main, "rp_aid"), None, "nothing the key would do");
+    }
+
+    /// The taxi park's window: its two buttons as the server names them, and on the line whose car.
+    #[test]
+    fn a_taxi_is_rented_or_one_s_own_as_the_server_says() {
+        let _g = crate::settings::test_globals();
+        let base = "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\n";
+        let window = linkomods::tests_parse(&format!(
+            "{base}[rp_employer]\nid=taxi_park\njob=taxi\ntitle=Такси\n\
+             [rp_employer_button]\ndo=rent\ntitle=Арендовать такси: $150 за смену\non=1\nconfirm=С вас $150.\n\
+             [rp_employer_button]\ndo=own\ntitle=На своей машине\non=0\nwhy=Своей машины нет.\n"
+        ));
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &l.account.clone().unwrap());
+        go(&mut s.menu.look.player, Page::Employer);
+        let now = list(&s, &window);
+        assert!(now.iter().any(|r| r.kind == Kind::Employer { what: "rent".into(), job: "taxi".into(), ask: "С вас $150.".into() }));
+        assert!(now.iter().any(|r| r.label == "На своей машине" && r.dim && r.reason.as_deref() == Some("Своей машины нет.")));
+
+        go(&mut s.menu.look.player, Page::Taxi);
+        let line = |keys: &str| linkomods::tests_parse(&format!("{base}taxi_duty=1\n{keys}"));
+        let rented = list(&s, &line("taxi_car=rent\ntaxi_rent=150\ntaxi_company=Леонида Кэб\n"));
+        assert!(rented.iter().any(|r| r.label == t("rp.taxi.car.rent") && r.value == "$ 150" && r.sub == "Леонида Кэб"));
+        assert!(list(&s, &line("taxi_car=own\n")).iter().any(|r| r.label == t("rp.taxi.car.own") && r.value.is_empty()));
+        assert!(!list(&s, &line("")).iter().any(|r| r.label == t("rp.taxi.car.own") || r.label == t("rp.taxi.car.rent")), "an older server");
+
+        // Asked for the line without a car: the window with the choice is the answer, no refusal.
+        let now = Instant::now();
+        s.menu.look.player.rp_asked = Some((61, "rp_taxi_duty", "на линии".into(), now));
+        s.menu.note = Some(t("rp.going").to_owned());
+        poll(&mut s, Some(&linkomods::tests_parse(&format!("{base}answer=61:rp_taxi_duty:error:choose_car\nanswer_text=Выберите машину.\n"))), now);
+        assert_eq!((s.menu.note.clone(), s.menu.look.player.rp_asked.is_none()), (None, true));
+        s.menu.look.player.rp_asked = Some((62, "rp_taxi_duty", "на линии".into(), now));
+        poll(&mut s, Some(&linkomods::tests_parse(&format!("{base}answer=62:rp_taxi_duty:error:no_own_car\nanswer_text=Своей машины нет.\n"))), now);
+        assert_eq!(s.menu.note.as_deref(), Some("Своей машины нет."), "a real refusal is said");
     }
 
     /// The police's fine as the server's part `suspects` allows it: the administrative articles

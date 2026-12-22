@@ -1493,6 +1493,8 @@
         "rp.taxi.driver": "Taxifahrer",
         "rp.taxi.driver.sub": "Fahre Spieler: der Fahrpreis abzüglich des Stadtanteils gehört dir",
         "rp.taxi.driver_name": "Fahrer",
+        "rp.taxi.car.rent": "Gemietetes Taxi",
+        "rp.taxi.car.own": "Eigenes Auto",
         "rp.taxi.duty": "Im Dienst",
         "rp.taxi.duty_off": "Du bist nicht mehr im Dienst.",
         "rp.taxi.duty_on": "Du bist im Dienst: Rufe erscheinen hier.",

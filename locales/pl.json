@@ -1489,6 +1489,8 @@
         "rp.taxi.driver": "Taksówkarz",
         "rp.taxi.driver.sub": "Woź graczy: opłata minus udział miasta jest twoja",
         "rp.taxi.driver_name": "Kierowca",
+        "rp.taxi.car.rent": "Wynajęta taksówka",
+        "rp.taxi.car.own": "Własny samochód",
         "rp.taxi.duty": "Na linii",
         "rp.taxi.duty_off": "Zszedłeś z linii.",
         "rp.taxi.duty_on": "Jesteś na linii: zamówienia pojawią się tutaj.",
