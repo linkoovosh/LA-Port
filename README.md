@@ -79,6 +79,11 @@
 
 ## Снимки
 
+<p align="center"><b>Новое на 0.50: 42 fps стабильно без генерации кадров, настройки «Высоко»</b></p>
+<p align="center"><img src="shots/new-1.jpg" width="100%"></p>
+<p align="center"><img src="shots/new-2.jpg" width="48%"></p>
+<p align="center"><sub>Сборка 0.50, RTX 4060, ПК автора порта. Снимки игры без обработки.</sub></p>
+
 | Окно настроек F10 | Поиск по настройкам |
 |---|---|
 | <img src="shots/f10-screen.png"> | <img src="shots/f10-dlss.png"> |
