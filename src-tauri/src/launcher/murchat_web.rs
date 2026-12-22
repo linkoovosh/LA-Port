@@ -30,7 +30,7 @@ use super::murchat::{dpapi, GameToken};
 
 /// MurCHAT's server. A test launcher can be pointed at a test copy (`LINKOARTS_MURCHAT_URL`).
 fn base() -> String {
-    #[cfg(feature = "testbuild")]
+    #[cfg(any(test, feature = "testbuild"))]
     if let Ok(url) = std::env::var("LINKOARTS_MURCHAT_URL") {
         let url = url.trim().trim_end_matches('/');
         if url.starts_with("https://") || url.starts_with("http://127.") {
@@ -310,6 +310,16 @@ fn read_target(stream: &mut TcpStream) -> Option<String> {
     (parts.next()? == "GET").then(|| parts.next().map(str::to_owned))?
 }
 
+/// Opens MurCHAT's page in the player's browser. A test (or a test launcher with
+/// `LINKOARTS_BROWSER_URL_FILE`) writes the address to that file instead, for a browser it drives.
+fn open(url: &str) -> Result<(), String> {
+    #[cfg(any(test, feature = "testbuild"))]
+    if let Some(file) = std::env::var_os("LINKOARTS_BROWSER_URL_FILE") {
+        return std::fs::write(file, url).map_err(|e| e.to_string());
+    }
+    crate::platform::open_url(url)
+}
+
 /// What came back to the loopback port, as the sign-in takes it.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Back {
@@ -359,7 +369,7 @@ pub(crate) fn begin_browser(changed: impl Fn() + Send + 'static) -> Result<(), S
         w.error.clear();
         w.user_code.clear();
     });
-    crate::platform::open_url(&url)?;
+    open(&url)?;
     log(&format!("the browser opened, waiting on port {port}"));
     std::thread::spawn(move || {
         let until = Instant::now() + BROWSER_WAIT;
@@ -590,5 +600,56 @@ mod tests {
             enc("http://127.0.0.1:5/cb"),
             "http%3A%2F%2F127.0.0.1%3A5%2Fcb"
         );
+    }
+
+    /// The whole way in against MurCHAT's test copy (D:\\claude-build\\murchat-browser-login, test/run.sh):
+    /// `LINKOARTS_MURCHAT_URL=http://127.0.0.2:7795`, `LINKOARTS_TEST_SESSION=<a session token there>`,
+    /// `cargo test -- --ignored the_browsers_way_in_against_the_test_copy`. The test plays the browser.
+    #[test]
+    #[ignore]
+    fn the_browsers_way_in_against_the_test_copy() {
+        let session = std::env::var("LINKOARTS_TEST_SESSION").expect("a session token of the test copy");
+        let dir = std::env::temp_dir().join(format!("linko-web-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url_file = dir.join("url.txt");
+        std::env::set_var("LINKOARTS_BROWSER_URL_FILE", &url_file);
+        begin_browser(|| {}).unwrap();
+        let url = std::fs::read_to_string(&url_file).unwrap();
+        assert!(url.contains("code_challenge_method=S256") && url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A"));
+        let browser = ureq::AgentBuilder::new().redirects(0).build();
+        // MurCHAT checks the link and sends the browser to its web page.
+        let to_web = browser.get(&url).call().unwrap();
+        let location = to_web.header("location").unwrap().to_owned();
+        let id = location.rsplit_once("#launcher=").unwrap().1.to_owned();
+        // The player allows it there: the page sends the browser back here with the code.
+        let approve: Value = browser
+            .post(&format!("{}/api/launcher/v1/approve", base()))
+            .set("Authorization", &format!("Bearer {session}"))
+            .send_json(json!({ "id": id, "allow": true }))
+            .unwrap()
+            .into_json()
+            .unwrap();
+        let back = approve["redirect"].as_str().unwrap().to_owned();
+        assert!(back.starts_with("http://127.0.0.1:"));
+        // A return with another state is ignored, the wait goes on.
+        let forged = back.replace("state=", "state=x");
+        assert!(browser.get(&forged).call().is_err());
+        assert_eq!(with(|w| w.stage), "browser");
+        let page = browser.get(&back).call().unwrap().into_string().unwrap();
+        assert!(page.contains("LinkoArts"));
+        let until = Instant::now() + Duration::from_secs(20);
+        while !signed_in() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(signed_in(), "{}", with(|w| w.error.clone()));
+        assert!(load_key().is_some_and(|k| k.starts_with("ml_")));
+        // The key gets a game token; sign out revokes it.
+        let token = game_token("official").unwrap();
+        assert_eq!(token.server, "official");
+        let key = load_key().unwrap();
+        sign_out();
+        std::thread::sleep(Duration::from_secs(2));
+        assert_eq!(post("game_token", &json!({ "server": "official" }), Some(&key)).unwrap_err(), "revoked");
+        assert!(!signed_in());
     }
 }
