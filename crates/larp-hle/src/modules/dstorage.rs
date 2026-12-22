@@ -37,10 +37,12 @@ use windows_sys::Win32::System::Threading::{
 };
 
 mod inflate_cache;
+mod rp_files;
 mod scratch;
 mod stats;
 mod store;
 
+pub use rp_files::{Status as RpFilesStatus, VAR as RP_FILES_VAR, status as rp_files_status};
 use scratch::Scratch;
 use stats::{Phase, Served, Stamp};
 
@@ -311,6 +313,9 @@ struct File {
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
+    /// LinkoArts: this archive's blocks the role-play set changes ([`rp_files`]); `None` for every
+    /// file of a run without a set.
+    edits: Option<&'static rp_files::Archive>,
 }
 
 impl File {
@@ -324,6 +329,7 @@ impl File {
             #[cfg(test)]
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
+            edits: rp_files::of_file(id.as_ref()),
             id,
         }
     }
@@ -2436,6 +2442,7 @@ fn into_destination(
             let whole = request.destination_size as usize;
             let out = unsafe { std::slice::from_raw_parts_mut(request.destination.cast::<u8>(), whole) };
             let written = fill(&mut out[..len])?;
+            edit(request, &mut out[..written]);
             // Every byte of the destination is written: those the request
             // does not bring are zeros. The buffer's bytes are not zeroed
             // when it is made (`larp_gpu::mips`, a pooled buffer holds an
@@ -2454,6 +2461,9 @@ fn into_destination(
     // least `len`, and nothing else writes it until completion.
     let out = unsafe { std::slice::from_raw_parts_mut(request.destination.cast::<u8>(), len) };
     let done = fill(out);
+    if let Ok(written) = done {
+        edit(request, &mut out[..written]);
+    }
     // The GPU side is told the bytes changed once they are in: `fill` reads
     // the file and decodes, and told before it a submission or a texture
     // drain that began meanwhile took the destination half written, with
@@ -2462,6 +2472,16 @@ fn into_destination(
     #[cfg(test)]
     inflate_cache::tests::NOTIFIED.set(Some((request.destination as usize, len)));
     done.map(drop)
+}
+
+/// LinkoArts: the role-play set's change to the bytes just written, after every cache has its copy
+/// of the game's own ([`rp_files`]). Without a set this is one look at the file's `edits`.
+fn edit(request: &Request, out: &mut [u8]) {
+    // SAFETY: a file object we created; the queued request holds a reference on it.
+    let edits = request.file_source().and_then(|file| unsafe { &*file }.state.edits);
+    if let Some(archive) = edits {
+        rp_files::apply(archive, request, out);
+    }
 }
 
 /// Zeroes `out` from `written` on (nothing when the bytes written fill it).

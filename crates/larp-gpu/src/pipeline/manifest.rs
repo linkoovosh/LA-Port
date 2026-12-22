@@ -322,6 +322,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_MENU_FILE",
     "LARP_MENU_RESTART_FILE",
     "LARP_CONTROLS_INI",
+    "LARP_RP_FILES",
     "LARP_SAVES_PROFILE",
     // LinkoArts: its keyboard and mouse, its menu, its start checks and the title-fault
     // recoveries (`larp-hle` `gameinput/mouse.rs`, `mapmouse.rs`, `settings`; `apps/larp`
@@ -1520,7 +1521,7 @@ mod tests {
             "LARP_BIND_GUARDS", "LARP_LIST_GUARDS", "LARP_FG_ANY_RATE",
             "LARP_DEFER_LISTS_FG_GATE", "LARP_PRESENT_OWN_QUEUE", "LARP_KEEP_EMPTY_HEAPS",
             "LARP_PAUSE_SPILL", "LARP_FG_FLIGHT", "LARP_FAST_MATH", "LARP_COMMITTED_RT_PLACED_TEST",
-            "LARP_MENU_FILE", "LARP_MENU_RESTART_FILE", "LARP_CONTROLS_INI", "LARP_SAVES_PROFILE",
+            "LARP_MENU_FILE", "LARP_MENU_RESTART_FILE", "LARP_CONTROLS_INI", "LARP_RP_FILES", "LARP_SAVES_PROFILE",
             "LARP_MOUSE_CAMERA", "LARP_KEYBOARD_DRIVING", "LARP_VEHICLE_AUTO_CENTER", "LARP_FLIGHT_MOUSE",
             "LARP_LIVE_FRAME_RESET",
             "LARP_ADS_SENS", "LARP_ALLOW_OLD_CPU", "LARP_ENTITY_FAULT", "LARP_F5_ON_FOOT",

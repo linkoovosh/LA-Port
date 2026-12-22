@@ -1382,6 +1382,10 @@ impl FileId {
         self.path.rsplit(['/', '\\']).next().filter(|name| !name.is_empty())
     }
 
+    pub(super) fn size(&self) -> u64 {
+        self.size
+    }
+
     pub(crate) fn of(path: &str, file: &std::fs::File) -> Option<FileId> {
         let meta = file.metadata().ok()?;
         let path: Box<str> = path.to_lowercase().into();
@@ -2001,6 +2005,180 @@ mod tests {
         assert!(execute(&req, Some(&Destination::Title)).is_err());
         assert!(store.queue.lock().unwrap().is_empty());
         LOCAL_STORE.set(None);
+    }
+
+    /// LinkoArts: with the role-play set the title gets the changed bytes from every path (a
+    /// decode, the RAM cache, the store on disk), and both caches keep the game's own; so a
+    /// single-player start after it, with the same store, gets the game's own, and a role-play
+    /// start gets the changed ones from what single-player stored.
+    #[test]
+    fn a_role_play_set_never_reaches_the_caches() {
+        use super::super::{Destination, FILE_VTABLE, File, Instance, Object, Served, execute, inflate_cache, rp_files};
+
+        static LOCAL: OnceLock<Store> = OnceLock::new();
+        let dir = TempDir::new("rp-files");
+        let store = LOCAL.get_or_init(|| Store::new(&dir.0, 16 << 20));
+        let mut files = load(store, &dir.0).unwrap();
+        store.state.store(READY, Release);
+        LOCAL_STORE.set(Some(store));
+        let size = ZLIB_STORE_MIN_BYTES;
+        let own: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        let mut buf = vec![0; zlib_rs::compress_bound(own.len())];
+        let (stream, status) = zlib_rs::compress_slice(&mut buf, &own, Default::default());
+        assert_eq!(status, zlib_rs::ReturnCode::Ok);
+        let stored = stream.len() as u32;
+        let path = dir.0.join("test.rpf");
+        std::fs::write(&path, &*stream).unwrap();
+        let mut changed = own.clone();
+        changed[100..104].copy_from_slice(b"RP!!");
+        *changed.last_mut().unwrap() = 9;
+        let last = size as usize - 1;
+        let set = rp_files::tests::one_block(0, stored, &own, &[(100, &b"RP!!"[..]), (last, &[9][..])]);
+        let other = rp_files::tests::one_block(0, stored, &changed, &[(0, &b"no"[..])]);
+        let resized = rp_files::tests::one_block(0, stored + 1, &own, &[(0, &b"no"[..])]);
+        let elsewhere = rp_files::tests::one_block(4096, stored, &own, &[(0, &b"no"[..])]);
+        // A fresh open each time, as a new start has: only the store on disk goes on.
+        let run = |edits: Option<&'static rp_files::Archive>, times: usize| {
+            let handle = std::fs::File::open(&path).unwrap();
+            let id = FileId::of("test.rpf", &handle).unwrap();
+            let mut state = File::new(handle, Some(id));
+            state.edits = edits;
+            let file = Instance {
+                base: Object::new("dstorage file", &FILE_VTABLE),
+                refs: std::sync::atomic::AtomicU32::new(1),
+                state,
+            };
+            let mut got = Vec::new();
+            for _ in 0..times {
+                let mut out = vec![0xa5; size as usize];
+                let req = Request {
+                    options: ZLIB,
+                    source: std::ptr::from_ref(&file).cast(),
+                    source_size: stored,
+                    destination: out.as_mut_ptr().cast(),
+                    ..fake_request(0, size)
+                };
+                let served = execute(&req, Some(&Destination::Title)).unwrap();
+                if let inflate_cache::Lookup::Hit(kept) = inflate_cache::lookup(&req) {
+                    assert_eq!(&kept[..], &own[..], "the RAM cache keeps the game's own");
+                }
+                got.push((matches!(served, Served::Stored), out));
+            }
+            got
+        };
+        inflate_cache::tests::LIMIT.set(Some(1 << 20));
+        // Role play first: decoded, then from RAM. What waits for the disk is the game's own.
+        let got = run(Some(set), 2);
+        assert!(got.iter().all(|(_, out)| *out == changed));
+        assert_eq!(rp_files::tests::state(set), (true, false));
+        if store_zlib_enabled() {
+            let entry = store.queue.lock().unwrap().pop_front().unwrap();
+            assert_eq!(&entry.bytes.data[..], &own[..], "the store keeps the game's own");
+            append_entry(store, &mut files, &entry, &mut Vec::new()).unwrap();
+            // Single player after it, from the same store: the game's own.
+            assert_eq!(run(None, 1), [(true, own.clone())]);
+            // And role play again, from the store: changed.
+            assert_eq!(run(Some(set), 1), [(true, changed.clone())]);
+        }
+        // Another version of the block, another stored size, another offset: left as it is.
+        for (edits, refused) in [(other, true), (resized, true), (elsewhere, false)] {
+            assert!(run(Some(edits), 2).iter().all(|(_, out)| *out == own));
+            assert_eq!(rp_files::tests::state(edits), (false, refused));
+        }
+        inflate_cache::tests::LIMIT.set(None);
+        LOCAL_STORE.set(None);
+    }
+
+    /// LinkoArts: a built set over the owner's own copy of the game, through the real read path and
+    /// without starting it: `RP_GAME=<game folder> RP_SET=<set>` with `--ignored`.
+    #[test]
+    #[ignore = "needs a copy of the game and a built set"]
+    fn a_built_set_changes_only_its_own_bytes_of_the_game() {
+        use super::super::{Destination, FILE_VTABLE, File, Instance, Object, execute, inflate_cache, rp_files};
+        let game = std::path::PathBuf::from(std::env::var_os("RP_GAME").expect("RP_GAME"));
+        let set = Path::new(&std::env::var_os("RP_SET").expect("RP_SET")).to_owned();
+        inflate_cache::tests::LIMIT.set(Some(0));
+        for (archive, blocks) in rp_files::tests::all(&set) {
+            let read = |edits: Option<&'static rp_files::Archive>, (offset, stored, decoded): (u64, u32, u32)| {
+                let handle = std::fs::File::open(game.join(rp_files::tests::name(archive))).unwrap();
+                let mut state = File::new(handle, None);
+                state.edits = edits;
+                let file = Instance {
+                    base: Object::new("dstorage file", &FILE_VTABLE),
+                    refs: std::sync::atomic::AtomicU32::new(1),
+                    state,
+                };
+                let mut out = vec![0u8; decoded as usize];
+                let req = Request {
+                    options: ZLIB,
+                    source: std::ptr::from_ref(&file).cast(),
+                    source_size: stored,
+                    destination: out.as_mut_ptr().cast(),
+                    ..fake_request(offset, decoded)
+                };
+                execute(&req, Some(&Destination::Title)).unwrap();
+                out
+            };
+            for (at, edits) in blocks {
+                let (own, ours) = (read(None, at), read(Some(archive), at));
+                let mut expected = own.clone();
+                for (from, bytes) in edits {
+                    expected[*from..*from + bytes.len()].copy_from_slice(bytes);
+                }
+                assert!(ours == expected && ours != own, "{at:?}");
+                let differ = own.iter().zip(&ours).filter(|(a, b)| a != b).count();
+                println!("{} {at:?}: {} edits, {differ} bytes differ", rp_files::tests::name(archive), edits.len());
+            }
+        }
+        inflate_cache::tests::LIMIT.set(None);
+    }
+
+    /// LinkoArts: what the role-play layer adds to a read, for a run without a set and with one.
+    /// `cargo test --release -p larp-hle --lib role_play_layer_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn what_the_role_play_layer_costs() {
+        use super::super::{Destination, FILE_VTABLE, File, Instance, Object, edit, execute, inflate_cache, rp_files};
+        let own: Vec<u8> = (0..65536u32).map(|i| (i % 251) as u8).collect();
+        let mut buf = vec![0; zlib_rs::compress_bound(own.len())];
+        let (stream, _) = zlib_rs::compress_slice(&mut buf, &own, Default::default());
+        let stored = stream.len() as u32;
+        let dir = TempDir::new("rp-files-cost");
+        let path = dir.0.join("test.rpf");
+        std::fs::write(&path, &*stream).unwrap();
+        let elsewhere = rp_files::tests::one_block(4096, stored, &own, &[(0, &b"no"[..])]);
+        inflate_cache::tests::LIMIT.set(Some(0));
+        for (name, edits) in [("no set", None), ("a set, another block", Some(elsewhere))] {
+            let mut state = File::new(std::fs::File::open(&path).unwrap(), None);
+            state.edits = edits;
+            let file = Instance {
+                base: Object::new("dstorage file", &FILE_VTABLE),
+                refs: std::sync::atomic::AtomicU32::new(1),
+                state,
+            };
+            let mut out = vec![0u8; own.len()];
+            let req = Request {
+                options: ZLIB,
+                source: std::ptr::from_ref(&file).cast(),
+                source_size: stored,
+                destination: out.as_mut_ptr().cast(),
+                ..fake_request(0, own.len() as u32)
+            };
+            const LOOKS: u32 = 50_000_000;
+            let began = std::time::Instant::now();
+            for _ in 0..LOOKS {
+                edit(std::hint::black_box(&req), std::hint::black_box(&mut out[..]));
+            }
+            let look = began.elapsed().as_secs_f64() * 1e9 / f64::from(LOOKS);
+            const READS: u32 = 20_000;
+            let began = std::time::Instant::now();
+            for _ in 0..READS {
+                execute(std::hint::black_box(&req), Some(&Destination::Title)).unwrap();
+            }
+            let read = began.elapsed().as_secs_f64() * 1e9 / f64::from(READS);
+            println!("{name}: the look {look:.2} ns, a 64 KiB read {read:.0} ns: {:.4} %", look / read * 100.0);
+        }
+        inflate_cache::tests::LIMIT.set(None);
     }
 
     fn make_entry(file: &FileId, offset: u64, payload: &[u8]) -> Entry {
