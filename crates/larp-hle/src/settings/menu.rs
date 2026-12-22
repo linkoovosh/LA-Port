@@ -862,6 +862,7 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                 super::look::greet::open(s, super::look::greet::Step::Keep);
             } else {
                 super::look::player::open(s);
+                super::look::player::home_known(s);
             }
             open_ours(s, held);
             return true;

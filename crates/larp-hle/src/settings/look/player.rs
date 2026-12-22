@@ -542,8 +542,9 @@ pub(in crate::settings) struct Menu {
     bought: Vec<Bought>,
     /// The server's list, read when the menu opens.
     perks: Perks,
-    /// The hint shown, by what it says (empty: none).
-    hint: String,
+    /// The hint shown (nothing said: none), and when «Home — меню» is.
+    hint: Hint,
+    hint_times: HintTimes,
     /// The order back to the spawn point, waiting for the mod's answer.
     spawn_asked: Option<u64>,
     /// «Сменить персонажа» (Jason <-> Lucia), waiting for the mod's answer.
@@ -3677,6 +3678,7 @@ pub(in crate::settings) fn open(s: &mut State) {
         open: true,
         perks: linkomods::perks(),
         hint: old.hint,
+        hint_times: old.hint_times,
         bought: old.bought,
         no_ask: old.no_ask,
         air: old.air,
@@ -6214,39 +6216,142 @@ fn paint_money(c: &mut Canvas, geo: Geo, d: &Dialog, m: &MoneyAsk, v: &PView, le
     }
 }
 
-/// The small word in the bottom left corner while the game is on a LinkoArts server and no menu is
-/// open: what came of a purchase (a few seconds), the preview's keys while a new look is being
-/// seen, «АДМИН» while the admin mode is on, else «Home — меню». Called with the status file's
-/// lobby about once a second.
-pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>) {
-    let m = &mut s.menu.look.player;
-    // Not over the game's map either, nor on the loading screen before the world (the F10
-    // session's runs, 19.12).
-    let loading = lobby.and_then(|l| l.in_world) == Some(false);
-    let want = if !available(lobby) || loading || crate::settings::menu_open() || crate::mapmouse::is_map_active() {
-        String::new()
-    } else {
-        let a = lobby.and_then(|l| l.account.as_ref());
-        let base = if a.is_some_and(|a| a.preview) {
-            larp_core::i18n::format("player.hint.preview", &[&linkomods::editor_key()])
+/// How long «Home — меню» stays once the world is there, and how long it then takes to go.
+const HINT_STAYS: Duration = Duration::from_secs(30);
+const HINT_GOES: Duration = Duration::from_millis(1200);
+/// Whoever has not opened Home by then is told once more.
+const HINT_AGAIN: Duration = Duration::from_secs(5 * 60);
+/// Off the server for this long, the next connection is a new entry (less: the line dropped).
+const HINT_LEFT: Duration = Duration::from_secs(5);
+/// The steps the hint goes in; this many: whole.
+const HINT_WHOLE: u8 = 24;
+
+/// When «Home — меню» is said: once at each entry to a server, and once more to whoever never
+/// opened Home. `in_world` falls and rises again within an entry (a death, a teleport, another
+/// character), so an entry ends only with the connection.
+#[derive(Default, Debug)]
+struct HintTimes {
+    server: String,
+    /// Since when the server is left.
+    left: Option<Instant>,
+    /// Since when it is said in this entry, and said again.
+    first: Option<Instant>,
+    again: Option<Instant>,
+    /// Home was opened by its key in this run of the game.
+    home: bool,
+}
+
+impl HintTimes {
+    /// The entry it is now, by the status file (`None`: not read this time, nothing is known).
+    fn entry(&mut self, lobby: Option<&Lobby>, now: Instant) {
+        let Some(l) = lobby else { return };
+        let mut new = false;
+        if l.state == "connected" {
+            self.left = None;
+            if let Some(a) = l.account.as_ref().filter(|a| a.server != self.server) {
+                new = !self.server.is_empty();
+                self.server = a.server.clone();
+            }
         } else {
-            t("player.hint").to_owned()
-        };
-        if a.is_some_and(|a| a.admin_mode) { format!("{} · {base}", t("player.chip.admin")) } else { base }
-    };
+            new = now >= *self.left.get_or_insert(now) + HINT_LEFT;
+        }
+        if new {
+            (self.first, self.again) = (None, None);
+        }
+    }
+
+    /// The corner is free and the world is there: said from now on, if it is time.
+    fn free(&mut self, now: Instant) {
+        match self.first {
+            None => self.first = Some(now),
+            Some(first) if !self.home && self.again.is_none() && now >= first + HINT_AGAIN => self.again = Some(now),
+            Some(_) => {}
+        }
+    }
+
+    /// How much of it is left to see, in [`HINT_WHOLE`]ths.
+    fn level(&self, now: Instant) -> u8 {
+        let Some(since) = self.again.or(self.first) else { return 0 };
+        let going = now.saturating_duration_since(since).saturating_sub(HINT_STAYS).as_secs_f32() / HINT_GOES.as_secs_f32();
+        ((1.0 - going.min(1.0)) * f32::from(HINT_WHOLE)).ceil() as u8
+    }
+}
+
+/// What the corner says, how much of it is seen, and whether it goes by itself.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Hint {
+    text: String,
+    level: u8,
+    goes: bool,
+}
+
+/// Home was opened by its key: the player knows it.
+pub(in crate::settings) fn home_known(s: &mut State) {
+    s.menu.look.player.hint_times.home = true;
+}
+
+/// What the corner says at `now`; `covered`: a menu or the game's map is over it.
+fn hint_said(times: &mut HintTimes, lobby: Option<&Lobby>, covered: bool, now: Instant) -> Hint {
+    times.entry(lobby, now);
+    // Not on the loading screen before the world (the F10 session's runs, 19.12).
+    let loading = lobby.and_then(|l| l.in_world) == Some(false);
+    if !available(lobby) || loading || covered {
+        return Hint::default();
+    }
+    let a = lobby.and_then(|l| l.account.as_ref());
+    let admin = a.is_some_and(|a| a.admin_mode).then(|| t("player.chip.admin"));
+    let with_admin = |base: &str| admin.map_or_else(|| base.to_owned(), |chip| format!("{chip} · {base}"));
+    // The preview's keys and «АДМИН» stay for as long as they are true.
+    if a.is_some_and(|a| a.preview) {
+        return Hint { text: with_admin(&tf("player.hint.preview", &[&linkomods::editor_key()])), level: HINT_WHOLE, goes: false };
+    }
+    times.free(now);
+    let level = times.level(now);
+    match (level, admin) {
+        (0, None) => Hint::default(),
+        (0, Some(chip)) => Hint { text: chip.to_owned(), level: HINT_WHOLE, goes: false },
+        (_, None) => Hint { text: t("player.hint").to_owned(), level, goes: true },
+        (_, Some(_)) => Hint { text: with_admin(t("player.hint")), level: HINT_WHOLE, goes: false },
+    }
+}
+
+/// The small word in the bottom left corner while the game is on a LinkoArts server and no menu is
+/// open: the preview's keys while a new look is being seen, «АДМИН» while the admin mode is on,
+/// «Home — меню» at the times of [`HintTimes`]. Called with the status file's lobby about once a
+/// second.
+pub(in crate::settings) fn hint(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
+    let covered = crate::settings::menu_open() || crate::mapmouse::is_map_active();
+    let m = &mut s.menu.look.player;
+    let want = hint_said(&mut m.hint_times, lobby, covered, now);
+    show_hint(m, want);
+}
+
+/// Every frame: «Home — меню» on its way out is painted a step paler.
+pub(in crate::settings) fn hint_goes(s: &mut State, now: Instant) {
+    let m = &mut s.menu.look.player;
+    if m.hint.goes {
+        let level = m.hint_times.level(now);
+        if level != m.hint.level {
+            let want = if level == 0 { Hint::default() } else { Hint { level, ..m.hint.clone() } };
+            show_hint(m, want);
+        }
+    }
+}
+
+fn show_hint(m: &mut Menu, want: Hint) {
     if want == m.hint {
         return;
     }
     m.hint = want.clone();
-    if want.is_empty() {
+    if want.text.is_empty() {
         larp_gpu::overlay::hide_bottom_left();
     } else {
-        larp_gpu::overlay::show_painted_bottom_left(Arc::new(move |_w, h| paint_hint(&want, h)));
+        larp_gpu::overlay::show_painted_bottom_left(Arc::new(move |_w, h| paint_hint(&want.text, want.level, h)));
     }
 }
 
-/// The hint's small picture for an output `h` high.
-fn paint_hint(text: &str, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+/// The hint's small picture for an output `h` high, `level` of [`HINT_WHOLE`] to be seen.
+fn paint_hint(text: &str, level: u8, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let k = h as f32 / 1080.0;
     let font = (HEAD_FACE, ((22.0 * k).round() as u32).max(10), 400);
     // Measured on a scratch canvas, then drawn on one its size.
@@ -6255,7 +6360,9 @@ fn paint_hint(text: &str, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     let mut c = Canvas::new(pw, ph, false)?;
     c.capsule(0.0, 0.0, pw as f32, ph as f32, pal().hint);
     c.text(18.0 * k, ph as f32 / 2.0, text, font, WHITE);
-    let px = c.px().chunks_exact(4).map(|p| [p[2], p[1], p[0], if p[3] == 0 && (p[0] | p[1] | p[2]) == 0 { 0 } else if p[3] == 0 { 255 } else { (f32::from(p[3]) * 0.85) as u8 }]).collect();
+    let seen = f32::from(level.min(HINT_WHOLE)) / f32::from(HINT_WHOLE);
+    let alpha = |p: &[u8]| if p[3] == 0 && (p[0] | p[1] | p[2]) == 0 { 0.0 } else if p[3] == 0 { 255.0 } else { f32::from(p[3]) * 0.85 };
+    let px = c.px().chunks_exact(4).map(|p| [p[2], p[1], p[0], (alpha(p) * seen) as u8]).collect();
     Some((pw, ph, px))
 }
 
@@ -6711,7 +6818,7 @@ mod tests {
             let ((_, hits), _) = paint_with_hits(&v, 1920, 1080).unwrap();
             assert_eq!(hits.iter().filter(|(_, h)| matches!(h, Spot::Button(_))).count(), dialog_buttons(&d).len());
         }
-        let (hw, hh, hpx) = paint_hint("Home — меню", 1080).expect("hint");
+        let (hw, hh, hpx) = paint_hint("Home — меню", HINT_WHOLE, 1080).expect("hint");
         assert_eq!(hpx.len(), (hw * hh) as usize);
     }
 
@@ -7493,6 +7600,82 @@ mod tests {
         s.menu.look.player.rp_asked = Some((62, "rp_taxi_duty", "на линии".into(), now));
         poll(&mut s, Some(&linkomods::tests_parse(&format!("{base}answer=62:rp_taxi_duty:error:no_own_car\nanswer_text=Своей машины нет.\n"))), now);
         assert_eq!(s.menu.note.as_deref(), Some("Своей машины нет."), "a real refusal is said");
+    }
+
+    /// «Home — меню» is said for 30 s from the world's appearing (not from the game's start nor
+    /// under the greeting), goes by steps, and not again for a death, a teleport or a menu; again at
+    /// a new entry, and once more after 5 minutes to whoever never opened Home.
+    #[test]
+    fn the_home_hint_goes_after_half_a_minute_and_comes_back_only_when_due() {
+        let _g = crate::settings::test_globals();
+        let start = Instant::now();
+        let at = |secs: f32| start + Duration::from_secs_f32(secs);
+        let on = |world: bool| Lobby { in_world: Some(world), ..lobby("optional") };
+        let off = Lobby { state: "connecting".into(), ..lobby("optional") };
+        let home = t("player.hint");
+        let mut h = HintTimes::default();
+        let said = |h: &mut HintTimes, l: Option<&Lobby>, covered: bool, secs: f32| hint_said(h, l, covered, at(secs));
+
+        // A long loading, then the greeting over it: the time has not begun.
+        assert_eq!(said(&mut h, Some(&on(false)), false, 0.0), Hint::default());
+        assert_eq!(said(&mut h, Some(&on(true)), true, 400.0), Hint::default());
+        let world = 440.0;
+        for secs in [0.0, 15.0, 29.9] {
+            let got = said(&mut h, Some(&on(true)), false, world + secs);
+            assert_eq!((got.text.as_str(), got.level, got.goes), (home, HINT_WHOLE, true), "{secs}");
+        }
+        // Paler and paler, then gone.
+        let steps: Vec<u8> = [30.3, 30.6, 30.9].iter().map(|s| h.level(at(world + s))).collect();
+        assert!(steps[0] < HINT_WHOLE && steps[0] > steps[1] && steps[1] > steps[2] && steps[2] > 0, "{steps:?}");
+        assert_eq!(said(&mut h, Some(&on(true)), false, world + 31.3), Hint::default());
+        // A death or a teleport (out of the world and back), a menu, the file not read, the line
+        // dropped for a moment: not said again.
+        for (l, covered, secs) in [(Some(on(false)), false, 60.0), (Some(on(true)), false, 66.0), (Some(on(true)), true, 70.0), (None, false, 75.0), (Some(on(true)), false, 90.0), (Some(off.clone()), false, 100.0), (Some(on(true)), false, 102.0)] {
+            assert_eq!(said(&mut h, l.as_ref(), covered, world + secs), Hint::default(), "{secs}");
+        }
+        // Home never opened: once more after 5 minutes, when nothing is over it, and only once.
+        assert_eq!(said(&mut h, Some(&on(true)), false, world + 299.0), Hint::default());
+        assert_eq!(said(&mut h, Some(&on(true)), true, world + 301.0), Hint::default());
+        assert_eq!(said(&mut h, Some(&on(true)), false, world + 310.0).text, home);
+        assert_eq!(said(&mut h, Some(&on(true)), false, world + 339.0).text, home);
+        for secs in [342.0, 700.0, 5000.0] {
+            assert_eq!(said(&mut h, Some(&on(true)), false, world + secs), Hint::default(), "{secs}");
+        }
+        // Left and entered again: said; Home opened: not after 5 minutes.
+        said(&mut h, Some(&off), false, 6000.0);
+        said(&mut h, Some(&off), false, 6006.0);
+        assert_eq!(said(&mut h, Some(&on(true)), false, 6020.0).text, home);
+        h.home = true;
+        assert_eq!(said(&mut h, Some(&on(true)), false, 6400.0), Hint::default());
+        // Another server at once.
+        let mut other = on(true);
+        other.account.as_mut().unwrap().server = "LinkoArts RP".into();
+        assert_eq!(said(&mut h, Some(&other), false, 6401.0).text, home);
+    }
+
+    /// «АДМИН» and the preview's keys stay in the corner when «Home — меню» is gone.
+    #[test]
+    fn the_admin_mark_and_the_previews_keys_do_not_go_with_the_hint() {
+        let _g = crate::settings::test_globals();
+        let start = Instant::now();
+        let mut l = Lobby { in_world: Some(true), ..lobby("optional") };
+        l.account.as_mut().unwrap().admin_mode = true;
+        let mut h = HintTimes::default();
+        assert_eq!(hint_said(&mut h, Some(&l), false, start).text, format!("{} · {}", t("player.chip.admin"), t("player.hint")));
+        for secs in [31, 32, 3000] {
+            let got = hint_said(&mut h, Some(&l), false, start + Duration::from_secs(secs));
+            assert!(got.text.starts_with(t("player.chip.admin")) && got.level == HINT_WHOLE && !got.goes, "{secs}: {got:?}");
+        }
+        h.home = true;
+        h.again = None;
+        assert_eq!(hint_said(&mut h, Some(&l), false, start + Duration::from_secs(3100)).text, t("player.chip.admin"));
+        let a = l.account.as_mut().unwrap();
+        (a.admin_mode, a.preview) = (false, true);
+        let got = hint_said(&mut h, Some(&l), false, start + Duration::from_secs(4000));
+        assert!(got.text == tf("player.hint.preview", &[&linkomods::editor_key()]) && got.level == HINT_WHOLE && !got.goes);
+        // Half gone is half as opaque.
+        let top = |level: u8| paint_hint(t("player.hint"), level, 1080).unwrap().2.iter().map(|p| p[3]).max().unwrap();
+        assert!(top(HINT_WHOLE / 2).abs_diff(top(HINT_WHOLE) / 2) <= 1 && top(0) == 0);
     }
 
     /// The cuffs come off freely or with a reason, as the server says for this policeman; while the
@@ -8717,7 +8900,7 @@ mod tests {
                 .collect();
             std::fs::write(dir.join(format!("{name}.bmp")), super::super::tests::bmp(w, h, &shown)).unwrap();
         }
-        let (w, h, px) = paint_hint(t("player.hint"), 1080).unwrap();
+        let (w, h, px) = paint_hint(t("player.hint"), HINT_WHOLE, 1080).unwrap();
         std::fs::write(dir.join("home-hint.bmp"), super::super::tests::bmp(w, h, &px)).unwrap();
         // An RP server's pages.
         let l = rp_lobby();

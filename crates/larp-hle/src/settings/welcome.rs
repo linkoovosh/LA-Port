@@ -118,6 +118,7 @@ pub(super) fn account() -> Option<Account> {
 pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     // Every frame: the multiplayer mod hides its own drawings under larp's windows and the map.
     crate::cover::set(open, crate::mapmouse::is_map_active());
+    super::look::player::hint_goes(s, now);
     if s.menu.look.welcome.at.is_some_and(|at| now < at + EVERY) {
         return Poll::Nothing;
     }
@@ -128,7 +129,7 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     if let Some(page) = super::look::player::asked_page(s, lobby.as_ref()) {
         return Poll::Page(page);
     }
-    super::look::player::hint(s, lobby.as_ref());
+    super::look::player::hint(s, lobby.as_ref(), now);
     super::look::hud::poll(s, lobby.as_ref(), now);
     super::look::rp::poll(s, lobby.as_ref(), now);
     poll_with(s, lobby.as_ref(), open)
