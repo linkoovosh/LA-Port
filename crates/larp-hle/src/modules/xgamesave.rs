@@ -781,12 +781,24 @@ fn an_rp_profile_on_the_old_base_moves_to_the_shipped_finished_game() {
     let put = seed_profile(Some(&shipped), &rp).unwrap();
     assert!(put.contains(&format!("shared base {} put in", version(&shipped))), "{put}");
     let net = Provider::open(&rp, Some(CONFIG)).unwrap();
-    for (slot, size) in [("SARC0015", 637_696), ("Player", 2012)] {
+    for (slot, size) in [("SARC0015", 637_504), ("Player", 2012)] {
         let blobs = read(&net.container(slot), None).unwrap();
         let got: Vec<(&str, usize)> = blobs.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
         assert_eq!(got, [("Save Game Data", size), ("Save Game Header", 296)], "{slot}");
         assert_eq!(&blobs[0].1[..4], b"ASAV", "{slot}");
     }
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"ru, pad");
+    assert_eq!(seed_profile(Some(&shipped), &rp), None, "once");
+
+    // The base before this one had the same slots: a profile on it, played on, moves too.
+    let save = read(&net.container("SARC0015"), None).unwrap()[0].1.clone();
+    let slot = net.container("SARC0015");
+    let update = Update { dir: slot.dir, name: slot.name, display: None, changes: vec![("Save Game Data".into(), Some(b"played".to_vec()))] };
+    assert_eq!(update.submit(), S_OK);
+    std::fs::write(rp.join(BASE_VERSION), "102").unwrap();
+    assert!(seed_profile(Some(&shipped), &rp).is_some(), "the profile on base 102 stays");
+    let net = Provider::open(&rp, Some(CONFIG)).unwrap();
+    assert!(read(&net.container("SARC0015"), None).unwrap()[0].1 == save, "the played save is left in place");
     assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"ru, pad");
     assert_eq!(seed_profile(Some(&shipped), &rp), None, "once");
     assert_eq!(snapshot(&single), before);
