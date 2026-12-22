@@ -557,6 +557,7 @@ struct ModKey {
 }
 
 const SOLO: &[&str] = &["solo"];
+const RP: &[&str] = &["rp"];
 const SERVERS: &[&str] = &["online", "rp"];
 const EVERYWHERE: &[&str] = &["solo", "online", "rp"];
 
@@ -632,6 +633,20 @@ const MOD_KEYS: &[ModKey] = &[
         modes: SERVERS,
         when: When::Any,
         may_be_none: true,
+    },
+    // The RP's one key for the hurt (asked for by the medics, 22.12): held beside one lying, it
+    // looks them over, gives first aid, lifts them, puts them on a stretcher and into the
+    // ambulance; held over one's own work, it stops it. Empty in settings.ini: the server's, Y
+    // (Kerosene Multi `config.rs` `aid_key`, `rpems::key_of`; server `ems.rs` `AID_KEY`).
+    ModKey {
+        id: "multi.aid",
+        owner: "kerosene-multi",
+        file: "Multi/settings.ini",
+        key: "aid_key",
+        default: 0x59,
+        modes: RP,
+        when: When::Foot,
+        may_be_none: false,
     },
 ];
 
@@ -1204,6 +1219,10 @@ fn view_of(
         })
         .collect();
     for k in MOD_KEYS {
+        // The RP's keys: the RP/MP launcher's only, as the RP is.
+        if crate::brand::SP && k.modes == RP {
+            continue;
+        }
         let text = mod_text(k.file);
         let keys: Vec<u16> = match mod_key_in(&text, k) {
             None => vec![k.default],
@@ -1365,6 +1384,14 @@ mod tests {
         let players = MOD_KEYS.iter().find(|k| k.id == "multi.players").unwrap();
         assert_eq!(mod_key_in("players_key=alt\n", players), Some(Some(0x12)));
         assert_eq!(mod_key_in("players_key=0\n", players), Some(None));
+        // The medics' key: empty is the server's Y; a key of the player's own is written as the
+        // mod names it, and it cannot be left without one.
+        let aid = MOD_KEYS.iter().find(|k| k.id == "multi.aid").unwrap();
+        assert_eq!(mod_key_in("aid_key=\n", aid), None);
+        assert_eq!(mod_key_in("aid_key=u\n", aid), Some(Some(0x55)));
+        let written = with_mod_key("hud_key=f3\n", aid, Some(0x55)).unwrap();
+        assert_eq!(mod_key_in(&written, aid), Some(Some(0x55)));
+        assert!(with_mod_key("", aid, None).is_err());
     }
 
     #[test]
@@ -1426,6 +1453,15 @@ mod tests {
         let get = |id: &str| list.iter().find(|b| b["id"] == id).cloned();
         assert_eq!(v["layout"], "classic");
         assert_eq!(get("rp.place").unwrap()["keys"], json!([0x45]));
+        // The RP's Y: in the RP/MP launcher only, in the RP only.
+        let aid = get("mod.multi.aid");
+        assert_eq!(aid.is_some(), !crate::brand::SP);
+        if let Some(y) = aid {
+            assert_eq!(y["keys"], json!([0x59]));
+            assert_eq!(y["modes"], json!(["rp"]));
+            assert_eq!(y["when"], "foot");
+            assert_eq!(y["change"], true);
+        }
         assert_eq!(
             get("game.enter_vehicle").unwrap()["keys"],
             json!([0x46, 0x45])

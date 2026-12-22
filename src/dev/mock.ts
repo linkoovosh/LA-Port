@@ -106,6 +106,7 @@ const mockKeys: Keymap = {
     fixedKey("mod.kerosene.clean", "kerosene", 0x23, ["solo"], "any", true, true),
     fixedKey("mod.multi.hud", "kerosene-multi", 0x72, ["online", "rp"], "any", true, true),
     fixedKey("mod.multi.players", "kerosene-multi", 0x12, ["online", "rp"], "any", true, true),
+    fixedKey("mod.multi.aid", "kerosene-multi", 0x59, ["rp"], "foot", true, true),
     fixedKey("build.f5", "build", 0x74, ALL_MODES, "any", false),
     fixedKey("build.f6", "build", 0x75, ALL_MODES, "any"),
     fixedKey("build.f7", "build", 0x76, ALL_MODES, "any"),

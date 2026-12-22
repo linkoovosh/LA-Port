@@ -17,7 +17,7 @@ export type GameId = (typeof GAME_IDS)[number]
 /** Every other binding, by its message's key (see [`otherKey`]). */
 export const OTHER_IDS = [
   "kerosene_menu", "kerosene_ghost", "kerosene_noclip", "kerosene_first_person", "kerosene_clean",
-  "multi_hud", "multi_players",
+  "multi_hud", "multi_players", "multi_aid",
   "build_f5", "build_f6", "build_f7", "build_f8", "build_f9", "build_f10", "build_home", "build_chat",
   "rp_place", "vise_menu", "vise_horn_boost", "modmee_editor", "nitro",
   "script_vehicle_sandbox_boost", "script_vehicle_sandbox_repair", "script_vehicle_sandbox_flip",
