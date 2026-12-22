@@ -85,6 +85,7 @@ export default {
     signIn: {
       off: "The online launcher plays with a MurCHAT account only: press “Sign in with MurCHAT”.",
       waiting: "Open MurCHAT on this PC and sign in: the launcher connects by itself",
+      notRunning: "MurCHAT is not running on this PC. Don't have it? Press Get MurCHAT, install it and sign in. Have it? Just open it: the launcher waits and connects by itself.",
       asking: "MurCHAT asks whether to allow LinkoArts Launcher: answer in its window.",
       not_signed_in: "Sign in to your account in MurCHAT: the launcher connects by itself.",
       get: "Get MurCHAT",

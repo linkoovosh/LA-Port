@@ -178,6 +178,47 @@ fn measure() {
 // compiling everything again). Asked of Windows in the background (`fsutil`), at most twice a
 // minute.
 
+/// Room for a download of `size` bytes into `to`'s folder, said before it begins (a new player of
+/// 22 Dec 2026 got "cannot write …" halfway instead): the ZIP, its unpacked files beside it and
+/// half a gigabyte to spare. Unknown free space lets it go on.
+pub(crate) fn enough_room(to: &Path, size: u64) -> Result<(), String> {
+    let dir = to.parent().unwrap_or(to);
+    let need = size.saturating_mul(3).saturating_add(512 * 1024 * 1024);
+    match crate::platform::free_bytes(dir) {
+        Some(free) if free < need => Err(msg!(
+            "Not enough free space on {drive} for the download: {need} GB needed, {free} GB free. Free up space on the drive, then press Retry.",
+            drive = drive_of(dir),
+            need = gigabytes(need),
+            free = gigabytes(free),
+        )),
+        _ => Ok(()),
+    }
+}
+
+fn gigabytes(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / 1_073_741_824.0)
+}
+
+/// What the player is told when a file could not be written: a full disk and a refused access (an
+/// antivirus holding or taking the file, as a rule) in plain words, else the system's.
+pub(crate) fn cannot_write(path: &Path, error: &std::io::Error) -> String {
+    let path = path.display();
+    // ERROR_HANDLE_DISK_FULL (39), ERROR_DISK_FULL (112); ERROR_ACCESS_DENIED (5),
+    // ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), ERROR_VIRUS_INFECTED (225).
+    match error.raw_os_error() {
+        Some(39 | 112) => msg!(
+            "The disk is full: {path} could not be written. Free up space on the drive, then press Retry."
+        ),
+        Some(5 | 32 | 33 | 225) => msg!(
+            "{path} could not be written: access was refused. An antivirus or another program may be holding it: look in the antivirus's quarantine, then press Retry."
+        ),
+        _ if error.kind() == std::io::ErrorKind::PermissionDenied => msg!(
+            "{path} could not be written: access was refused. An antivirus or another program may be holding it: look in the antivirus's quarantine, then press Retry."
+        ),
+        _ => msg!("{path} could not be written: {error}."),
+    }
+}
+
 /// Below this the sidebar warns: the build's cache alone is some 5 GB and grows while playing.
 pub(crate) const LOW_FREE: u64 = 10 * 1024 * 1024 * 1024;
 /// Below this Play is refused: the build would stop at once, unable to write its cache.
@@ -346,6 +387,23 @@ pub(crate) fn view() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_is_refused_without_room_and_a_write_says_why_plainly() {
+        let to = std::env::temp_dir().join("linko-room-test.zip");
+        assert!(enough_room(&to, 0).is_ok());
+        let refused = enough_room(&to, u64::MAX / 4).unwrap_err();
+        assert!(
+            refused.starts_with("Not enough free space on "),
+            "{refused}"
+        );
+        let full = cannot_write(&to, &std::io::Error::from_raw_os_error(112));
+        assert!(full.starts_with("The disk is full: "), "{full}");
+        let held = cannot_write(&to, &std::io::Error::from_raw_os_error(5));
+        assert!(held.contains("antivirus"), "{held}");
+        let other = cannot_write(&to, &std::io::Error::other("odd"));
+        assert!(other.ends_with("could not be written: odd."), "{other}");
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("linko-cleanup-{name}-{}", std::process::id()));

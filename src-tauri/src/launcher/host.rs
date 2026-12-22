@@ -185,6 +185,11 @@ pub(crate) fn rp_address() -> String {
     rp().address
 }
 
+/// The RP server's lobby code.
+pub(crate) fn rp_code() -> String {
+    rp().code
+}
+
 /// Whether `address` is the RP server (as [`super::mods::same_server`] compares them).
 pub(crate) fn is_rp(address: &str) -> bool {
     super::mods::same_server(address, &rp_address())

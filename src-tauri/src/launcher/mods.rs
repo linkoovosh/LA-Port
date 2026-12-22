@@ -1053,7 +1053,7 @@ fn download_from(id: &str, found: &Found) -> Result<Vec<u8>, String> {
                     && found.sha256.as_deref() == Some(item.sha256.as_str()) =>
             {
                 crate::mirror::fetch(&item)
-                    .map_err(|mirror| format!("{error}; the MurCHAT mirror: {mirror}"))
+                    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))
             }
             _ => Err(error),
         },
@@ -1064,17 +1064,41 @@ fn download_github(found: &Found) -> Result<Vec<u8>, String> {
     if found.size > MAX_DOWNLOAD {
         return Err(msg!("{asset} is too big for a mod.", asset = found.asset));
     }
-    let response = agent()
-        .get(&found.url)
-        .call()
-        .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
     let mut bytes = Vec::with_capacity(found.size as usize);
-    let mut reader = response.into_reader().take(MAX_DOWNLOAD + 1);
     let mut chunk = vec![0u8; 64 * 1024];
+    // A download that breaks off goes on from where it stopped (as the build's, linko.rs).
+    let mut breaks = 0u32;
+    let mut reader: Box<dyn Read> = Box::new(std::io::empty());
+    let mut open = true;
     loop {
-        let n = reader
-            .read(&mut chunk)
-            .map_err(|error| msg!("The download broke off: {error}."))?;
+        if open {
+            open = false;
+            let mut request = agent().get(&found.url);
+            if !bytes.is_empty() {
+                request = request.set("Range", &format!("bytes={}-", bytes.len()));
+            }
+            let response = request
+                .call()
+                .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
+            if !bytes.is_empty() && response.status() != 206 {
+                bytes.clear();
+            }
+            reader = Box::new(
+                response
+                    .into_reader()
+                    .take(MAX_DOWNLOAD + 1 - bytes.len() as u64),
+            );
+        }
+        let n = match reader.read(&mut chunk) {
+            Ok(n) => n,
+            Err(_) if breaks < super::linko::RESUMES => {
+                breaks += 1;
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                open = true;
+                continue;
+            }
+            Err(error) => return Err(msg!("The download broke off: {error}.")),
+        };
         if n == 0 {
             break;
         }

@@ -84,7 +84,8 @@ pub(crate) fn fresh_known() -> bool {
         .is_some_and(|s| s.fresh)
 }
 
-/// A new player's online, once: on, on the official server and its lobby, with a name when the
+/// A new player's online, once: on, on the RP server and its lobby (the owner, 22 Dec 2026: a new
+/// player downloads the online launcher and goes straight to the RP), with a name when the
 /// online mod has none. Nothing when the online mod is not installed yet, was turned off by the
 /// player, or this was done before. Says what it did.
 pub(crate) fn online_default() -> Result<Option<String>, String> {
@@ -100,9 +101,10 @@ pub(crate) fn online_default() -> Result<Option<String>, String> {
         return Ok(None);
     }
     super::mods::set_enabled("kerosene-multi", true)?;
-    super::mods::set_multi_server(super::host::OFFICIAL_ADDRESS)?;
+    let code = super::host::rp_code();
+    super::mods::set_multi_server(&super::host::rp_address())?;
     let name = super::mods::multi_name().unwrap_or_else(super::mods::default_multi_name);
-    super::mods::set_multi(true, super::host::OFFICIAL_CODE, &name)?;
+    super::mods::set_multi(true, &code, &name)?;
     // The launcher's one online switch (MurCHAT's side of it): on, as the switch turns it on.
     super::murchat::online(true)?;
     let done = State {
@@ -112,8 +114,7 @@ pub(crate) fn online_default() -> Result<Option<String>, String> {
     write(&done);
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
     Ok(Some(format!(
-        "The online turned on for a new player: the official server, lobby {}, as {name}.",
-        super::host::OFFICIAL_CODE
+        "The online turned on for a new player: the RP server, lobby {code}, as {name}."
     )))
 }
 

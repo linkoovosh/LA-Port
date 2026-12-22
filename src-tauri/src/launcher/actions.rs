@@ -9,6 +9,9 @@ use crate::save_zip;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+/// The build was installed again this run after its program went missing (an antivirus).
+static REPAIRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Action {
@@ -1109,14 +1112,7 @@ impl App {
                 Value::Null
             }
             Action::FindGameFiles => {
-                self.find_error = None;
-                *self.finding.lock().unwrap() = Some(None);
-                let (slot, notify) = (self.finding.clone(), ctx.clone());
-                std::thread::spawn(move || {
-                    let r = search_drives();
-                    *slot.lock().unwrap() = Some(Some(r));
-                    notify.request_repaint();
-                });
+                self.start_find(&ctx);
                 Value::Null
             }
             Action::SetSettings { patch } => {
@@ -1868,6 +1864,18 @@ impl App {
         ));
     }
 
+    /// Looks for the game's folder on another thread (Find, and once by itself at a new start).
+    pub(crate) fn start_find(&mut self, ctx: &crate::notify::Ctx) {
+        self.find_error = None;
+        *self.finding.lock().unwrap() = Some(None);
+        let (slot, notify) = (self.finding.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let r = search_drives();
+            *slot.lock().unwrap() = Some(Some(r));
+            notify.request_repaint();
+        });
+    }
+
     /// Deletes `p`'s folder under the workspace's `part` folder (`cache` or `previous`).
     /// Saves (`data`) and sources are never touched.
     /// Before LinkoArts build starts: what it needs and the launcher can fetch is fetched, and
@@ -1879,9 +1887,19 @@ impl App {
         let Some(p) = self.all_projects().into_iter().find(|p| linko::is(&p.repo)) else {
             return;
         };
+        // Nothing is fetched before the notice was agreed to: it says the launcher downloads the
+        // build at the player's request (a new player's first window showed the downloads under
+        // the notice, 22 Dec 2026).
+        if self.saved.notice_accepted < NOTICE_VERSION {
+            return;
+        }
         let installed = project_installed(&p.repo);
-        // A new player's profile (first_run.rs): the build is installed by the pass too.
-        let fresh = super::first_run::fresh(installed);
+        // A new player's profile (first_run.rs): the build is installed by the pass too. So is a
+        // build whose folder is there with its list but without its program: an antivirus took
+        // it (the build is installed again as Install does; Uninstall takes the whole folder).
+        let damaged = !installed && linko::package_dir().join("linkoarts.json").is_file();
+        let new_player = super::first_run::fresh(installed);
+        let fresh = new_player || damaged;
         if (!installed && !fresh) || super::ready::running() {
             return;
         }
@@ -1926,12 +1944,25 @@ impl App {
         if !after_build && installed && self.state_of(&p.repo).is_none_or(|s| s.checking) {
             return;
         }
+        // A damaged build is installed again once a run: an antivirus that takes its program again
+        // each time is not fed the build forever.
+        if !after_build
+            && !installed
+            && !new_player
+            && REPAIRING.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
         if !after_build {
             if !super::ready::begin(since_open) {
                 return;
             }
-            // A new player's first build: the newest release, as Install does.
+            // A new player's first build (or a damaged one again): the newest release, as Install
+            // does.
             if !installed {
+                if !new_player {
+                    REPAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 super::ready::building("");
                 self.start(ctx, p, Kind::Install);
                 return;
@@ -1960,7 +1991,7 @@ impl App {
         let fsr = (other && upscaler) || linko::wants_fsr(&hardware.gpus);
         super::ready::spawn(super::ready::Plan {
             ctx: ctx.clone(),
-            fresh,
+            fresh: new_player,
             nvidia: (nvidia && upscaler).then(|| (self.streamline.clone(), linko::nvidia_dir())),
             amd: fsr.then(|| (self.fidelityfx.clone(), linko::amd_dir())),
         });

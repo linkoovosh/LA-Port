@@ -64,6 +64,24 @@ const REQUIRED: &[&str] = &[
     "textures.rpf",
 ];
 
+/// The game's versions LinkoArts build was made and checked on (its `MicrosoftGame.Config`
+/// `Identity Version`; larp knows Series X 1.0.2.1 by its exe). Another one is said before Play:
+/// it stops at the start with "bytes at 0x… expected" (crash kind `game_version`).
+pub(crate) const GAME_VERSIONS: &[&str] = &["1.0.2.1"];
+
+/// The game's version as its `MicrosoftGame.Config` names it (`<Identity … Version="1.0.2.1"/>`).
+fn game_version(dir: &Path) -> Option<String> {
+    version_in_config(&std::fs::read_to_string(dir.join("MicrosoftGame.Config")).ok()?)
+}
+
+fn version_in_config(text: &str) -> Option<String> {
+    let identity = &text[text.find("<Identity")?..];
+    let identity = &identity[..identity.find('>')?];
+    let rest = &identity[identity.find("Version=\"")? + "Version=\"".len()..];
+    let version = &rest[..rest.find('"')?];
+    (!version.is_empty() && version.len() <= 32).then(|| version.to_owned())
+}
+
 /// What VIPortLive's list says about a project beyond the play data: its id (its page is
 /// viportlive.com/projects/<id>), whether it was taken down (and why), its tier and activity.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -869,6 +887,19 @@ mod tests {
     use super::split_args;
 
     #[test]
+    fn the_games_version_is_its_configs_identity() {
+        let config = "<?xml version=\"1.0\"?>\n<Game configVersion=\"1\">\n  <Identity Name=\"RockstarGamesInc.28872443D20A7\" Publisher=\"CN=3164F9C2\" Version=\"1.0.2.1\" />\n</Game>";
+        assert_eq!(super::version_in_config(config).as_deref(), Some("1.0.2.1"));
+        assert!(super::GAME_VERSIONS.contains(&"1.0.2.1"));
+        // The XML header's version is not the game's; no Identity, no version.
+        assert_eq!(
+            super::version_in_config("<?xml version=\"1.0\"?><Game/>"),
+            None
+        );
+        assert_eq!(super::version_in_config("<Identity Name=\"x\" />"), None);
+    }
+
+    #[test]
     fn f1_menu_lines_are_the_switches_that_apply_at_the_next_play() {
         let text = "VICTORY_DLSS=1\nVICTORY_DLSS_MODE=quality\nnot a switch\nvictory_lower=1\nVICTORY_FRAMEGEN_X=2\n";
         assert_eq!(
@@ -1047,6 +1078,8 @@ pub(crate) struct App {
     pub(crate) pending_move: Option<(PathBuf, PathBuf)>,
     /// The folder the files were checked in was empty.
     empty: bool,
+    /// The chosen game's version (its `MicrosoftGame.Config`), when it names one.
+    game_version: Option<String>,
     /// The game's drive is not connected (an external SSD that is unplugged).
     unplugged: bool,
     /// When the game files were last looked at.
@@ -1550,10 +1583,17 @@ fn drive_connected(dir: &Path) -> bool {
     crate::platform::drive_connected(dir)
 }
 
-/// Every drive's or volume's folders, three levels down, for the game's exe.
+/// The player's own folder first (a copy on the desktop, in Downloads or OneDrive's desktop is
+/// three or four levels under it: `Desktop\GTA\Game`), then every drive's or volume's folders,
+/// four levels down, for the game's exe (a new player of 22 Dec 2026: three levels from a drive
+/// never reached a copy on the desktop).
 fn search_drives() -> Result<String, String> {
-    for root in crate::platform::game_search_roots() {
-        if let Some(found) = find_game_in(&root, 3) {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .filter(|h| h.is_dir());
+    for root in home.into_iter().chain(crate::platform::game_search_roots()) {
+        if let Some(found) = find_game_in(&root, 4) {
             return Ok(found.display().to_string());
         }
     }
@@ -1965,6 +2005,7 @@ impl App {
             files_for: String::new(),
             pending_move: None,
             empty: false,
+            game_version: None,
             unplugged: false,
             files_checked: None,
             kept_synced: false,
@@ -2081,6 +2122,11 @@ impl App {
             .iter()
             .map(|f| (*f, chosen && !self.unplugged && dir.join(f).is_file()))
             .collect();
+        if walk {
+            self.game_version = (chosen && !self.unplugged)
+                .then(|| game_version(&dir))
+                .flatten();
+        }
         self.files_for = self.saved.game_dir.clone();
     }
 
@@ -4028,9 +4074,9 @@ fn game_program_problem(dir: &Path) -> Option<String> {
         .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut magic));
     match read {
         Ok(()) if &magic == b"MZ" => None,
-        Ok(()) => Some(format!(
-            "The game's program {} is not a Windows program, so the game cannot load it. Copy the game files again from your own copy, then press Play.",
-            path.display()
+        Ok(()) => Some(msg!(
+            "The game's program {path} is not a Windows program, so the game cannot load it. Copy the game files again from your own copy, then press Play.",
+            path = path.display()
         )),
         Err(_) => None,
     }
@@ -4069,7 +4115,10 @@ fn fix_game_files(l: &mut Launch, log: &dyn Fn(String)) -> Result<String, String
             ));
         }
     }
-    Err("No folder with every required game file was found. Choose it with Browse.".into())
+    Err(
+        msg_str!("No folder with every required game file was found. Choose it with Browse.")
+            .into(),
+    )
 }
 
 /// Installs the missing build tools with the system's own installer and looks again.

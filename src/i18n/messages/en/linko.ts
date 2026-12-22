@@ -436,7 +436,7 @@ export default {
   /** Where to play, at Play with online on (src/features/dialogs/servers-dialog.tsx). */
   servers: {
     title: "Where to play?",
-    description: "Online is on: pick a server or play alone. The choice is kept until the next start.",
+    description: "Online is on: pick a server or play alone. The server you pick is kept: next time the launcher goes to it by itself.",
     own: "My server (this PC)",
     offline: "not answering",
     join: "Play",
@@ -461,6 +461,12 @@ export default {
     code: "Code",
     save: "Add",
     /** The server's RP pack, made ready before the game starts there. */
+    auto: {
+      going: "Going to “{name}” in {n} s…",
+      pick: "Pick another",
+      offline: "“{name}” is not answering now. Pick another server or press Refresh a little later.",
+      full: "“{name}” is full: {players} of {max}. Pick another server or press Refresh a little later.",
+    },
     pack: {
       checking: "Asking the server for its RP pack…",
       downloading: "Downloading the server's RP pack: {done} of {total} MB",

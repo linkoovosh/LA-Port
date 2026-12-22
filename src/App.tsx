@@ -42,13 +42,15 @@ export function App() {
     if (edition) setEdition(edition === "sp" ? "sp" : "mp")
   }, [edition])
   // A new player's first start: the first-run screen, once a run, until it was seen through.
+  // It comes after the notice: the notice is agreed to first, alone on the screen.
   const firstRun = useStore((s) => s.snap?.linko.first_run ?? false)
+  const noticeAccepted = useStore((s) => s.snap?.notice_accepted ?? false)
   useEffect(() => {
-    if (firstRun && !firstRunShown && !localStorage.getItem(FIRST_RUN_DONE)) {
+    if (firstRun && noticeAccepted && !firstRunShown && !localStorage.getItem(FIRST_RUN_DONE)) {
       firstRunShown = true
       useStore.getState().open({ kind: "first_run" })
     }
-  }, [firstRun])
+  }, [firstRun, noticeAccepted])
   // F10's files changed (in the game, or by the launcher into a game that takes it while it plays):
   // every page that shows them reads them again, and the player sees they are in step.
   const sync = useStore((s) => s.snap?.f10_sync)

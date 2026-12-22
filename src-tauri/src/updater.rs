@@ -320,7 +320,7 @@ fn download_release(release: &Release) -> Result<DownloadedUpdate, String> {
                 if item.tag == release.tag_name && item.sha256 == digest.to_ascii_lowercase() =>
             {
                 crate::mirror::fetch(&item)
-                    .map_err(|mirror| format!("{error}; the MurCHAT mirror: {mirror}"))?
+                    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))?
             }
             _ => return Err(error),
         },

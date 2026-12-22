@@ -279,6 +279,13 @@ function ImportErrorDialog() {
 }
 
 /** Everything a project needs before Install or Play, each with its fix, in order. */
+/** The game files found: with their version, and said plainly when the build was not checked on it. */
+function filesFound(t: ReturnType<typeof useT>, files: { version: string | null; version_ok: boolean; tested: string }) {
+  if (!files.version) return t("dialogs.setup.files.found")
+  if (files.version_ok) return t("dialogs.setup.files.foundVersion", { version: files.version })
+  return t("dialogs.setup.files.wrongVersion", { version: files.version, tested: files.tested })
+}
+
 function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
   const t = useT()
   const snap = useStore((s) => s.snap)!
@@ -337,7 +344,7 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
             n={needTools ? 2 : 1}
             done={filesOk}
             title={t("dialogs.setup.files.title")}
-            detail={snap.files.ok ? t("dialogs.setup.files.found") : snap.files.unplugged ? t("dialogs.setup.files.unplugged") : snap.files.find_error ?? (snap.files.chosen ? t("dialogs.setup.files.missing", { files: formatList(snap.files.missing) }) : t("dialogs.setup.files.hint"))}
+            detail={snap.files.ok ? filesFound(t, snap.files) : snap.files.unplugged ? t("dialogs.setup.files.unplugged") : snap.files.find_error ?? (snap.files.chosen ? t("dialogs.setup.files.missing", { files: formatList(snap.files.missing) }) : t("dialogs.setup.files.hint"))}
           >
             {!filesOk && (
               <>
@@ -429,6 +436,7 @@ export const FIRST_RUN_DONE = "linko.firstRun.v1"
  * asked for: the official server lets players in without an account.
  */
 function FirstRunDialog({ onClose }: { onClose(): void }) {
+  const [signInAsked, setSignInAsked] = useState(false)
   const t = useT()
   const snap = useStore((s) => s.snap)!
   const p = allProjects(snap).find((q) => q.kind === "release")
@@ -448,11 +456,18 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   const mur = snap.murchat
   const signedIn = mur?.state === "on" && !!mur.me
   const murState = ["waiting", "asking", "not_signed_in"].includes(mur?.state ?? "") ? mur!.state : "off"
+  // «Войти» pressed while MurCHAT does not answer on this PC: said plainly what to do, and the
+  // launcher waits for it (a new player of 22 Dec 2026 pressed it and saw nothing change).
+  const noMurchat = signInAsked && murState === "waiting"
   const signInStep = {
     done: signedIn,
-    busy: mur?.state === "asking",
+    busy: mur?.state === "asking" || noMurchat,
     title: t("dialogs.firstRun.murchatSignIn.title"),
-    detail: signedIn ? t("dialogs.firstRun.murchatSignIn.done", { name: `${mur!.me!.name}#${mur!.me!.tag}` }) : t(`library.note.signIn.${murState}` as never),
+    detail: signedIn
+      ? t("dialogs.firstRun.murchatSignIn.done", { name: `${mur!.me!.name}#${mur!.me!.tag}` })
+      : noMurchat
+        ? t("library.note.signIn.notRunning")
+        : t(`library.note.signIn.${murState}` as never),
     extra: !signedIn && (
       <>
         {murState === "waiting" && (
@@ -460,19 +475,25 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
             <ExternalLink /> {t("library.note.signIn.get")}
           </Button>
         )}
-        <Button size="sm" onClick={() => void signIn()}>
+        <Button
+          size="sm"
+          onClick={() => {
+            setSignInAsked(true)
+            void signIn()
+          }}
+        >
           {t("library.action.signIn")}
         </Button>
       </>
     ),
   }
-  const every: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode; online?: boolean }[] = [
+  const every: { done: boolean; busy: boolean; title: string; detail: string; extra?: React.ReactNode; online?: boolean; optional?: boolean }[] = [
     {
       done: snap.files.ok,
       busy: snap.files.searching,
       title: t("dialogs.firstRun.game.title"),
       detail: snap.files.ok
-        ? t("dialogs.setup.files.found")
+        ? filesFound(t, snap.files)
         : snap.files.unplugged
           ? t("dialogs.setup.files.unplugged")
           : (snap.files.find_error ?? (snap.files.chosen ? t("dialogs.setup.files.missing", { files: formatList(snap.files.missing) }) : t("dialogs.firstRun.game.hint"))),
@@ -522,12 +543,16 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
     },
     {
       online: true,
+      // Play makes the server's pack ready itself before the game starts (rp_pack.rs): it does
+      // not hold Play here, nor do the card's files below (Play waits for the pass to finish).
+      optional: true,
       done: snap.linko.online && passDone,
       busy: working("pack"),
       title: t("dialogs.firstRun.pack.title"),
       detail: failedAt("pack") ? r.error : working("pack") ? [r.name, progress].filter(Boolean).join(" · ") : snap.linko.online && passDone ? t("dialogs.firstRun.pack.done") : t("dialogs.firstRun.waiting"),
     },
     {
+      optional: true,
       done: filesReady,
       busy: working("nvidia") || working("amd"),
       title: nvidia ? t("dialogs.firstRun.nvidia") : t("dialogs.firstRun.amd"),
@@ -544,6 +569,7 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   // An NVIDIA card without DLSS-G (RTX 20, 30, GTX): frame generation is FSR's, its files a step of their own.
   if (nvidia && snap.linko.fsr_needed) {
     every.push({
+      optional: true,
       done: snap.linko.amd_ready,
       busy: working("amd"),
       title: t("dialogs.firstRun.fsrFrames"),
@@ -553,6 +579,9 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   const steps = every.filter((s) => !(sp && s.online))
   const done = steps.filter((s) => s.done).length
   const all = done === steps.length
+  // What Play needs from the player's side and the launcher's first: the game, the sign-in, the
+  // build and the mods (a new player of 22 Dec 2026 waited on DLSS's files with the rest ready).
+  const playable = steps.every((s) => s.done || s.optional)
   const failed = r.state === "failed"
   return (
     <Dialog
@@ -560,13 +589,13 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
       onOpenChange={(o) => !o && onClose()}
       eyebrow={t("dialogs.firstRun.eyebrow")}
       title={t("dialogs.firstRun.title")}
-      description={all ? t("dialogs.firstRun.ready") : t("dialogs.firstRun.description", { done: String(done), all: String(steps.length) })}
+      description={all ? t("dialogs.firstRun.ready") : playable ? t("dialogs.firstRun.readyRest") : t("dialogs.firstRun.description", { done: String(done), all: String(steps.length) })}
       className="w-[min(640px,calc(100vw-48px))]"
       footer={
         <>
           <Button
             variant="primary"
-            disabled={!all || !p || snap.job.running}
+            disabled={!playable || !p || snap.job.running}
             onClick={() => {
               localStorage.setItem(FIRST_RUN_DONE, "played")
               onClose()

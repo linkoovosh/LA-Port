@@ -375,6 +375,11 @@ export interface Snapshot {
     missing: string[]
     searching: boolean
     find_error: string | null
+    /** The game's version (its MicrosoftGame.Config), and whether the build was checked on it. */
+    version: string | null
+    version_ok: boolean
+    /** The versions the build was checked on ("1.0.2.1"). */
+    tested: string
   }
   tools: { ready: boolean; missing: string[] } | null
   job: {

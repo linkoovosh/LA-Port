@@ -2068,31 +2068,66 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Downloads the release's ZIP to `to`, checking its size and SHA-256 as it comes.
+/// How many times a download from GitHub that broke off goes on from where it stopped (a
+/// `Range` request) before it is given up.
+pub(crate) const RESUMES: u32 = 5;
+
+/// Downloads the release's ZIP to `to`, checking its size and SHA-256 as it comes. A download
+/// that breaks off goes on from where it stopped, up to [`RESUMES`] times (a new player's
+/// download of 22 Dec 2026 began again from nothing at each break).
 fn download(job: &Arc<Mutex<Job>>, ctx: &Ctx, release: &Release, to: &Path) -> Result<(), String> {
     let url = format!(
         "https://github.com/{GITHUB}/releases/download/{}/{ASSET}",
         release.tag
     );
-    let response = agent()
-        .get(&url)
-        .call()
-        .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
-    let mut reader = response.into_reader().take(release.size + 1);
-    let mut file = std::fs::File::create(to)
-        .map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+    super::cleanup::enough_room(to, release.size)?;
+    let mut file =
+        std::fs::File::create(to).map_err(|error| super::cleanup::cannot_write(to, &error))?;
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buffer = vec![0u8; 256 * 1024];
     let (mut got, mut said) = (0u64, 0u64);
     let started = std::time::Instant::now();
     let mut slow_checked = false;
+    let mut breaks = 0u32;
+    let mut reader: Box<dyn Read> = Box::new(std::io::empty());
+    let mut open = true;
     loop {
         if job.lock().unwrap().stopped {
             return Err("stopped".into());
         }
-        let count = reader
-            .read(&mut buffer)
-            .map_err(|error| msg!("The download broke off: {error}."))?;
+        if open {
+            open = false;
+            let mut request = agent().get(&url);
+            if got > 0 {
+                request = request.set("Range", &format!("bytes={got}-"));
+            }
+            let response = request
+                .call()
+                .map_err(|error| msg!("GitHub could not be reached: {error}."))?;
+            // A server that sends the whole file again: it is taken from its start.
+            if got > 0 && response.status() != 206 {
+                got = 0;
+                hash = ring::digest::Context::new(&ring::digest::SHA256);
+                file = std::fs::File::create(to)
+                    .map_err(|error| super::cleanup::cannot_write(to, &error))?;
+            }
+            reader = Box::new(response.into_reader().take(release.size + 1 - got));
+        }
+        let count = match reader.read(&mut buffer) {
+            Ok(count) => count,
+            Err(error) if breaks < RESUMES => {
+                breaks += 1;
+                job.lock().unwrap().log.push(format!(
+                    "the download broke off at {:.1} MB ({error}); going on from there",
+                    got as f64 / 1048576.0
+                ));
+                ctx.request_repaint();
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                open = true;
+                continue;
+            }
+            Err(error) => return Err(msg!("The download broke off: {error}.")),
+        };
         if count == 0 {
             break;
         }
@@ -2104,15 +2139,18 @@ fn download(job: &Arc<Mutex<Job>>, ctx: &Ctx, release: &Release, to: &Path) -> R
             let mirrored = crate::mirror::item("build")
                 .is_ok_and(|item| item.tag == release.tag && item.sha256 == release.sha256);
             if mirrored {
-                return Err(format!(
-                    "GitHub is too slow here ({:.0} KB/s)",
-                    got as f64 / 1024.0 / started.elapsed().as_secs_f64().max(1.0)
+                return Err(msg!(
+                    "GitHub is too slow here ({speed} KB/s)",
+                    speed = format!(
+                        "{:.0}",
+                        got as f64 / 1024.0 / started.elapsed().as_secs_f64().max(1.0)
+                    )
                 ));
             }
         }
         hash.update(&buffer[..count]);
         file.write_all(&buffer[..count])
-            .map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+            .map_err(|error| super::cleanup::cannot_write(to, &error))?;
         got += count as u64;
         let quarter = got * 4 / release.size.max(1);
         if quarter > said {
@@ -2126,7 +2164,7 @@ fn download(job: &Arc<Mutex<Job>>, ctx: &Ctx, release: &Release, to: &Path) -> R
         }
     }
     file.sync_all()
-        .map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+        .map_err(|error| super::cleanup::cannot_write(to, &error))?;
     if got != release.size || hex(hash.finish().as_ref()) != release.sha256 {
         return Err(
             msg_str!("The download did not match GitHub’s size and SHA-256 checksum.").into(),
@@ -2190,7 +2228,7 @@ fn from_mirror(
             }
         },
     )
-    .map_err(|mirror| format!("{error}; the MurCHAT mirror: {mirror}"))
+    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))
 }
 
 /// Unpacks the build's ZIP into the new folder `to`. The ZIP has one folder at its top, which is

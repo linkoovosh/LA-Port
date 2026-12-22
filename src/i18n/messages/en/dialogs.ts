@@ -52,6 +52,7 @@ export default {
     title: "Everything downloads by itself",
     description: "Show the launcher your game's folder; everything else comes by itself. {done} of {all} ready.",
     ready: "Everything is ready: press Play.",
+    readyRest: "You can play: the launcher fetches the rest by itself before the game starts.",
     progress: "{got} of {total}",
     waiting: "Waiting its turn",
     downloading: "Downloading…",
@@ -77,7 +78,7 @@ export default {
     },
     online: {
       title: "Online",
-      done: "On: the official server",
+      done: "On: the LinkoArts RP server",
       after: "Turned on once the mods are in",
     },
     pack: {
@@ -101,6 +102,8 @@ export default {
     files: {
       title: "Your game files",
       found: "Found in your game folder.",
+      foundVersion: "Found: game version {version}.",
+      wrongVersion: "Found, but this is game version {version}, and the build was checked on {tested}: the game may close right at the start. A copy of version {tested} is needed.",
       unplugged: "The drive with your game files is not connected. Plug it in, or choose the folder again.",
       missing: "Missing {files}",
       hint: "The folder with game_scarlett_master.exe from your own copy of the game.",

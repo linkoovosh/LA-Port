@@ -527,7 +527,7 @@ function snapshot(): Snapshot {
       trusted: state.trusted,
       language: state.language,
     },
-    files: { chosen: !!state.gameDir, ok: !!state.gameDir, empty: false, unplugged: false, missing: [], searching: false, find_error: null },
+    files: { chosen: !!state.gameDir, ok: !!state.gameDir, empty: false, unplugged: false, missing: [], searching: false, find_error: null, version: state.gameDir ? (params.get("gameVersion") ?? "1.0.2.1") : null, version_ok: !params.has("gameVersion") || params.get("gameVersion") === "1.0.2.1", tested: "1.0.2.1" },
     tools: { ready: true, missing: [] },
     active_builds: 0,
     job: {

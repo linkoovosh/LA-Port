@@ -7,6 +7,9 @@ use crate::i18n::{localize, localize_opt};
 use crate::updater::State as UpdaterState;
 use serde::Serialize;
 
+/// The launcher looked for the game by itself this run (once: then only Find does).
+static AUTO_FIND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Serialize)]
 pub(crate) struct Snapshot {
     version: &'static str,
@@ -378,6 +381,11 @@ struct FilesView {
     missing: Vec<&'static str>,
     searching: bool,
     find_error: Option<String>,
+    /// The game's version, and whether LinkoArts build was checked on it (`true` when unknown).
+    version: Option<String>,
+    version_ok: bool,
+    /// The versions it was checked on, for the window's words.
+    tested: String,
 }
 
 #[derive(Serialize)]
@@ -596,6 +604,12 @@ impl App {
                 missing: self.files.iter().filter(|f| !f.1).map(|f| f.0).collect(),
                 searching,
                 find_error: localize_opt(self.find_error.as_deref()),
+                version: self.game_version.clone(),
+                version_ok: self
+                    .game_version
+                    .as_deref()
+                    .is_none_or(|v| super::GAME_VERSIONS.contains(&v)),
+                tested: super::GAME_VERSIONS.join(", "),
             },
             // Only a build added from a Git link is built here and needs these: LinkoArts build
             // comes ready-made (the window does not ask for them for it).
@@ -983,6 +997,16 @@ impl App {
             None => {}
         }
         self.check_files();
+        // No game folder yet and the notice agreed to: the launcher looks for the game by itself,
+        // once a run (the owner, 22 Dec 2026: the player should only have to confirm it).
+        if self.saved.game_dir.trim().is_empty()
+            && self.saved.notice_accepted >= super::NOTICE_VERSION
+            && self.finding.lock().unwrap().is_none()
+            && !AUTO_FIND.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            let ctx = self.ctx.clone();
+            self.start_find(&ctx);
+        }
         let ctx = self.ctx.clone();
         self.auto_check(&ctx);
         self.keep_ready(&ctx);

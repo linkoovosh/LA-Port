@@ -187,19 +187,19 @@ fn checked(json: &[u8], sig: &[u8], seen: Option<&str>) -> Result<(String, Vec<I
     let sig = std::str::from_utf8(sig).map_err(|_| "the mirror's signature is not text")?;
     let sig = base64(sig.trim()).ok_or("the mirror's signature is not base64")?;
     if !signed_by_one_of(json, &sig, &public_keys()) {
-        return Err("the MurCHAT mirror's list is not signed by LinkoArts".into());
+        return Err(msg_str!("the MurCHAT mirror's list is not signed by LinkoArts").into());
     }
     let value: Value =
         serde_json::from_slice(json).map_err(|error| format!("the mirror's list: {error}"))?;
     if value["version"].as_u64() != Some(1) {
-        return Err("the mirror's list is of another version".into());
+        return Err(msg_str!("the mirror's list is of another version").into());
     }
     let generated = value["generated"].as_str().unwrap_or_default().to_owned();
     if generated.len() != 20 || !generated.ends_with('Z') {
-        return Err("the mirror's list has no date".into());
+        return Err(msg_str!("the mirror's list has no date").into());
     }
     if seen.is_some_and(|seen| generated.as_str() < seen) {
-        return Err("the MurCHAT mirror's list is older than one already seen".into());
+        return Err(msg_str!("the MurCHAT mirror's list is older than one already seen").into());
     }
     let mut items = Vec::new();
     for v in value["items"]
@@ -234,7 +234,7 @@ fn checked(json: &[u8], sig: &[u8], seen: Option<&str>) -> Result<(String, Vec<I
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
         if !id_ok || !file_ok || !sha_ok || item.size == 0 || item.size > 1 << 30 {
-            return Err(format!("the mirror's list has a bad item: {}", item.id));
+            return Err(msg!("the mirror's list has a bad item: {id}", id = item.id));
         }
         items.push(item);
     }
@@ -329,7 +329,7 @@ fn fetch_with(item: &Item, stopped: &dyn Fn() -> bool, take: &mut Take<'_>) -> R
                     .unwrap_or(15)
                     .clamp(5, 60);
                 if started.elapsed() + Duration::from_secs(wait) > MOST_WAIT {
-                    return Err("the MurCHAT mirror stayed busy".into());
+                    return Err(msg_str!("the MurCHAT mirror stayed busy").into());
                 }
                 for _ in 0..wait {
                     if stopped() {
@@ -339,11 +339,11 @@ fn fetch_with(item: &Item, stopped: &dyn Fn() -> bool, take: &mut Take<'_>) -> R
                 }
                 continue;
             }
-            Err(error) => return Err(format!("the MurCHAT mirror could not be reached: {error}")),
+            Err(error) => return Err(msg!("the MurCHAT mirror could not be reached: {error}")),
         };
         if got > 0 && response.status() != 206 {
             // It did not go on from where it stopped (the file changed): the next try starts over.
-            return Err("the MurCHAT mirror did not resume the download".into());
+            return Err(msg_str!("the MurCHAT mirror did not resume the download").into());
         }
         if etag.is_none() {
             etag = response.header("ETag").map(str::to_owned);
@@ -363,7 +363,10 @@ fn fetch_with(item: &Item, stopped: &dyn Fn() -> bool, take: &mut Take<'_>) -> R
                 Err(_) => {
                     breaks += 1;
                     if breaks > 5 {
-                        return Err("the download from the MurCHAT mirror kept breaking off".into());
+                        return Err(msg_str!(
+                            "the download from the MurCHAT mirror kept breaking off"
+                        )
+                        .into());
                     }
                     break;
                 }
@@ -374,7 +377,9 @@ fn fetch_with(item: &Item, stopped: &dyn Fn() -> bool, take: &mut Take<'_>) -> R
     if got != item.size || sha != item.sha256 {
         // The mirror may have just moved to a newer list: read it again next time.
         LIST.lock().unwrap().take();
-        return Err("the file from the MurCHAT mirror did not match the signed list".into());
+        return Err(
+            msg_str!("the file from the MurCHAT mirror did not match the signed list").into(),
+        );
     }
     Ok(())
 }
