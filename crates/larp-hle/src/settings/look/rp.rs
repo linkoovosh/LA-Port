@@ -2446,10 +2446,23 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
     let mut hits: Hits = Vec::new();
     // A shack's page has a few rows: a lower plate.
     let (ww, wh) = if v.face == Face::Shack { (1040.0, 600.0) } else { (1240.0, 760.0) };
-    let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y((1080.0 - wh) / 2.0));
-    let (x1, y1) = (x0 + geo.s(ww), y0 + geo.s(wh));
-    let r = if state { geo.s(18.0) } else { 0.0 };
     let head_h = geo.s(if state { 84.0 } else { 92.0 });
+    let body = (BODY_FACE, geo.px(19.0), 400);
+    let sub_font = (HEAD_FACE, geo.px(17.0), 700);
+    // Cards alone (the slots, where one arrives): the plate is as high as the longest needs.
+    let sub_rows = {
+        let n = sv.cards.len().max(1) as f32;
+        let room = geo.s((ww - 88.0 - 20.0 * (n - 1.0)) / n - 52.0);
+        let subs = sv.cards.iter().map(|x| two_lines(&mut c, &x.2, sub_font, room).len()).max().unwrap_or(0);
+        let texts = sv.cards.iter().map(|x| c.wrap(&x.3, body, room).len().min(6)).max().unwrap_or(0);
+        let tag = if sv.cards.iter().any(|x| !x.4.is_empty()) { 44.0 } else { 0.0 };
+        (subs, 26.0 + 128.0 + if subs > 0 { 10.0 + 24.0 * subs as f32 } else { 0.0 } + 27.0 * texts as f32 + tag + 26.0)
+    };
+    let alone = !sv.cards.is_empty() && sv.notes.is_empty() && sv.lead.is_empty() && sv.step.is_none();
+    let plate_h = if alone { (head_h + geo.s(36.0 + sub_rows.1 + 20.0 + 96.0)).min(geo.s(wh)) } else { geo.s(wh) };
+    let (x0, y0) = (geo.x((1920.0 - ww) / 2.0), geo.y(540.0) - plate_h / 2.0);
+    let (x1, y1) = (x0 + geo.s(ww), y0 + plate_h);
+    let r = if state { geo.s(18.0) } else { 0.0 };
     if state {
         c.round_rect(x0, y0, x1, y1, r, (0x0D, 0x0D, 0x0E), 1.0);
         c.round_rect(x0, y0, x1, y0 + head_h, r, ORANGE, 1.0);
@@ -2480,7 +2493,6 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
         y += geo.s(64.0);
     }
     let foot = y1 - geo.s(96.0);
-    let body = (BODY_FACE, geo.px(19.0), 400);
     // The lines under the head: the first one larger.
     for (j, line) in sv.lead.iter().enumerate() {
         let font = if j == 0 { (BODY_FACE, geo.px(22.0), 600) } else { body };
@@ -2594,10 +2606,12 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
             let tt = c.fitted(&tt, tfont, cw - ip * 2.0);
             c.text(cx0 + ip, cy0 + ip + geo.s(100.0), &tt, tfont, if on { ORANGE_HI } else { PAPER });
             let mut ty = cy0 + ip + geo.s(140.0);
-            if !sub.is_empty() {
-                let line = c.fitted(sub, (HEAD_FACE, geo.px(17.0), 700), cw - ip * 2.0);
-                c.text(cx0 + ip, ty, &line, (HEAD_FACE, geo.px(17.0), 700), ORANGE);
-                ty += geo.s(34.0);
+            for (j, line) in two_lines(&mut c, sub, sub_font, cw - ip * 2.0).iter().enumerate() {
+                c.text(cx0 + ip, ty + geo.s(24.0) * j as f32, line, sub_font, ORANGE);
+            }
+            // The texts start level, whichever card's line took two.
+            if sub_rows.0 > 0 {
+                ty += geo.s(10.0 + 24.0 * sub_rows.0 as f32);
             }
             for line in c.wrap(text, body, cw - ip * 2.0).into_iter().take(6) {
                 c.text(cx0 + ip, ty, &line, body, (0xC9, 0xC4, 0xBA));
@@ -3370,6 +3384,30 @@ mod tests {
             tattoos: vec![["arm_anchor", "Якорь", "arm"].map(str::to_owned), ["neck_star", "Звезда", "neck"].map(str::to_owned)],
             sex: "f".into(),
             ..RpStart::default()
+        }
+    }
+
+    #[test]
+    fn where_one_arrives_is_said_whole_and_the_cards_are_as_high_as_their_words() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        s.menu.look.rp = Win { open: true, face: Face::Story, start: start(), ..Win::default() };
+        let mut v = view(&s, None, Instant::now());
+        v.text = 1.0;
+        for style in [super::super::brand::Style::Stencil, super::super::brand::Style::State] {
+            v.style = style;
+            let (_, hits) = paint_with_hits(&v, 1920, 1080).unwrap();
+            assert_eq!(hits.len(), 3);
+            // A card's room for words as painted: its width less the padding at both sides.
+            let ([x0, y0, x1, y1], _) = hits[0];
+            let mut c = Canvas::new(64, 64, false).unwrap();
+            let geo = Geo { k: 1.0, ox: 0.0, oy: 0.0, text: 1.0 };
+            let lines = two_lines(&mut c, &v.start.cards[0].2, (HEAD_FACE, geo.px(17.0), 700), (x1 - x0) * 1920.0 - 52.0);
+            assert_eq!(lines.join(" "), "Аэропорт Вайс-Сити, выход «Прибытие»");
+            let texts = c.wrap(&v.start.cards[2].3, (BODY_FACE, geo.px(19.0), 400), (x1 - x0) * 1920.0 - 52.0).len();
+            let words = 26.0 + 140.0 + 34.0 + 24.0 + 27.0 * texts as f32;
+            let high = (y1 - y0) * 1080.0;
+            assert!(high >= words && high <= words + 60.0, "{high} for {words}");
         }
     }
 
