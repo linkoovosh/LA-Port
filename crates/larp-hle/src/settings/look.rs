@@ -166,6 +166,8 @@ pub(super) enum Item {
     Cancel,
     Play,
     ServerPage,
+    /// LinkoArts: whether the RP server's own game files are on this run (`super::welcome::rp_files`).
+    RpFiles,
 }
 
 struct Section {
@@ -408,6 +410,9 @@ fn tabs(s: &State) -> Vec<Tab> {
             if !a.signed_in.is_empty() {
                 now.push(Item::Tokens);
             }
+        }
+        if super::welcome::rp_files().is_some() {
+            now.push(Item::RpFiles);
         }
         if lobby.as_ref().is_some_and(|l| l.state == "connected" || l.state == "connecting") {
             now.push(Item::LeaveLobby);
@@ -720,6 +725,7 @@ fn set_to(s: &mut State, item: Item, to: usize) {
         | Item::Keep
         | Item::Cancel
         | Item::Play
+        | Item::RpFiles
         | Item::ServerPage => {}
     }
 }
@@ -1082,7 +1088,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     });
                 }
             }
-            Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage)) => {
+            Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::RpFiles | Item::ServerPage)) => {
                 if act & (CONFIRM | RIGHT) != 0 {
                     super::welcome::act(s, item);
                 }
@@ -1621,7 +1627,7 @@ fn view(s: &mut State) -> View {
                         }
                     }
                 },
-                item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage) => {
+                item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::RpFiles | Item::ServerPage) => {
                     let (label, value, dim, pending) = super::welcome::row(item, &account, &s.menu.look.welcome).unwrap_or_default();
                     Line::Row { label, value: value.clone(), values: vec![value], control: Control::Choice, dim, pending }
                 }
@@ -1718,7 +1724,7 @@ fn view(s: &mut State) -> View {
         }
     }
     let (help_title, help_text, options, mut notes) = match list.get(at) {
-        Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage)) => {
+        Some(&item @ (Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::RpFiles | Item::ServerPage)) => {
             let (title, text, notes) = super::welcome::help(item, &account).unwrap_or_default();
             (title, text, Vec::new(), notes)
         }

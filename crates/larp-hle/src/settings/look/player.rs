@@ -58,6 +58,9 @@ mod cuffs;
 mod fine;
 mod house;
 
+/// LinkoArts: the RP server's voice and its calls.
+pub(in crate::settings) mod voice;
+
 /// LinkoArts: an employer's window, and where one is hired.
 mod employer;
 
@@ -115,6 +118,8 @@ const ANSWER_WAIT: Duration = Duration::from_secs(10);
 /// How long an empty list of the server's (property, garage, car dealer) is said as loading
 /// after it was asked for: the mod writes the answer within a second or two.
 const LIST_WAIT: Duration = Duration::from_secs(8);
+/// How long the server's `open` of one's own property is taken for the answer to our asking.
+const HOUSE_WAIT: Duration = Duration::from_secs(5);
 const DONE_FOR: Duration = Duration::from_millis(600);
 
 /// The pages of the menu.
@@ -181,6 +186,8 @@ pub(in crate::settings) enum Page {
     Fine,
     /// LinkoArts (the RP criminal world, 15 Dec 2026): «Криминал», its pages.
     Crime(crime::View),
+    /// LinkoArts: «Голос», its pages and the call.
+    Voice(voice::View),
     /// LinkoArts (the fire service, the police's units, the rangers, 15 Dec 2026): the 911 calls
     /// kept for this player's service.
     Calls,
@@ -277,6 +284,8 @@ enum Write {
     Call { service: &'static str },
     /// A new contact: «123456 Имя».
     Contact,
+    /// The number to call.
+    Dial,
     /// «Криминал»: a new gang's name and tag, an amount, how many of a thing, a line of the talks.
     Crime(crime::Ask),
     /// The program to stand for mayor with; the mayor's announcement; the chief of police's
@@ -315,7 +324,7 @@ impl Write {
     /// The page the typing was opened from, and goes back to.
     fn home(&self) -> Page {
         match self {
-            Write::Sms { .. } | Write::Call { .. } | Write::Contact => Page::Phone,
+            Write::Sms { .. } | Write::Call { .. } | Write::Contact | Write::Dial => Page::Phone,
             Write::Crime(a) => a.home(),
             Write::Program => Page::Election,
             Write::Announce | Write::Chief => Page::Mayor,
@@ -557,6 +566,13 @@ pub(in crate::settings) struct Menu {
     /// When the server's list of the page opened (property, garage, car dealer) was last asked
     /// for: until it comes, or for [`LIST_WAIT`], an empty list is said as loading.
     list_asked: Option<Instant>,
+    /// The order that asked for it: its answer says the list came, empty or not.
+    list_id: Option<u64>,
+    /// Our own `rp_property_open` waiting for the server: its id, the property, since when. Its
+    /// answer opens the property's page like E does, and is not taken for E ([`asked_page`]).
+    house_asked: Option<(u64, String, Instant)>,
+    /// What [`show`] last painted, for [`changed`].
+    painted: Option<Painting>,
     /// A row that costs money pressed once: pressed again within [`PAY_AGAIN`] it is sent.
     rp_confirm: Option<(Kind, Instant)>,
     /// The admin's panel: the player and the report looked at, when the lists were last asked
@@ -626,6 +642,7 @@ pub(in crate::settings) struct Menu {
     complaint: complaints::Draft,
     /// What the city's, the court's and the papers' pages keep (`gov`).
     gov: gov::Draft,
+    voice: voice::Draft,
 }
 
 /// What a row does.
@@ -672,6 +689,8 @@ enum Kind {
     OwnedPick(linkomods::RpOwned),
     /// A thing of one's own property's storage, by its id.
     HouseThing(String),
+    /// An order of «Голос» or of a call.
+    Voice(voice::Order),
     /// An employer's button: what it does, the job, what is asked first (empty: nothing).
     Employer { what: String, job: String, ask: String },
     VehiclePick(linkomods::RpVehicle),
@@ -861,6 +880,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             if let Some(rp) = lobby.rp.as_ref().filter(|r| r.has_char()) {
                 // First what needs the player now: held by the police, a test at its point.
                 let start = out.len();
+                out.extend(voice::call_row(lobby));
                 if !rp.arrest.state.is_empty() {
                     let value = rp.arrest.left_s.map_or_else(String::new, left_text);
                     out.push(Row { icon: "alert", value_tone: Some(BAD), sub: sub("rp.arrest.sub"), ..row(t("rp.arrest"), value, Kind::Go(Page::Arrest)) });
@@ -921,6 +941,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                     let value = if rp.sms.is_empty() { String::new() } else { tf("rp.phone.sms_count", &[&rp.sms.len()]) };
                     out.push(Row { icon: "chat", sub: sub("rp.phone.sub"), ..row(t("rp.phone"), value, Kind::Go(Page::Phone)) });
                 }
+                out.extend(voice::main_row(m, lobby));
                 if rp.property || !rp.properties.is_empty() || !rp.owned.is_empty() {
                     let owed = rp.owned.iter().any(|o| o.tax_due.is_some_and(|d| d > 0));
                     let value = if owed { t("rp.property.owed").to_owned() } else if rp.owned.is_empty() { String::new() } else { tf("rp.property.count", &[&rp.owned.len()]) };
@@ -995,7 +1016,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 Row {
                     icon: "users",
                     head: Some(t("player.group.server").to_owned()),
-                    ..row(t("player.players"), lobby.players.max(1).to_string(), Kind::Go(Page::Players))
+                    ..row(t("player.players"), lobby.online().to_string(), Kind::Go(Page::Players))
                 },
                 Row { icon: "book", ..row(t("player.rules"), "", Kind::Go(Page::Rules)) },
                 Row { icon: "flag", ..row(t("player.report"), "", Kind::Go(Page::ReportWho)) },
@@ -1145,11 +1166,12 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
             rp_rows(m, lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Taxi | Page::Faction | Page::Member | Page::InviteWho | Page::Homes | Page::HomeDays | Page::Phone | Page::Contact | Page::Write | Page::Calls => {
-            life_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
+            life_rows(m, lobby, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
         Page::Property | Page::PropertyOne | Page::Owned | Page::Garage | Page::Vehicle | Page::Places | Page::HowTo | Page::CarShop => {
             city_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
+        Page::Voice(view) => voice::rows(view, m, lobby),
         Page::Crime(view) => crime::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Election | Page::Mayor | Page::Exam | Page::Arrest | Page::Lawyer | Page::LawyerCall | Page::Suspects | Page::Case => {
             law_rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
@@ -1458,7 +1480,7 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
             out.push(Row { icon: "book", sub: t("rp.orders.sub").to_owned(), ..row(t("rp.orders"), "", Kind::Go(Page::Orders)) });
         }
         if !j.vehicle.is_empty() {
-            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle"), j.vehicle.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
+            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle"), j.vehicle_name.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
         }
         if j.id == "mechanic" {
             let calls = if rp.mech_calls.is_empty() { String::new() } else { tf("rp.mech.calls_count", &[&rp.mech_calls.len()]) };
@@ -1786,7 +1808,7 @@ fn work_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             }
             // The list again; the work vehicle again (the second time for $).
             out.push(Row { icon: "repeat", rule_above: true, ..row(t("rp.orders.refresh"), "", Kind::Ask("rp_job_orders")) });
-            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle.again"), rp.job.vehicle.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
+            out.push(Row { icon: "car", sub: t("rp.job.vehicle.sub").to_owned(), ..row(t("rp.job.vehicle.again"), rp.job.vehicle_name.clone(), act("rp_job_vehicle", Vec::new(), true, t("rp.job.vehicle.done").to_owned())) });
             out
         }
         Page::Mechanic => {
@@ -1961,7 +1983,7 @@ fn act(cmd: &'static str, keys: Vec<(&'static str, String)>, cost: bool, done: S
 }
 
 /// The rows of the taxi, the faction, the homes and the phone.
-fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
+fn life_rows(m: &Menu, lobby: &Lobby, rp: &Rp) -> Vec<Row> {
     let near = |cmd: &'static str, done_key: &'static str| -> Vec<Row> {
         let mut out: Vec<Row> = rp
             .near
@@ -2215,7 +2237,9 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             out
         }
         Page::Phone => {
-            let mut out = vec![Row { icon: "chat", ..row(t("rp.phone.number"), super::rp::passport_text(&rp.passport), Kind::Info) }];
+            let mut out: Vec<Row> = voice::call_row(lobby).into_iter().collect();
+            out.push(Row { icon: "chat", ..row(t("rp.phone.number"), super::rp::passport_text(&rp.passport), Kind::Info) });
+            out.extend(voice::dial_row(lobby, ""));
             out.extend(citylife::apps(rp));
             // The fire service's calls say what they are about (`fire_crash`, `fire_water`: the
             // order's `kind`); the rangers answer in the national park.
@@ -2253,17 +2277,20 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         Page::Contact => {
             let Some(c) = &m.contact else { return Vec::new() };
             let name = if c.note.is_empty() { c.name.clone() } else { c.note.clone() };
-            vec![
-                row(name.clone(), super::rp::passport_text(&c.passport), Kind::Info),
+            let mut out = vec![row(name.clone(), super::rp::passport_text(&c.passport), Kind::Info)];
+            out.extend(voice::dial_row(lobby, &c.passport));
+            out.extend([
                 Row { icon: "chat", ..row(t("rp.phone.write"), "", Kind::WriteTo(Write::Sms { to: c.passport.clone(), name: name.clone() })) },
                 Row { icon: "x", rule_above: true, ..row(t("rp.phone.remove"), "", act("rp_contact_remove", vec![("passport", c.passport.clone())], true, tf("rp.phone.removed", &[&name]))) },
-            ]
+            ]);
+            out
         }
         Page::Write => {
             let what = match &m.write {
                 Some(Write::Sms { to, name }) => tf("rp.write.sms", &[&name, &super::rp::passport_text(to)]),
                 Some(Write::Call { service }) => t(&format!("rp.write.call_{service}")).to_owned(),
                 Some(Write::Contact) => t("rp.write.contact").to_owned(),
+                Some(Write::Dial) => t("rp.write.dial").to_owned(),
                 Some(Write::Crime(a)) => a.prompt(),
                 Some(Write::Program) => rp.election.fee.map_or_else(|| t("rp.write.program").to_owned(), |f| tf("rp.write.program_fee", &[&grouped(f)])),
                 Some(Write::Announce) => t("rp.write.announce").to_owned(),
@@ -3188,14 +3215,17 @@ fn left_text(s: i64) -> String {
     if s >= 3600 { tf("rp.time.hm", &[&(s / 3600), &(s % 3600 / 60)]) } else { tf("rp.time.ms", &[&(s / 60), &(s % 60)]) }
 }
 
-/// A long text in lines of about `width` characters, broken at spaces.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+/// A long text as rows of whole sentences, each some three lines on the panel (the painter breaks
+/// a row's lines itself, and the list scrolls by rows); a sentence without end is broken at a space.
+fn paragraphs(text: &str) -> Vec<String> {
+    const FULL: usize = 110;
+    const MOST: usize = 240;
     let mut out: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match out.last_mut() {
-            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
-                line.push(' ');
-                line.push_str(word);
+            Some(row) if !(row.chars().count() >= FULL && row.ends_with(['.', '!', '?', '…'])) && row.chars().count() + 1 + word.chars().count() <= MOST => {
+                row.push(' ');
+                row.push_str(word);
             }
             _ => out.push(word.to_owned()),
         }
@@ -3290,7 +3320,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             match e.state.as_str() {
                 "asking" => {
                     out.push(Row { head: Some(tf("rp.exam.progress", &[&e.q, &e.total])), dim: true, ..row(tf("rp.exam.right", &[&e.right, &e.need]), "", Kind::Info) });
-                    for line in wrap(&e.question, 60) {
+                    for line in paragraphs(&e.question) {
                         out.push(row(line, "", Kind::Info));
                     }
                     let mut head = Some(t("rp.exam.answers").to_owned());
@@ -3336,7 +3366,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             let mut head = Some(t("rp.arrest.charges").to_owned());
             for c in &rp.charges {
                 let mut what = Vec::new();
-                if let Some(s) = c.term_s {
+                if let Some(s) = c.term_s.filter(|s| *s > 0) {
                     what.push(left_text(s));
                 }
                 if let Some(f) = c.fine {
@@ -3383,7 +3413,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             // The call as the status has it now (taken since it was opened, say).
             let c = rp.lawyer_calls.iter().find(|x| x.id == c.id).unwrap_or(c);
             let mut out = vec![Row { head: Some(c.name.clone()), ..row(t("rp.apply.passport"), super::rp::passport_text(&c.passport), Kind::Info) }];
-            for line in wrap(&c.charges, 60) {
+            for line in paragraphs(&c.charges) {
                 out.push(Row { dim: true, ..row(line, "", Kind::Info) });
             }
             if let Some(s) = c.term_s {
@@ -3433,7 +3463,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             // The department leading the case, where they are, and passing it to another.
             if !x.lead.is_empty() {
                 let lead = if x.lead_title.is_empty() { x.lead_short.clone() } else { x.lead_title.clone() };
-                out.push(Row { sub: x.zone_title.clone(), ..row(t("rp.dept.case.lead"), lead, Kind::Info) });
+                out.push(Row { sub: if x.zone_title == lead { String::new() } else { x.zone_title.clone() }, ..row(t("rp.dept.case.lead"), lead, Kind::Info) });
             }
             if dept::has(rp) && (x.lead.is_empty() || x.lead == rp.dept.key("dept")) {
                 out.push(Row { icon: "arrow", ..row(t("rp.dept.case.pass"), "", Kind::DeptPick(dept::Pick::Case { uid: x.uid.clone(), name: x.name.clone() })) });
@@ -3441,7 +3471,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             let mut head = Some(t("rp.case.charges").to_owned());
             for c in &rp.charge_kinds {
                 let mut what = Vec::new();
-                if let Some(s) = c.term_s {
+                if let Some(s) = c.term_s.filter(|s| *s > 0) {
                     what.push(left_text(s));
                 }
                 if let Some(f) = c.fine {
@@ -3574,7 +3604,7 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
         Write::City(c) => return citylife::write_order(c, &text),
         Write::Police(a) => return a.order(text),
         // Kept in the draft or sent by `complaints::typed`.
-        Write::Complaint(_) => return Err(String::new()),
+        Write::Dial | Write::Complaint(_) => return Err(String::new()),
         // Kept in the draft or sent by `gov::typed`.
         Write::Gov(_) => return Err(String::new()),
     })
@@ -3622,6 +3652,7 @@ fn title(page: Page) -> &'static str {
         Page::Applications => "rp.apply.list",
         Page::Calls => "rp.service.calls",
         Page::Arrest => "rp.arrest",
+        Page::Voice(view) => view.title(),
         Page::Crime(view) => view.title(),
         Page::Lawyer | Page::LawyerCall => "rp.lawyer",
         Page::Suspects | Page::Case => "rp.case.list",
@@ -3685,6 +3716,10 @@ pub(in crate::settings) fn open(s: &mut State) {
         grant_seen: old.grant_seen,
         open_seen: old.open_seen,
         rated: old.rated,
+        // The place's page is picked before the menu opens at it ([`asked_page`], [`open_at`]).
+        house_id: old.house_id,
+        owned_pick: old.owned_pick,
+        house_asked: old.house_asked,
         ..Menu::default()
     };
 }
@@ -3694,8 +3729,16 @@ pub(in crate::settings) fn open(s: &mut State) {
 /// not the one already in the file when the game began.
 pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> Option<Page> {
     let rp = lobby.and_then(|l| l.rp.as_ref())?;
-    let before = s.menu.look.player.open_seen.replace(rp.open_seq);
-    if !before.is_some_and(|b| b != rp.open_seq) || rp.open_seq == 0 {
+    let m = &mut s.menu.look.player;
+    let before = m.open_seen.replace(rp.open_seq);
+    let fresh = before.is_some_and(|b| b != rp.open_seq) && rp.open_seq != 0;
+    // The server says `open` to every `property_open`, the page's own asking too: taken for E, the
+    // page would open, ask and open again without end.
+    let ours = m.house_asked.as_ref().is_some_and(|(_, house, _)| fresh && rp.open == "property" && rp.open_id == *house);
+    if m.house_asked.as_ref().is_some_and(|(id, _, at)| ours || at.elapsed() >= HOUSE_WAIT || rp.answer.starts_with(&format!("{id}:"))) {
+        m.house_asked = None;
+    }
+    if !fresh || ours {
         return None;
     }
     match rp.open.as_str() {
@@ -3774,6 +3817,7 @@ fn back(s: &mut State) {
         Page::LawyerCall => go(m, Page::Lawyer),
         Page::Case => go(m, Page::Suspects),
         Page::Fine => go(m, Page::FineWho),
+        Page::Voice(view) => go(m, view.back()),
         Page::Crime(view) => go(m, view.back()),
         Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports => go(m, Page::Ems),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
@@ -3823,6 +3867,9 @@ pub(in crate::settings) fn act_on(s: &mut State, act: u32) {
 fn act_with(s: &mut State, act: u32, lobby: &Lobby, a: &Account) {
     if s.menu.look.player.dialog.is_some() {
         dialog_act(s, act, a);
+        return;
+    }
+    if voice::was_taken(&mut s.menu.look.player) {
         return;
     }
     let m = &s.menu.look.player;
@@ -3923,8 +3970,17 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
 fn ask_page(m: &mut Menu, page: Page) {
     let Some((cmd, keys)) = page_ask(m, page) else { return };
     let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    if linkomods::multi_command(cmd, &pairs).is_ok() {
-        m.list_asked = Some(Instant::now());
+    if let Ok(id) = linkomods::multi_command(cmd, &pairs) {
+        list_sent(m, id, cmd);
+    }
+}
+
+/// A list asked for: loading from now, and one's own property's answer known as ours.
+fn list_sent(m: &mut Menu, id: u64, cmd: &str) {
+    let now = Instant::now();
+    (m.list_asked, m.list_id) = (Some(now), Some(id));
+    if cmd == "rp_property_open" {
+        m.house_asked = Some((id, m.house_id.clone(), now));
     }
 }
 
@@ -4056,8 +4112,8 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
         }
         Kind::Ask(cmd) => {
             s.menu.note = Some(match linkomods::multi_command(cmd, &[]) {
-                Ok(_) => {
-                    m.list_asked = Some(Instant::now());
+                Ok(id) => {
+                    list_sent(m, id, cmd);
                     t("rp.list.asked").to_owned()
                 }
                 Err(e) => e,
@@ -4173,6 +4229,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.write = Some(w);
             go(m, Page::Write);
         }
+        Kind::Voice(o) => voice::send(s, o),
         Kind::Complaint(d) => complaints::choose(s, d),
         Kind::Gov(d) => gov::choose(s, d),
         Kind::WriteSend => {
@@ -4192,6 +4249,9 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                 return;
             }
             let Some(w) = m.write.clone() else { return };
+            if w == Write::Dial {
+                return voice::typed(s);
+            }
             if let Write::Complaint(f) = w {
                 return complaints::typed(s, f);
             }
@@ -4842,6 +4902,9 @@ pub(in crate::settings) fn keys(s: &mut State, fresh: &[u8]) -> bool {
 }
 
 fn keys_with(s: &mut State, fresh: &[u8], lobby: &Lobby, a: &Account, typed: fn(u8) -> Option<char>) -> bool {
+    if let Page::Voice(voice::View::Key(which)) = s.menu.look.player.page {
+        return voice::captured(s, which, fresh);
+    }
     let mut changed = false;
     for &vk in fresh {
         let m = &mut s.menu.look.player;
@@ -5003,6 +5066,7 @@ fn clock() -> String {
 /// second), and what came of the last purchase done in the world.
 pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Instant) {
     admin_poll(s, lobby, now);
+    voice::poll(s, lobby, now);
     let a = lobby.and_then(|l| l.account.as_ref());
     // A grant that could not be done (no mark any more, no room): said in the corner.
     if let Some(a) = a
@@ -5119,8 +5183,8 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
                 }
                 if let Some((next, keys)) = follow_up(m, cmd) {
                     let pairs: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    if linkomods::multi_command(next, &pairs).is_ok() {
-                        m.list_asked = Some(Instant::now());
+                    if let Ok(id) = linkomods::multi_command(next, &pairs) {
+                        list_sent(m, id, next);
                     }
                 }
             }
@@ -5382,7 +5446,7 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
         style: lobby.rp.as_ref().map(|r| brand::style(Some(&r.ui_style))),
         name,
         server: if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
-        players: lobby.players.max(1),
+        players: lobby.online(),
         tokens: a.mur_tokens,
         // On an RP server the «$» is the cash in hand.
         money: lobby.rp.as_ref().filter(|r| r.has_char()).and_then(|r| r.cash).or(a.money),
@@ -5409,6 +5473,52 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> PView {
     }
 }
 
+/// What of the picture the server's data makes: the page, its rows, the head's name, players,
+/// tokens and cash.
+#[derive(Debug, Clone, PartialEq)]
+struct Painting {
+    page: Page,
+    rows: Vec<Row>,
+    head: (String, u32, Option<i64>, Option<i64>),
+}
+
+impl Painting {
+    fn of(v: &PView) -> Self {
+        Self { page: v.page, rows: v.rows.clone(), head: (v.name.clone(), v.players, v.tokens, v.money) }
+    }
+}
+
+/// The server answered the list asked for: what the file has now is the whole of it, and an empty
+/// one is no longer said as loading.
+fn list_came(m: &mut Menu, lobby: Option<&Lobby>) {
+    let Some(rp) = lobby.and_then(|l| l.rp.as_ref()) else { return };
+    if m.list_id.is_some_and(|id| rp.answer.starts_with(&format!("{id}:"))) {
+        (m.list_asked, m.list_id) = (None, None);
+    }
+}
+
+/// Whether the open menu shows what the status file no longer says (a list came, the player raised
+/// got up), looked at with the file. The row picked stays picked where the new list has it.
+pub(in crate::settings) fn changed(s: &mut State, lobby: Option<&Lobby>) -> bool {
+    if !s.menu.look.player.open {
+        return false;
+    }
+    list_came(&mut s.menu.look.player, lobby);
+    let (Some(lobby), Some(old)) = (lobby, s.menu.look.player.painted.clone()) else { return false };
+    let now = Painting::of(&view(s, lobby, &lobby.account.clone().unwrap_or_default()));
+    if now == old {
+        return false;
+    }
+    let m = &mut s.menu.look.player;
+    if now.page == old.page
+        && let Some(was) = old.rows.get(m.row)
+        && let Some(at) = now.rows.iter().position(|r| r.kind == was.kind && r.label == was.label).or_else(|| now.rows.iter().position(|r| r.kind == was.kind && r.kind != Kind::Info))
+    {
+        m.row = at;
+    }
+    true
+}
+
 /// Shows the menu as it stands.
 pub(in crate::settings) fn show(s: &mut State) -> bool {
     let lobby = linkomods::lobby().unwrap_or_default();
@@ -5417,6 +5527,7 @@ pub(in crate::settings) fn show(s: &mut State) -> bool {
     let Some((_, top)) = paint_with_hits(&v, 320, 180) else { return false };
     // The list scrolled so the row picked is shown (the painter says which rows fitted).
     s.menu.look.player.top = top;
+    s.menu.look.player.painted = Some(Painting::of(&v));
     let v = PView { top, ..v };
     larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint(&v, w, h)));
     true
@@ -5682,10 +5793,45 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
     let head_font = (HEAD_FACE, geo.px(15.0), 700);
     let price_font = (HEAD_FACE, geo.px(17.0), 600);
     let bottom = geo.y(940.0);
-    let tall_of = |c: &mut Canvas, r: &Row| -> (f32, Vec<String>) {
-        let lines = if r.kind == Kind::Info && r.value.is_empty() { c.wrap(&r.label, body, right - left - geo.s(32.0)) } else { vec![r.label.clone()] };
+    // A row's height, its label's lines and those of the words under it.
+    let tall_of = |c: &mut Canvas, r: &Row| -> (f32, Vec<String>, Vec<String>) {
+        let go = matches!(r.kind, Kind::Go(_) | Kind::Player(_) | Kind::GiveTo(..) | Kind::Transfer | Kind::Deposit | Kind::Withdraw);
+        let alone = r.sub.is_empty() && r.reason.is_none() && r.bar.is_none() && r.price.is_none() && r.toggle.is_none();
+        // The room beside the icon, the value and the chevron.
+        let mut room = right - left - geo.s(4.0);
+        if !r.icon.is_empty() {
+            room -= geo.s(50.0);
+        }
+        if go {
+            room -= geo.s(26.0);
+        }
+        if !r.value.is_empty() {
+            let value = c.fitted(&r.value, value_font, (right - left) * 0.4);
+            room -= c.width(&value, value_font) + geo.s(24.0);
+        }
+        let lines = if r.kind == Kind::Info && r.value.is_empty() && alone {
+            c.wrap(&r.label, body, right - left - geo.s(32.0))
+        } else if v.page != Page::Main && alone && !matches!(r.kind, Kind::Welcome(_) | Kind::Settings | Kind::Leave) {
+            // A name too long for its line (an article, a place): on two, beside the value.
+            let two = c.wrap(&r.label, if r.kind == Kind::Info { body } else { label_font }, room);
+            if two.len() == 2 { two } else { vec![r.label.clone()] }
+        } else {
+            vec![r.label.clone()]
+        };
+        // The words under the label (a job's pay, why not): as many lines as they take, up to three.
+        let said = r.reason.as_ref().unwrap_or(&r.sub);
+        let mut under = Vec::new();
+        if v.page != Page::Main && !said.is_empty() && r.bar.is_none() && r.price.is_none() && r.toggle.is_none() && !matches!(r.kind, Kind::Welcome(_)) {
+            under = c.wrap(said, sub_font, room);
+            if under.len() > 3 {
+                let rest = under.split_off(2).join(" ");
+                under.push(c.fitted(&rest, sub_font, room));
+            }
+        }
         let two = (matches!(r.kind, Kind::Welcome(_)) && !r.value.is_empty()) || r.reason.is_some() || !r.sub.is_empty() || r.bar.is_some();
-        let tall = if lines.len() > 1 {
+        let tall = if under.len() > 1 {
+            geo.s(64.0) + geo.s(20.0) * (under.len() - 1) as f32
+        } else if lines.len() > 1 {
             geo.s(18.0) + geo.s(30.0) * lines.len() as f32
         } else if matches!(r.kind, Kind::Perk { .. } | Kind::Waypoint | Kind::SpawnPoint) {
             geo.s(58.0)
@@ -5697,7 +5843,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             geo.s(56.0)
         };
         let extra = if r.head.is_some() { geo.s(36.0) } else if r.rule_above { geo.s(22.0) } else { 0.0 };
-        (tall + extra, lines)
+        (tall + extra, lines, under)
     };
     let heights: Vec<f32> = v.rows.iter().map(|r| tall_of(&mut c, r).0 + geo.s(4.0)).collect();
     let fits = |from: usize| {
@@ -5717,7 +5863,7 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
         top += 1;
     }
     for (i, r) in v.rows.iter().enumerate().skip(top) {
-        let (tall, lines) = tall_of(&mut c, r);
+        let (tall, lines, more) = tall_of(&mut c, r);
         if y + tall > bottom {
             break;
         }
@@ -5848,12 +5994,19 @@ fn paint_with_hits(v: &PView, w: u32, h: u32) -> Option<(Painted, usize)> {
             }
         } else if let Some((text, col)) = under {
             let label = c.fitted(&r.label, font, room);
-            c.text(lx, mid - geo.s(10.0), &label, font, tone);
-            let text = c.fitted(&text, sub_font, room);
-            c.text(lx, mid + geo.s(14.0), &text, sub_font, col);
+            let up = geo.s(10.0) * more.len().saturating_sub(1) as f32;
+            c.text(lx, mid - geo.s(10.0) - up, &label, font, tone);
+            if more.len() > 1 {
+                for (j, line) in more.iter().enumerate() {
+                    c.text(lx, mid + geo.s(14.0) - up + geo.s(20.0) * j as f32, line, sub_font, col);
+                }
+            } else {
+                let text = c.fitted(&text, sub_font, room);
+                c.text(lx, mid + geo.s(14.0), &text, sub_font, col);
+            }
         } else if lines.len() > 1 {
             for (j, line) in lines.iter().enumerate() {
-                c.text(lx, ry + geo.s(24.0) + geo.s(30.0) * j as f32, line, body, tone);
+                c.text(lx, ry + geo.s(24.0) + geo.s(30.0) * j as f32, line, font, tone);
             }
         } else {
             let label = c.fitted(&r.label, font, room);
@@ -6379,7 +6532,7 @@ mod tests {
             state: "connected".into(),
             me: "Linko".into(),
             players: 3,
-            members: vec![Member { name: "Ann".into(), state: "playing".into() }, Member { name: "Bob".into(), state: "left".into() }],
+            members: vec![Member { name: "Ann".into(), state: "playing".into(), ..Member::default() }, Member { name: "Bob".into(), state: "left".into(), ..Member::default() }],
             account: Some(Account {
                 server: "LinkoArts Online".into(),
                 accounts: accounts.into(),
@@ -7231,6 +7384,7 @@ mod tests {
                 route_stop: Some(2),
                 route_stops: Some(9),
                 vehicle: "bus2".into(),
+                vehicle_name: "Городской автобус".into(),
                 ..Default::default()
             };
         }
@@ -7244,7 +7398,7 @@ mod tests {
         assert!(now.iter().any(|r| r.label == tf("rp.job.route", &[&"№ 1"]) && r.value == tf("rp.job.stop_of", &[&2, &9])));
         assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Progress) && r.bar.is_some()));
         assert!(now.iter().any(|r| r.kind == Kind::Go(Page::Orders)));
-        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_job_vehicle", cost: true, .. }) && r.value == "bus2"));
+        assert!(now.iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_job_vehicle", cost: true, .. }) && r.value == "Городской автобус"));
         assert!(matches!(now.last().unwrap().kind, Kind::RpAct { cmd: "rp_job_stop", .. }));
         // «Заказы»: the kinds (the one under way, one open, one shut by the rating), contracts,
         // routes; the list again.
@@ -7520,6 +7674,28 @@ mod tests {
         let (cmd, keys, _) = write_order(&give, "333 333").unwrap();
         assert_eq!((cmd, keys), ("rp_property_key_give", vec![("id", "house_d".to_owned()), ("passport", "333333".to_owned())]));
         assert_eq!(write_order(&give, "3333").unwrap_err(), t("rp.write.bad_passport"));
+        // The menu shut, E held: it opens at that property's page, not at nobody's. The page asks the
+        // server for itself; the `open` its answer carries is not E again, the next one is.
+        s.menu.look.player.open = false;
+        s.menu.look.player.house_id.clear();
+        s.menu.look.player.owned_pick = None;
+        l.rp.as_mut().unwrap().open_seq = 3;
+        let page = asked_page(&mut s, Some(&l)).unwrap();
+        open_at(&mut s, page);
+        assert_eq!((s.menu.look.player.page, s.menu.look.player.house_id.as_str()), (Page::Owned, "house_d"));
+        assert!(sent(&list(&s, &l), "rp_property_enter").is_some(), "the page of the property E was held at");
+        list_sent(&mut s.menu.look.player, 77, "rp_property_open");
+        l.rp.as_mut().unwrap().open_seq = 4;
+        assert_eq!(asked_page(&mut s, Some(&l)), None, "the answer to the page's own asking");
+        l.rp.as_mut().unwrap().open_seq = 5;
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Owned), "E again");
+        // A mod that opens nothing for the asking: once answered, E is E.
+        list_sent(&mut s.menu.look.player, 78, "rp_property_open");
+        l.rp.as_mut().unwrap().answer = "78:rp_property_open:ok".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), None);
+        list_came(&mut s.menu.look.player, Some(&l));
+        l.rp.as_mut().unwrap().open_seq = 6;
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Owned));
         // With only a key: a page of its own, the key given back, no tax and no sale.
         l = status("0", &[action("home", "1"), action("key_back", "1")].concat());
         s.menu.look.player.open_seen = Some(1);
@@ -7793,7 +7969,8 @@ mod tests {
         go(&mut s.menu.look.player, Page::Employer);
         let now = rows(&s.menu.look.player, &l, &a);
         let by = |label: &str| now.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}"));
-        assert_eq!(by(t("rp.employer.pay")).value, "$45 за остановку = больше ночью");
+        let pay = by(t("rp.employer.pay"));
+        assert_eq!((pay.sub.as_str(), pay.value.clone()), ("$45 за остановку = больше ночью", tf("rp.employer.hour", &[&grouped(6000)])), "the pay's words have the row's width");
         assert_eq!(by(t("rp.job.hired")).value, "Курьер");
         assert_eq!((by("Права на машину").sub.as_str(), by("Права на машину").value_tone), ("Мэрия Вайс-Бич", Some(BAD)));
         assert_eq!(by("18 лет").value_tone, Some(OK));
@@ -7813,6 +7990,85 @@ mod tests {
         assert!(has(&s, &l, "rp_job_quit") && has(&s, &l, "rp_job_skip"));
         l.rp.as_mut().unwrap().job_hired.clear();
         assert!(!has(&s, &l, "rp_job_quit") && !has(&s, &l, "rp_job_skip"), "a server without employers");
+    }
+
+    /// The longest words the server has for an employer's pay fit the window whole.
+    #[test]
+    #[ignore = "writes pictures for a person to look at"]
+    fn rp_pictures_employers() {
+        let Some(dir) = std::env::var_os("LARP_MENU_SHOT") else { return };
+        let _g = crate::settings::test_globals();
+        larp_core::i18n::set_language(Some("ru"));
+        for (job, title, boss, about, pay, vehicle) in [
+            ("bus", "Водитель автобуса", "Диспетчер автопарка", "Едете по маршруту и стоите на каждой остановке 3 секунды. За весь маршрут — премия.", "$40 и $55 за км до остановки, премия за маршрут $250", "Междугородний автобус"),
+            ("taxi", "Такси", "Диспетчер таксопарка", "Возите пассажиров по вызову. Нет вызовов от игроков — через полминуты придёт заказ от города.", "$60–$420 за поездку и чаевые. На своей машине всё ваше, аренда такси $150 за смену", "Такси"),
+            ("mechanic", "Автомеханик", "Хозяин автосервиса", "Принимаете вызовы игроков и города: чините на месте, со 2-го уровня эвакуируете.", "Ремонт $300, эвакуация $500: вам 70 %. Вызовы города — от $120", "Yankee"),
+        ] {
+            let l = linkomods::tests_parse(&format!(
+                "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\n[rp_employer]\nid=x\nplace=Автобусная станция у вокзала, Капри\njob={job}\ntitle={title}\nboss={boss}\nabout={about}\npay={pay}\nhour_max=6000\nlevel=1\nbonus_pct=0\nvehicle={vehicle}\nhired=0\non_shift=0\n\
+                 [rp_employer_need]\nid=car\ntitle=Права на машину\nok=0\nhint=Сдать у таблички «Тест», $500.\n\
+                 [rp_employer_button]\ndo=hire\ntitle=Устроиться\non=0\nwhy=Вы работаете: инкассатор. Сначала увольтесь.\n"
+            ));
+            let a = l.account.clone().unwrap();
+            let mut s = opened();
+            go(&mut s.menu.look.player, Page::Employer);
+            let (((w, h, px), _), _) = paint_with_hits(&picture(&s, &l, &a), 1920, 1080).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("rp-employer-{job}.bmp")), crate::settings::look::tests::bmp(w, h, &px)).unwrap();
+        }
+    }
+
+    /// The open menu is painted again when the status file changes what it shows, and only then;
+    /// the row picked stays the same thing when the rows above it go.
+    #[test]
+    fn an_open_page_follows_the_status_file() {
+        let _g = crate::settings::test_globals();
+        let mut l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let near = |uid: &str, name: &str| linkomods::RpNear { uid: uid.into(), name: name.into(), dist: Some(2.0), ..Default::default() };
+        l.rp.as_mut().unwrap().near = vec![near("1", "Анна"), near("2", "Пётр")];
+        let mut s = opened();
+        go(&mut s.menu.look.player, Page::GiveWho);
+        assert!(!changed(&mut s, Some(&l)), "nothing painted yet");
+        // The court's list asked for: loading until the server's answer to it, even an empty one.
+        go(&mut s.menu.look.player, Page::Court);
+        list_sent(&mut s.menu.look.player, 41, "rp_court");
+        let says = |s: &State, l: &Lobby, k: &str| rows(&s.menu.look.player, l, &a).iter().any(|r| r.label == t(k));
+        l.rp.as_mut().unwrap().answer = "40:rp_mark:ok".into();
+        changed(&mut s, Some(&l));
+        assert!(says(&s, &l, "rp.list.loading") && !says(&s, &l, "rp.gov.cases.none"));
+        l.rp.as_mut().unwrap().answer = "41:rp_court:ok".into();
+        changed(&mut s, Some(&l));
+        assert!(!says(&s, &l, "rp.list.loading") && says(&s, &l, "rp.gov.cases.none"));
+        go(&mut s.menu.look.player, Page::GiveWho);
+        s.menu.look.player.painted = Some(Painting::of(&picture(&s, &l, &a)));
+        assert!(!changed(&mut s, Some(&l)));
+        let of = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a)[s.menu.look.player.row].kind.clone();
+        s.menu.look.player.row = rows(&s.menu.look.player, &l, &a).iter().position(|r| r.kind == Kind::GiveTo("2".into(), "Пётр".into())).unwrap();
+        l.rp.as_mut().unwrap().near.remove(0);
+        assert!(changed(&mut s, Some(&l)));
+        assert_eq!(of(&s, &l), Kind::GiveTo("2".into(), "Пётр".into()));
+        s.menu.look.player.painted = Some(Painting::of(&picture(&s, &l, &a)));
+        l.rp.as_mut().unwrap().cash = Some(7);
+        assert!(changed(&mut s, Some(&l)), "the cash at the top");
+        s.menu.look.player.open = false;
+        assert!(!changed(&mut s, Some(&l)));
+    }
+
+    /// A row's label too long for one line is on two, whole: the row is taller, those that fit are not.
+    #[test]
+    fn a_long_name_takes_two_lines() {
+        let _g = crate::settings::test_globals();
+        let l = rp_lobby();
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        go(&mut s.menu.look.player, Page::Fine);
+        let tall = |label: &str| {
+            let mut v = picture(&s, &l, &a);
+            v.rows = vec![Row { icon: "book", ..row(label, "$ 500", act("rp_law_ticket", Vec::new(), true, String::new())) }];
+            let ((_, hits), _) = paint_with_hits(&v, 1920, 1080).unwrap();
+            hits.iter().find(|(_, spot)| matches!(spot, Spot::Row(0))).map(|(r, _)| r[3] - r[1]).unwrap()
+        };
+        assert!(tall("Проникновение на закрытую территорию") > tall("Езда без прав") + 0.01);
     }
 
     /// The RP server's own words (the kinds of its `places`, the reasons of its `money_log`, as its
@@ -7914,7 +8170,7 @@ mod tests {
         }
         let now = list(&s, &l);
         assert_eq!(now[0].head, Some(tf("rp.exam.progress", &[&2, &10])));
-        assert!(now.iter().filter(|r| r.kind == Kind::Info && r.label.starts_with("Что") || r.label.ends_with("нет?")).count() >= 2, "the question in lines");
+        assert!(now.iter().any(|r| r.kind == Kind::Info && r.label.starts_with("Что") && r.label.ends_with("нет?")), "the question whole: the painter breaks its lines");
         let answers: Vec<(String, String)> = now
             .iter()
             .filter_map(|r| if let Kind::RpAct { cmd: "rp_exam_answer", keys, .. } = &r.kind { Some((r.value.clone(), keys[1].1.clone())) } else { None })
@@ -8020,7 +8276,11 @@ mod tests {
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
         assert_eq!((left_text(3700), left_text(-5)), (tf("rp.time.hm", &[&1, &1]), tf("rp.time.ms", &[&0, &0])));
-        assert_eq!(wrap("a bb ccc", 4), vec!["a bb", "ccc"]);
+        assert_eq!(paragraphs("Одно. Два слова."), vec!["Одно. Два слова."], "the painter breaks the lines");
+        let long = "Предложение ровно в сорок пять знаков длиной. ".repeat(6);
+        assert_eq!(paragraphs(&long).len(), 2, "a long text scrolls by whole sentences");
+        assert!(paragraphs(&long)[0].ends_with("длиной."));
+        assert!(paragraphs(&"слово ".repeat(100)).iter().all(|p| p.chars().count() <= 240));
     }
 
     #[test]

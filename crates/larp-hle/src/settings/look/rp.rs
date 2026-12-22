@@ -1431,8 +1431,9 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
     stay(w, &rp, start_face.is_none() && !rp.need_char && !rp.downed && in_world && !menu_open && !chat_open);
     // The jail, and a raising.
     w.jail = (rp.jail_left_s > 0).then(|| (rp.jail_left_s, now, rp.jail_kind.clone(), rp.jail_reason.clone()));
-    w.reviving = rp.reviving.as_ref().map(|r| {
-        let me = rp.downed;
+    // Done (0 s) it is not said; once up, one is still the one raised until the status says no more.
+    w.reviving = rp.reviving.as_ref().filter(|r| r.left_s > 0).map(|r| {
+        let me = rp.downed || r.name == rp.name();
         (r.left_s, now, me, if me { r.by_name.clone() } else { r.name.clone() })
     });
     // The offer's seconds, as they go.
@@ -1590,7 +1591,7 @@ fn band(s: &mut State, now: Instant) {
     let left_of = |secs: u64, at: Instant| secs.saturating_sub(now.saturating_duration_since(at).as_secs());
     // A raising first (it lasts seconds), then the jail. Raised with «Без сознания» open: said there.
     let in_window = w.open && w.face == Face::Downed;
-    let reviving = w.reviving.as_ref().filter(|r| !(r.2 && in_window));
+    let reviving = w.reviving.as_ref().filter(|r| !(r.2 && in_window) && left_of(r.0, r.1) > 0);
     let raising = reviving.map(|(secs, at, me, other)| {
         let left = left_of(*secs, *at);
         (tf(if *me { "rp.reviving.me" } else { "rp.reviving.other" }, &[other, &left]), String::new())
@@ -1993,7 +1994,7 @@ fn view(s: &State, rp: Option<&Rp>, now: Instant) -> RView {
         prices: w.prices,
         result: w.result.as_ref().map(|(a, b, _)| (a.clone(), b.clone())).unwrap_or_default(),
         offer: w.offer.clone(),
-        raised_by: w.reviving.as_ref().filter(|r| r.2).map(|(secs, at, _, by)| tf("rp.reviving.me", &[by, &secs.saturating_sub(now.saturating_duration_since(*at).as_secs())])),
+        raised_by: w.reviving.as_ref().filter(|r| r.2 && now.saturating_duration_since(r.1).as_secs() < r.0).map(|(secs, at, _, by)| tf("rp.reviving.me", &[by, &secs.saturating_sub(now.saturating_duration_since(*at).as_secs())])),
         aid: w.aid.clone(),
         carried: w.carried,
         text: text_size(s).2,
@@ -3724,6 +3725,14 @@ mod tests {
         let raised = Rp { reviving: Some(linkomods::RpReviving { uid: "1".into(), name: "Иван".into(), by: "5".into(), by_name: "Анна".into(), left_s: 7 }), ..rp.clone() };
         poll(&mut s, Some(&lobby(raised)), now);
         assert!(s.menu.look.rp.band.starts_with(&tf("rp.reviving.other", &[&"Иван", &7])));
+        // Oneself raised, up again before the status says no more: not «Вы поднимаете» oneself, and
+        // nothing at 0 s.
+        let mine = Rp { jail_left_s: 0, first_name: "Иван".into(), last_name: "Петров".into(), ..rp.clone() };
+        let me = |left_s| linkomods::RpReviving { uid: "1".into(), name: mine.name(), by: "5".into(), by_name: "Анна".into(), left_s };
+        poll(&mut s, Some(&lobby(Rp { reviving: Some(me(3)), ..mine.clone() })), now);
+        assert!(s.menu.look.rp.band.starts_with(&tf("rp.reviving.me", &[&"Анна", &3])));
+        poll(&mut s, Some(&lobby(Rp { reviving: Some(me(0)), ..mine.clone() })), now);
+        assert!(s.menu.look.rp.band.is_empty(), "done");
         poll(&mut s, Some(&lobby(Rp { jail_left_s: 0, ..rp })), now);
         assert!(s.menu.look.rp.band.is_empty());
     }

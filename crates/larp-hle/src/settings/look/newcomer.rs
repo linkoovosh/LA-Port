@@ -59,7 +59,7 @@ fn mark_row(label: String, id: &str, name: &str, what: &str) -> Row {
 /// Lines of a text of the server's under `head`, wrapped.
 fn text_rows(out: &mut Vec<Row>, head: &str, text: &str) {
     let mut head = Some(t(head).to_owned());
-    for line in wrap(text, 60) {
+    for line in super::paragraphs(text) {
         out.push(Row { head: head.take(), ..row(line, "", Kind::Info) });
     }
 }

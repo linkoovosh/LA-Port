@@ -119,6 +119,9 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     // Every frame: the multiplayer mod hides its own drawings under larp's windows and the map.
     crate::cover::set(open, crate::mapmouse::is_map_active(), open && super::look::rp::says_aid(s));
     super::look::player::hint_goes(s, now);
+    if open && super::look::player::voice::live(s, now) {
+        return Poll::Repaint;
+    }
     if s.menu.look.welcome.at.is_some_and(|at| now < at + EVERY) {
         return Poll::Nothing;
     }
@@ -133,7 +136,10 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     super::look::player::hint(s, lobby.as_ref(), now);
     super::look::hud::poll(s, lobby.as_ref(), now);
     super::look::rp::poll(s, lobby.as_ref(), now);
-    poll_with(s, lobby.as_ref(), open)
+    match poll_with(s, lobby.as_ref(), open) {
+        Poll::Nothing if open && super::look::player::changed(s, lobby.as_ref()) => Poll::Repaint,
+        said => said,
+    }
 }
 
 /// The classic menu has none of the windows [`poll`] is for, only what the server holds.
@@ -300,6 +306,22 @@ pub(super) fn signed_text(a: &Account) -> String {
     }
 }
 
+/// The RP server's own game files this run: the short word and the whole of it, none without them.
+/// `applied` grows as the title reads the blocks, so none applied yet is still on; one refused is
+/// of another version of the title's file and left as it was.
+fn rp_files_keys(applied: usize, refused: usize) -> (&'static str, &'static str) {
+    match (applied, refused) {
+        (_, 0) => ("rp_files.on", "rp_files.on_about"),
+        (0, _) => ("rp_files.none", "rp_files.none_about"),
+        _ => ("rp_files.part", "rp_files.part_about"),
+    }
+}
+
+/// [`rp_files_keys`] as they are said now.
+pub(super) fn rp_files() -> Option<(&'static str, &'static str)> {
+    crate::modules::dstorage::rp_files_status().map(|f| rp_files_keys(f.applied, f.refused))
+}
+
 /// The price of a change of look, from the shop when it says.
 fn price(a: &Account) -> i64 {
     a.edit_price.or_else(|| a.shop.iter().find(|i| i.id == CHARACTER_EDIT).map(|i| i.price)).unwrap_or(0)
@@ -336,6 +358,10 @@ pub(super) fn row(item: Item, a: &Account, page: &Page) -> Option<(String, Strin
         },
         Item::Cancel => (t("welcome.cancel.label").to_owned(), t("welcome.cancel.value").to_owned(), false, false),
         Item::Play => (t("welcome.play.label").to_owned(), t("welcome.play.value").to_owned(), false, false),
+        Item::RpFiles => {
+            let (word, _) = rp_files()?;
+            (t("rp_files.label").to_owned(), t(word).to_owned(), false, false)
+        }
         Item::ServerPage => (
             t("welcome.page.label").to_owned(),
             if a.server.is_empty() { t("welcome.server.unnamed").to_owned() } else { a.server.clone() },
@@ -379,6 +405,7 @@ pub(super) fn help(item: Item, a: &Account) -> Option<(String, String, Vec<Strin
         Item::Cancel => (t("welcome.cancel.label").to_owned(), t("welcome.cancel.about").to_owned(), Vec::new()),
         Item::SaveCharacter => (t("welcome.save.label").to_owned(), t("welcome.save.about").to_owned(), Vec::new()),
         Item::Play => (t("welcome.play.label").to_owned(), t("welcome.play.about").to_owned(), Vec::new()),
+        Item::RpFiles => (t("rp_files.label").to_owned(), t(rp_files()?.1).to_owned(), Vec::new()),
         Item::ServerPage => (t("welcome.page.label").to_owned(), t("welcome.page.about").to_owned(), Vec::new()),
         _ => return None,
     })
@@ -389,11 +416,11 @@ pub(super) fn act(s: &mut State, item: Item) -> bool {
     let Some(a) = account() else {
         return matches!(
             item,
-            Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::ServerPage
+            Item::Motd | Item::Rule(_) | Item::SignIn | Item::Tokens | Item::Editor | Item::SaveCharacter | Item::Keep | Item::Cancel | Item::Play | Item::RpFiles | Item::ServerPage
         );
     };
     match item {
-        Item::Motd | Item::Rule(_) | Item::Tokens => {}
+        Item::Motd | Item::Rule(_) | Item::Tokens | Item::RpFiles => {}
         Item::SignIn => {
             if a.signed_in.is_empty() && a.accounts != "off" {
                 s.menu.note = Some(match linkomods::multi_command("login", &[]) {
@@ -478,6 +505,16 @@ mod tests {
             rules: vec!["Без читов".into(), "Уважайте других".into()],
             shop: vec![ShopItem { id: CHARACTER_EDIT.into(), title: "Смена внешности".into(), price: 50 }],
             ..Account::default()
+        }
+    }
+
+    /// Not read yet is on; refused, all or some, is said.
+    #[test]
+    fn the_rp_files_are_said_by_what_came_of_them() {
+        for (applied, refused, word) in [(0, 0, "on"), (1, 0, "on"), (2, 0, "on"), (1, 1, "part"), (0, 2, "none"), (0, 1, "none")] {
+            let (short, whole) = rp_files_keys(applied, refused);
+            assert_eq!((short.to_owned(), whole.to_owned()), (format!("rp_files.{word}"), format!("rp_files.{word}_about")), "{applied} {refused}");
+            assert!(t(short) != short && t(whole) != whole, "{word}");
         }
     }
 

@@ -37,10 +37,10 @@ pub(super) fn rows(rp: &Rp) -> Vec<Row> {
         return vec![Row { dim: true, ..row(t("rp.employer.none"), "", Kind::Info) }];
     };
     let mut out = vec![Row { head: Some(val(job, "title").to_owned()), icon: "user", sub: val(job, "place").to_owned(), ..row(val(job, "boss"), "", Kind::Info) }];
-    out.extend(wrap(val(job, "about"), 56).into_iter().map(|line| row(line, "", Kind::Info)));
+    out.extend(paragraphs(val(job, "about")).into_iter().map(|line| row(line, "", Kind::Info)));
     if !val(job, "pay").is_empty() {
         let most = num(job, "hour_max").filter(|m| *m > 0).map_or_else(String::new, |m| tf("rp.employer.hour", &[&grouped(m)]));
-        out.push(Row { icon: "wallet", sub: most, ..row(t("rp.employer.pay"), val(job, "pay"), Kind::Info) });
+        out.push(Row { icon: "wallet", sub: val(job, "pay").to_owned(), ..row(t("rp.employer.pay"), most, Kind::Info) });
     }
     if let Some(level) = num(job, "level") {
         let bonus = num(job, "bonus_pct").filter(|b| *b > 0).map_or_else(String::new, |b| tf("rp.work.bonus", &[&b]));

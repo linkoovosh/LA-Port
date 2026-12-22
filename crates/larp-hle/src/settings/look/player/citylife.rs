@@ -170,7 +170,7 @@ pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             let title = if n.get("kind") == "ad" { cat_title(n.get("cat")) } else { n.get("title").to_owned() };
             let by = n.get("author");
             out.push(Row { head: Some(title), ..row(by, n.num("at").map_or_else(String::new, |a| when(a as u64)), Kind::Info) });
-            for line in wrap(n.get("text"), 56) {
+            for line in paragraphs(n.get("text")) {
                 out.push(row(line, "", Kind::Info));
             }
             if n.get("kind") == "ad" && !n.get("passport").is_empty() {
@@ -211,7 +211,7 @@ pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             let ad = a.section == "rp_ad_review";
             let (head, op) = if ad { (format!("{} · {}", cat_title(a.get("cat")), a.get("name")), "rp_ad_review") } else { (a.get("title").to_owned(), "rp_news_review") };
             out.push(Row { head: Some(head), ..row(a.get("name"), super::super::rp::passport_text(a.get("passport")), Kind::Info) });
-            for line in wrap(a.get("text"), 56) {
+            for line in paragraphs(a.get("text")) {
                 out.push(row(line, "", Kind::Info));
             }
             let id = a.get("id").to_owned();
@@ -324,7 +324,7 @@ pub(super) fn rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         Page::WorkCall => {
             let Some(w) = picked else { return out };
             out.push(Row { head: Some(w.get("name").to_owned()), ..row(super::super::rp::passport_text(w.get("passport")), w.num("at").map_or_else(String::new, |a| when(a as u64)), Kind::Info) });
-            for line in wrap(w.get("text"), 56) {
+            for line in paragraphs(w.get("text")) {
                 out.push(row(line, "", Kind::Info));
             }
             let n = w.get("n").to_owned();

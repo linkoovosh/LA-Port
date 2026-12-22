@@ -664,7 +664,7 @@ fn case_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         out.push(Row { icon: "wallet", ..row(t("rp.gov.case.amount"), money(n("case_amount")), Kind::Info) });
     }
     let mut head = Some(t("rp.gov.case.text").to_owned());
-    for line in wrap(key(rp, "case_text"), 60) {
+    for line in paragraphs(key(rp, "case_text")) {
         out.push(Row { head: head.take(), ..row(line, "", Kind::Info) });
     }
     let mut head = Some(t("rp.gov.case.charges").to_owned());
@@ -683,7 +683,7 @@ fn case_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         };
         let title = if flag(rp, "case_absent") { tf("rp.gov.case.absent", &[&key(rp, "case_verdict_title")]) } else { key(rp, "case_verdict_title").to_owned() };
         out.push(Row { icon: "check", head: Some(t("rp.gov.case.decision").to_owned()), value_tone: Some(ACCENT_FG), ..row(title, value, Kind::Info) });
-        for line in wrap(key(rp, "case_verdict_text"), 60) {
+        for line in paragraphs(key(rp, "case_verdict_text")) {
             out.push(row(line, "", Kind::Info));
         }
         if flag(rp, "case_appealed") {
@@ -697,9 +697,9 @@ fn case_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         let title = if EVIDENCE.iter().any(|(k, _)| *k == kind) { t(&format!("rp.gov.ev.{kind}")).to_owned() } else { kind.to_owned() };
         let at = get_num(e, "at").filter(|a| *a > 0).map_or_else(String::new, |a| when(a as u64));
         out.push(Row { icon: "card", head: head.take(), sub: get(e, "by").to_owned(), ..row(title, at, Kind::Info) });
-        let lines = wrap(get(e, "text"), 60);
-        let more = lines.len() > 12;
-        for line in lines.into_iter().take(12) {
+        let lines = paragraphs(get(e, "text"));
+        let more = lines.len() > 5;
+        for line in lines.into_iter().take(5) {
             out.push(Row { dim: true, ..row(line, "", Kind::Info) });
         }
         if more {
@@ -711,7 +711,7 @@ fn case_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         let who = if get(l, "role_title").is_empty() { role_text(get(l, "role")) } else { get(l, "role_title").to_owned() };
         let at = get_num(l, "at").filter(|a| *a > 0).map_or_else(String::new, |a| when(a as u64));
         out.push(Row { icon: "chat", head: head.take(), sub: who, ..row(get(l, "who"), at, Kind::Info) });
-        for line in wrap(get(l, "text"), 60) {
+        for line in paragraphs(get(l, "text")) {
             out.push(Row { dim: true, ..row(line, "", Kind::Info) });
         }
     }

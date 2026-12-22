@@ -177,7 +177,7 @@ fn one_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         out.push(Row { icon: "clock", ..row(t("rp.complaint.when"), when(at.max(0) as u64), Kind::Info) });
     }
     let mut head = Some(t("rp.complaint.what").to_owned());
-    for line in wrap(get(c, "text"), 60) {
+    for line in paragraphs(get(c, "text")) {
         out.push(Row { head: head.take(), ..row(line, "", Kind::Info) });
     }
     if !get(c, "evidence").is_empty() {

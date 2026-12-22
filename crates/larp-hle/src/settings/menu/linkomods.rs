@@ -269,6 +269,65 @@ fn parse_friends(text: &str) -> (Vec<Friend>, String) {
 pub(in crate::settings) struct Member {
     pub(in crate::settings) name: String,
     pub(in crate::settings) state: String,
+    /// Which player it is, whatever the name (a mod with voice).
+    pub(in crate::settings) uid: String,
+}
+
+/// The RP server's voice as the mod has it (`[voice]`: its settings and the call, read by name in
+/// `look::player::voice`; `[voice_dev]`: the devices).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct Voice {
+    keys: Vec<(String, String)>,
+    pub(in crate::settings) devs: Vec<VoiceDev>,
+}
+
+impl Voice {
+    /// The key's value, empty when the mod wrote none.
+    pub(in crate::settings) fn key(&self, k: &str) -> &str {
+        self.keys.iter().rev().find(|(name, _)| name == k).map_or("", |(_, v)| v.as_str())
+    }
+}
+
+/// A microphone (`in`) or an output (`out`); `default`: the system's own now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct VoiceDev {
+    pub(in crate::settings) kind: String,
+    pub(in crate::settings) id: String,
+    pub(in crate::settings) name: String,
+    pub(in crate::settings) default: bool,
+}
+
+/// What is heard now (`mods\Multi\voice.ini`): the microphone's level, 0 to 100, whether this
+/// player is heard, and whom they hear, by uid.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct VoiceLive {
+    pub(in crate::settings) level: u8,
+    pub(in crate::settings) talking: bool,
+    pub(in crate::settings) talkers: Vec<String>,
+}
+
+fn parse_voice_live(text: &str) -> VoiceLive {
+    let mut out = VoiceLive::default();
+    for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+        match (k.trim(), v.trim()) {
+            ("level", v) => out.level = v.parse::<u8>().unwrap_or(0).min(100),
+            ("talking", v) => out.talking = v == "1",
+            ("talkers", v) => out.talkers = v.split('|').filter(|u| !u.is_empty()).map(str::to_owned).collect(),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// [`VoiceLive`] as the mod last wrote it; silence when it has not for a second (it writes only
+/// while somebody talks or the microphone is tested).
+pub(in crate::settings) fn voice_live() -> VoiceLive {
+    let read = || {
+        let path = manifest_path()?.with_file_name("Multi").join("voice.ini");
+        let age = std::fs::metadata(&path).ok()?.modified().ok()?.elapsed().ok()?;
+        (age <= std::time::Duration::from_secs(1)).then(|| std::fs::read_to_string(&path).ok()).flatten()
+    };
+    read().map(|text| parse_voice_live(&text)).unwrap_or_default()
 }
 
 /// The multiplayer as it stands now (`mods\Multi\status.ini`, rewritten every second while the
@@ -281,6 +340,8 @@ pub(in crate::settings) struct Lobby {
     pub(in crate::settings) me: String,
     pub(in crate::settings) players: u32,
     pub(in crate::settings) members: Vec<Member>,
+    /// LinkoArts: the voice (`[voice]`), `None` from a mod without it.
+    pub(in crate::settings) voice: Option<Voice>,
     /// What came of F10's last order: `<id>:ok` or `<id>:error:<why>`.
     pub(in crate::settings) command: String,
     /// LinkoArts: what a LinkoArts server said of the account (the `[account]` section the
@@ -1581,7 +1642,8 @@ pub(in crate::settings) struct RpJob {
     /// its kind, `job_order_title`, `job_fragile`, `job_crashes`, `job_urgent_left_s`,
     /// `job_limit_kmh`); what is gathered of a batch and its pay waiting to be handed in
     /// (`job_carried`, `job_batch`, `job_pending`); the bus's route and stop (`job_route_title`,
-    /// `job_route_stop`, `job_route_stops`); the work vehicle (`job_vehicle`).
+    /// `job_route_stop`, `job_route_stops`); the work vehicle (`job_vehicle`, its
+    /// model's code, and `job_vehicle_name`, the server's name of it; empty from an older server).
     pub(in crate::settings) level: Option<i64>,
     pub(in crate::settings) xp: Option<i64>,
     pub(in crate::settings) next_xp: Option<i64>,
@@ -1600,6 +1662,7 @@ pub(in crate::settings) struct RpJob {
     pub(in crate::settings) route_stop: Option<i64>,
     pub(in crate::settings) route_stops: Option<i64>,
     pub(in crate::settings) vehicle: String,
+    pub(in crate::settings) vehicle_name: String,
 }
 
 /// A job the server offers (`[rp_job_kind]`).
@@ -1649,6 +1712,15 @@ pub(in crate::settings) struct RpReviving {
     pub(in crate::settings) by: String,
     pub(in crate::settings) by_name: String,
     pub(in crate::settings) left_s: u64,
+}
+
+impl Lobby {
+    /// How many are on the server: the mod's `players` counts the others only, so this player and
+    /// those named, when they are more.
+    pub(in crate::settings) fn online(&self) -> u32 {
+        let here = self.members.iter().filter(|m| m.state != "left").count();
+        self.players.max(1 + u32::try_from(here).unwrap_or(0))
+    }
 }
 
 impl Rp {
@@ -2127,6 +2199,16 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "player";
                 continue;
             }
+            "[voice]" => {
+                lobby.voice.get_or_insert_with(Voice::default);
+                section = "voice";
+                continue;
+            }
+            "[voice_dev]" => {
+                lobby.voice.get_or_insert_with(Voice::default).devs.push(VoiceDev::default());
+                section = "voice_dev";
+                continue;
+            }
             "[account]" => {
                 lobby.account.get_or_insert_with(Account::default);
                 section = "account";
@@ -2538,6 +2620,27 @@ fn parse_lobby(text: &str) -> Lobby {
                     m.state = v;
                 }
             }
+            ("player", "uid") => {
+                if let Some(m) = lobby.members.last_mut() {
+                    m.uid = v;
+                }
+            }
+            ("voice", _) => {
+                if let Some(voice) = lobby.voice.as_mut() {
+                    voice.keys.push((k.to_owned(), v));
+                }
+            }
+            ("voice_dev", _) => {
+                if let Some(d) = lobby.voice.as_mut().and_then(|voice| voice.devs.last_mut()) {
+                    match k {
+                        "kind" => d.kind = v,
+                        "id" => d.id = v,
+                        "name" => d.name = v,
+                        "default" => d.default = v == "1",
+                        _ => {}
+                    }
+                }
+            }
             ("", "state") => lobby.state = v,
             ("", "code") => lobby.code = v,
             ("", "me") => lobby.me = v,
@@ -2797,6 +2900,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "job_route_stop" => r.job.route_stop = int(&v),
                     "job_route_stops" => r.job.route_stops = int(&v),
                     "job_vehicle" => r.job.vehicle = whole(),
+                    "job_vehicle_name" => r.job.vehicle_name = whole(),
                     "job_hired" => r.job_hired = v,
                     "job_hired_title" => r.job_hired_title = whole(),
                     // `1`: the server sells property (the mod's own key); then, once one's own is
@@ -4498,7 +4602,9 @@ pub(super) fn show(s: &State) {
     for line in about.into_iter().take(ABOUT_ROWS + EFFECT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
     }
-    let status = s.menu.note.clone().unwrap_or_default();
+    // The RP server's own files have no line of the list: said here while no note is.
+    let files = || crate::settings::welcome::rp_files().map(|(_, whole)| larp_core::i18n::text(whole).to_owned());
+    let status = s.menu.note.clone().or_else(files).unwrap_or_default();
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
     rows.push(rule());
     let hints = match (s.menu.edit.is_some(), ru) {
@@ -4605,6 +4711,12 @@ mod tests {
         assert_eq!(lobby.me, "Linko");
         assert_eq!(lobby.members.len(), 2);
         assert_eq!(lobby.members[1].state, "lost");
+        let live = parse_voice_live("[voice]\nlevel=140\ntalking=1\ntalkers=p_1|p_2\n");
+        assert_eq!((live.level, live.talking, live.talkers), (100, true, vec!["p_1".to_owned(), "p_2".to_owned()]));
+        assert_eq!(parse_voice_live("level=0\ntalking=0\ntalkers=\n"), VoiceLive::default());
+        // The mod's `players` leaves this player out; who left is not here.
+        let two = parse_lobby("state=connected\nplayers=1\nme=Linko\n[player]\nname=Ann\nstate=playing\n[player]\nname=Bob\nstate=left\n");
+        assert_eq!((two.online(), parse_lobby("state=connected\nplayers=1\n").online()), (2, 1));
     }
 
     #[test]
@@ -4861,7 +4973,7 @@ mod tests {
         let rp = parse_lobby(
             "state=connected\n[rp]\npassport=1\njob=bus\njob_active=1\njob_level=2\njob_xp=310\njob_next_xp=500\njob_bonus_pct=10\njob_rating=4.6\n\
              job_order=passengers\njob_order_title=Пассажиры\njob_fragile=1\njob_crashes=1\njob_urgent_left_s=95\njob_limit_kmh=60\n\
-             job_carried=3\njob_batch=6\njob_pending=270\njob_route_title=№ 1 «Вайс-Сити»\njob_route_stop=2\njob_route_stops=9\njob_vehicle=bus2\n\
+             job_carried=3\njob_batch=6\njob_pending=270\njob_route_title=№ 1 «Вайс-Сити»\njob_route_stop=2\njob_route_stops=9\njob_vehicle=bus2\njob_vehicle_name=Городской автобус\n\
              taxi_tariff_title=Комфорт\ntaxi_rate=1\n\
              [rp_taxi_call]\nid=31\nname=Пассажир у «Пирса»\ndist_m=420.0\ntariff_title=Бизнес\nnpc=1\nto=Мэрия\nfare=900\n\
              [rp_work]\njob=bus\ntitle=Водитель автобуса\nlevel=2\nxp=310\nnext_xp=500\nbonus_pct=10\norders=31\nrating=4.6\nrating_n=5\n\
@@ -4880,6 +4992,7 @@ mod tests {
         assert_eq!((j.order.as_str(), j.order_title.as_str(), j.fragile, j.crashes, j.urgent_left_s, j.limit_kmh), ("passengers", "Пассажиры", true, Some(1), Some(95), Some(60)));
         assert_eq!((j.carried, j.batch, j.pending), (Some(3), Some(6), Some(270)));
         assert_eq!((j.route_title.as_str(), j.route_stop, j.route_stops, j.vehicle.as_str()), ("№ 1 «Вайс-Сити»", Some(2), Some(9), "bus2"));
+        assert_eq!(j.vehicle_name, "Городской автобус");
         assert_eq!((rp.taxi.tariff_title.as_str(), rp.taxi.rate), ("Комфорт", true));
         assert_eq!(
             rp.taxi_calls,

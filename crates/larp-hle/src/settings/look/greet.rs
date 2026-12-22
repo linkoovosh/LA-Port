@@ -266,7 +266,7 @@ fn view(s: &State, lobby: &Lobby, a: &Account) -> GView {
         home_key: home_key(lobby, a),
         name: lobby.rp.as_ref().filter(|r| r.has_char()).map_or_else(|| a.signed_in.clone(), |r| r.name()),
         tokens: a.mur_tokens,
-        players: lobby.players.max(1),
+        players: lobby.online(),
         f5_locked: !a.locks.is_empty(),
         edit: a.edit.clone(),
         price: a.edit_price.or_else(|| a.price("character_edit")).unwrap_or(0),
