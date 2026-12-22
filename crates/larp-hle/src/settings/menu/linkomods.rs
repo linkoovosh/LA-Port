@@ -1224,6 +1224,8 @@ pub(in crate::settings) struct RpArrest {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::settings) struct RpCharge {
     pub(in crate::settings) code: String,
+    /// `crime` or `admin` (a fine on the spot); empty from a server that does not say.
+    pub(in crate::settings) kind: String,
     pub(in crate::settings) title: String,
     pub(in crate::settings) term_s: Option<i64>,
     pub(in crate::settings) fine: Option<i64>,
@@ -1258,7 +1260,7 @@ impl RpTablet {
 
     /// Whether `[rp]`'s key `k` is the tablet's.
     pub(in crate::settings) fn is_key(k: &str) -> bool {
-        const EXACT: [&str; 7] = ["tablet", "police_rank", "police_lead", "calls_open", "radio", "siren", "spot"];
+        const EXACT: [&str; 10] = ["tablet", "police_rank", "police_lead", "calls_open", "radio", "siren", "spot", "police_fine_max", "police_fine_m", "law_ticket_m"];
         const STARTS: [&str; 6] = ["anpr", "raid", "plate", "person_", "bodycam", "kit"];
         EXACT.contains(&k) || STARTS.iter().any(|p| k.starts_with(p))
     }
@@ -3108,6 +3110,7 @@ fn parse_lobby(text: &str) -> Lobby {
                         let Some(c) = list.last_mut() else { continue };
                         match k {
                             "code" => c.code = v,
+                            "kind" => c.kind = v,
                             "title" => c.title = whole,
                             "term_s" => c.term_s = number(&v),
                             "fine" => c.fine = number(&v),
@@ -4813,10 +4816,10 @@ mod tests {
                 silent: true
             }
         );
-        assert_eq!(rp.charges, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: Some(500) }]);
+        assert_eq!(rp.charges, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: Some(500), ..Default::default() }]);
         assert!(rp.lawyer && rp.lawyer_calls[0].mine && rp.lawyer_calls[0].bail == Some(2000));
         assert_eq!((rp.suspects[0].stars, rp.suspects[0].held, rp.suspects[0].dist_m), (3, true, Some(4)));
-        assert_eq!(rp.charge_kinds, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None }]);
+        assert_eq!(rp.charge_kinds, vec![RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), ..Default::default() }]);
         // A place's menu, the garage's room, the dealer's cars, the convoy (world-sync, 15 Dec 2026).
         let rp = parse_lobby(
             "state=connected\n[rp]\npassport=1\nopen=car_shop\nopen_seq=4\ngarage_slots=3\ngarage_used=1\n[rp_vehicle]\nid=7\nmodel=sedan\nsell_price=9000\n\

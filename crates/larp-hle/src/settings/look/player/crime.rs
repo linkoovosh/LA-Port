@@ -1323,7 +1323,7 @@ mod tests {
         assert_eq!(acts(&rows(View::Police, &officer)), vec![("rp_crimes", Vec::new(), false), ("rp_wanted_clear", keys(&[("passport", "123456")]), true)]);
         assert_eq!(confirm("rp_wanted_clear"), "rp.crime.confirm.clear");
         // The last frisk: what was taken, and the charges it gives, to book on.
-        officer.charge_kinds = vec![linkomods::RpCharge { code: "smuggling".into(), title: "Контрабанда (статья)".into(), term_s: None, fine: None }];
+        officer.charge_kinds = vec![linkomods::RpCharge { code: "smuggling".into(), title: "Контрабанда (статья)".into(), term_s: None, fine: None, ..Default::default() }];
         let found = rows(View::Frisk, &officer);
         assert!(found.iter().any(|r| r.label == "Контрабанда" && r.sub == "Контрабанда (статья)"));
         assert!(found.iter().any(|r| r.sub == "Контрабанда (статья), burglary"));

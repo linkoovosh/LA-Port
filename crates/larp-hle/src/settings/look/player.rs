@@ -54,6 +54,7 @@ mod police;
 mod dept;
 
 /// LinkoArts: one's own property's page: in and out, the storage, the keys.
+mod fine;
 mod house;
 
 /// LinkoArts: an employer's window, and where one is hired.
@@ -174,6 +175,9 @@ pub(in crate::settings) enum Page {
     LawyerCall,
     Suspects,
     Case,
+    /// The police's fine: whom, and which (`player/fine.rs`).
+    FineWho,
+    Fine,
     /// LinkoArts (the RP criminal world, 15 Dec 2026): «Криминал», its pages.
     Crime(crime::View),
     /// LinkoArts (the fire service, the police's units, the rangers, 15 Dec 2026): the 911 calls
@@ -288,6 +292,8 @@ enum Write {
     /// A call to the mechanics (`repair` or `tow`; the car to tow, by its id, and its name), the
     /// text optional.
     Mech { kind: &'static str, vehicle: String, title: String },
+    /// A fine's amount (`max` at most) and reason, for the player `uid`.
+    Fine { uid: String, name: String, max: i64 },
     /// The passport's number of the one given a key to the property `id`.
     HouseKey { id: String },
     /// The passport's number of the one hired into the business `id` as `role` (manager, worker).
@@ -313,6 +319,7 @@ impl Write {
             Write::Apply { .. } => Page::Main,
             Write::Mech { .. } => Page::Mechanic,
             Write::Hire { .. } => Page::BizStaff,
+            Write::Fine { .. } => Page::Fine,
             Write::HouseKey { .. } => Page::House(house::View::Keys),
             Write::Reject { .. } => Page::Applications,
             Write::City(c) => c.home(),
@@ -575,6 +582,8 @@ pub(in crate::settings) struct Menu {
     /// What the lawyer's call and the case are of, and the charges picked for it.
     lawyer_call: Option<linkomods::RpLawyerCall>,
     suspect: Option<linkomods::RpSuspect>,
+    /// The one being fined: uid, name.
+    fined: Option<(String, String)>,
     charges_picked: Vec<String>,
     /// The EMS's call and patient pages are of (`player_ems.rs`).
     ems_call: Option<String>,
@@ -664,6 +673,7 @@ enum Kind {
     /// A lawyer's call, a suspect: their page; a charge of the case picked or not.
     LawyerPick(linkomods::RpLawyerCall),
     SuspectPick(linkomods::RpSuspect),
+    FinePick(String, String),
     ChargeToggle(String),
     /// LinkoArts (civil jobs): a list of the server's asked for again (`rp_work`, `rp_job_orders`:
     /// the answer is the list, no `ok`); rating a ride or a mechanic (job, id, whom); the tip
@@ -945,6 +955,7 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
                 if !rp.suspects.is_empty() {
                     out.push(Row { icon: "shield", sub: sub("rp.case.sub"), ..row(t("rp.case.list"), tf("rp.case.count", &[&rp.suspects.len()]), Kind::Go(Page::Suspects)) });
                 }
+                out.extend(fine::main_row(rp));
                 out.extend(services);
                 out.extend(careers_later);
                 if rp.tablet.flag("tablet") {
@@ -1157,6 +1168,8 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         Page::Police(view) => police::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Dept(view) => dept::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default(), m.dept_pick.as_ref()),
         Page::House(view) => house::rows(view, m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::FineWho => fine::who_rows(&lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::Fine => fine::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Employer => employer::rows(&lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Complaints | Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => {
             complaints::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
@@ -2248,6 +2261,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
                 Some(Write::HouseKey { .. }) => t("rp.write.house_key").to_owned(),
+                Some(Write::Fine { name, max, .. }) => tf("rp.write.fine", &[name, &grouped(*max)]),
                 Some(Write::City(c)) => c.what(),
                 Some(Write::Police(a)) => a.prompt(),
                 Some(Write::Complaint(f)) => complaints::write_what(f, m, rp),
@@ -3430,6 +3444,7 @@ fn law_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 ..row(t("rp.case.book"), "", if none { Kind::Info } else { act("rp_case_book", vec![("uid", x.uid.clone()), ("charges", picked.join(","))], false, tf("rp.case.booked", &[&x.name])) })
             });
             out.push(Row { icon: "logout", ..row(t("rp.case.release"), "", act("rp_case_release", vec![("uid", x.uid.clone())], false, tf("rp.case.released", &[&x.name]))) });
+            out.extend(fine::frisk_rows(rp, x));
             // The convoy: lead them, seat them in the car, take them out.
             let uid = || vec![("uid", x.uid.clone())];
             out.push(Row {
@@ -3524,6 +3539,10 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_faction_apply", keys, tf("rp.apply.sent", &[title]))
         }
         Write::Reject { id, name } => ("rp_application_reject", vec![("id", id.clone()), ("reason", text)], tf("rp.apply.rejected", &[name])),
+        Write::Fine { uid, name, max } => {
+            let (amount, reason) = fine::typed(&text, *max)?;
+            ("rp_police_fine", vec![("uid", uid.clone()), ("amount", amount.to_string()), ("reason", reason)], tf("rp.police.fine.done", &[name]))
+        }
         Write::HouseKey { id } => {
             let number = passport_number(&text)?;
             ("rp_property_key_give", vec![("id", id.clone()), ("passport", number)], t("admin.done").to_owned())
@@ -3590,6 +3609,7 @@ fn title(page: Page) -> &'static str {
         Page::Police(_) => "rp.tablet",
         Page::Dept(view) => view.title(),
         Page::House(view) => view.title(),
+        Page::FineWho | Page::Fine => "rp.police.fine",
         Page::Employer => "rp.employer",
         Page::CarShop => "rp.car_shop",
         Page::Progress => "rp.work",
@@ -3733,6 +3753,7 @@ fn back(s: &mut State) {
         Page::Calls => go(m, Page::Faction),
         Page::LawyerCall => go(m, Page::Lawyer),
         Page::Case => go(m, Page::Suspects),
+        Page::Fine => go(m, Page::FineWho),
         Page::Crime(view) => go(m, view.back()),
         Page::EmsStatus | Page::EmsCall | Page::EmsPatient | Page::EmsReports => go(m, Page::Ems),
         Page::PropertyOne | Page::Owned => go(m, Page::Property),
@@ -3988,6 +4009,7 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_gang_kick" | "rp_gang_rank" | "rp_gang_leave" | "rp_gang_disband" | "rp_war_declare" | "rp_heist_surrender" | "rp_wanted_clear" => crime::confirm(cmd),
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
                         "rp_job_quit" => "rp.confirm_quit",
+                        "rp_law_ticket" => "rp.police.fine.confirm",
                         // Nothing is paid for these.
                         "rp_property_key_take" | "rp_vehicle_stolen" => "rp.gov.confirm",
                         _ => gov::confirm(cmd).unwrap_or("rp.confirm"),
@@ -4077,6 +4099,10 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
         Kind::LawyerPick(c) => {
             m.lawyer_call = Some(c);
             go(m, Page::LawyerCall);
+        }
+        Kind::FinePick(uid, name) => {
+            m.fined = Some((uid, name));
+            go(m, Page::Fine);
         }
         Kind::SuspectPick(x) => {
             m.suspect = Some(x);
@@ -7405,6 +7431,56 @@ mod tests {
         assert_eq!(has(&status("aid_to=\naid_text=Нужен медик\naid_act=0\n"), Page::Main, "rp_aid"), None, "nothing the key would do");
     }
 
+    /// The police's fine as the server's part `suspects` allows it: the administrative articles
+    /// with a fine only, an amount within the limit; the frisk of the one held; nothing of it
+    /// without the limits (another service, an older server).
+    #[test]
+    fn a_policeman_fines_those_near_and_frisks_the_one_held() {
+        let _g = crate::settings::test_globals();
+        let base = "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\n";
+        let rest = "[rp_near]\nuid=u7\nname=Анна Смирнова\ndist=4\n[rp_near]\nuid=u8\nname=Олег\ndist=25\n\
+            [rp_suspect]\nuid=u7\nname=Анна Смирнова\npassport=444444\nheld=1\n[rp_suspect]\nuid=u9\nname=Пётр\nstars=2\nheld=0\n\
+            [rp_charge_kind]\ncode=theft\nkind=crime\ntitle=Кража\nfine=800\n[rp_charge_kind]\ncode=parking\nkind=admin\ntitle=Парковка\nfine=150\n\
+            [rp_charge_kind]\ncode=noise\nkind=admin\ntitle=Шум\nfine=0\n";
+        let limits = "police_fine_max=5000\npolice_fine_m=10\nlaw_ticket_m=10\nfrisk_m=5\ncuff_m=3\nfrisk_name=Анна Смирнова\nfrisk_uid=u7\n";
+        let l = linkomods::tests_parse(&format!("{base}{limits}{rest}"));
+        let old = linkomods::tests_parse(&format!("{base}{rest}"));
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &l.account.clone().unwrap());
+        assert!(list(&s, &l).iter().any(|r| r.kind == Kind::Go(Page::FineWho)));
+        assert!(!list(&s, &old).iter().any(|r| r.kind == Kind::Go(Page::FineWho)));
+        go(&mut s.menu.look.player, Page::FineWho);
+        let who = list(&s, &l);
+        assert_eq!(who[0].kind, Kind::FinePick("u7".into(), "Анна Смирнова".into()));
+        assert!(who[1].dim && who[1].kind == Kind::Info, "25 m is too far for a fine within 10");
+
+        s.menu.look.player.fined = Some(("u7".into(), "Анна Смирнова".into()));
+        go(&mut s.menu.look.player, Page::Fine);
+        let now = list(&s, &l);
+        let tickets: Vec<_> = now.iter().filter_map(|r| match &r.kind { Kind::RpAct { cmd: "rp_law_ticket", keys, cost, .. } => Some((keys.clone(), *cost)), _ => None }).collect();
+        assert_eq!(tickets, vec![(vec![("uid", "u7".to_owned()), ("code", "parking".to_owned())], true)], "a crime and an article without a fine are no ticket; pressed twice");
+        let own = Write::Fine { uid: "u7".into(), name: "Анна Смирнова".into(), max: 5000 };
+        assert!(now.iter().any(|r| r.kind == Kind::WriteTo(own.clone())));
+        let (cmd, keys, _) = write_order(&own, "500 парковка на тротуаре").unwrap();
+        assert_eq!((cmd, keys), ("rp_police_fine", vec![("uid", "u7".to_owned()), ("amount", "500".to_owned()), ("reason", "Парковка на тротуаре".to_owned())]));
+        for bad in ["500", "0 шум", "5001 шум", "шум 500", "500   "] {
+            assert_eq!(write_order(&own, bad), Err(tf("rp.police.fine.bad", &[&grouped(5000)])), "{bad}");
+        }
+        assert_eq!(back_page(&mut s), Page::FineWho);
+
+        // The frisk: of the one in cuffs, with what it found.
+        let case = |s: &mut State, l: &Lobby, i: usize| {
+            s.menu.look.player.suspect = Some(l.rp.as_ref().unwrap().suspects[i].clone());
+            go(&mut s.menu.look.player, Page::Case);
+            list(s, l)
+        };
+        let frisks = |r: &[Row]| r.iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_frisk", keys, .. } if *keys == vec![("uid", "u7".to_owned())]));
+        let held = case(&mut s, &l, 0);
+        assert!(frisks(&held) && held.iter().any(|r| r.kind == Kind::Go(Page::Crime(crime::View::Frisk))));
+        assert!(!case(&mut s, &l, 1).iter().any(|r| matches!(r.kind, Kind::RpAct { cmd: "rp_frisk", .. })), "not in cuffs");
+        assert!(!frisks(&case(&mut s, &old, 0)));
+    }
+
     /// An employer's window as the contract's keys give it: the buttons the server's, what cannot be
     /// pressed with the server's reason, a question asked first in its words; where one is hired on
     /// «Работа», only with a server that has employers.
@@ -7511,7 +7587,7 @@ mod tests {
         {
             let rp = l.rp.as_mut().unwrap();
             rp.arrest = linkomods::RpArrest { state: "held".into(), by: "Офицер".into(), left_s: Some(300), term_s: Some(900), bail: Some(2000), ..Default::default() };
-            rp.charges = vec![linkomods::RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: Some(500) }];
+            rp.charges = vec![linkomods::RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: Some(500), ..Default::default() }];
             rp.exam = linkomods::RpExam { kind: "car".into(), title: "Права".into(), price: Some(100), state: "ready".into(), total: 10, need: 8, ..Default::default() };
             rp.apply_at = "police".into();
             rp.apply_title = "Полиция".into();
@@ -7627,8 +7703,8 @@ mod tests {
             let rp = l.rp.as_mut().unwrap();
             rp.suspects = vec![linkomods::RpSuspect { uid: "12".into(), name: "Пётр".into(), passport: "444444".into(), stars: 3, reason: "Угон".into(), dist_m: Some(4), held: true, ..Default::default() }];
             rp.charge_kinds = vec![
-                linkomods::RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None },
-                linkomods::RpCharge { code: "12".into(), title: "Побег".into(), term_s: Some(300), fine: None },
+                linkomods::RpCharge { code: "11".into(), title: "Угон".into(), term_s: Some(600), fine: None, ..Default::default() },
+                linkomods::RpCharge { code: "12".into(), title: "Побег".into(), term_s: Some(300), fine: None, ..Default::default() },
             ];
         }
         go(&mut s.menu.look.player, Page::Main);
