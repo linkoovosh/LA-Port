@@ -1,5 +1,18 @@
 **English** · [Русский ниже](#русский)
 
+> **0.51.0: the RP server's windows.**
+> - Home on the RP server: voice (microphone, key, distance, volume, devices) and phone calls; your own property with its
+>   storage and keys; the employer's window; the police's fine, frisk and handcuffs; the medics' treatment under way.
+> - «Unconscious» says who raises you once; on a stretcher or in an ambulance it is a narrow strip, the road stays seen.
+> - Lists that came from the server show at once, long texts and names are whole.
+> - On the RP server the traffic is the server's share; your own F10 choice comes back after it.
+> - RP starts from a finished game: districts and doors are open, the story does not get in the way. The server keeps the
+>   character, money and items; single player and its saves are not changed.
+> - With LinkoArts Launcher 0.8.46 the RP server's own words and cash machine mark on the game's map. The game's files
+>   on the disk are not changed, single player is as it was.
+> - The «Home — menu» hint goes 30 seconds after entering the world.
+> - From 0.50.0 the shaders are not rebuilt. The base (VODKA 0.9.0) and its settings are the same.
+
 > **0.50.0: on VODKA 0.9.0 — smoother frames, Reflex, streaming, rain.**
 > - ⚠ **The first start after the update rebuilds the shaders** (about 30 minutes on an RTX 4060; the bar at the top
 >   says «Loading shaders from the cache»). Do not close the game until the bar is full: the next starts take minutes.
@@ -708,6 +721,20 @@
 ---
 
 ## Русский
+
+> **0.51.0: окна РП-сервера.**
+> - Home на РП-сервере: голос (микрофон, клавиша, дальность, громкость, устройства) и звонки по телефону; своя
+>   недвижимость с хранилищем и ключами; окно работодателя; штраф, обыск и наручники у полиции; ход лечения у медиков.
+> - «Без сознания»: кто вас поднимает, сказано один раз; на носилках и в скорой окно становится узкой полосой и не
+>   закрывает дорогу.
+> - Списки с сервера показываются сразу, длинные тексты и названия видны целиком.
+> - Поток машин на РП-сервере задаёт сервер; ваш выбор в F10 возвращается после выхода с него.
+> - РП начинается с пройденной игры: районы и двери открыты, сюжет не мешает. Персонаж, деньги и вещи хранит сервер,
+>   одиночная игра и её сохранения не меняются.
+> - С LinkoArts Launcher 0.8.46 на карте игры слова РП-сервера и наш значок банкомата. Файлы игры на диске не
+>   меняются, одиночная игра прежняя.
+> - Подсказка «Home — меню» уходит через 30 секунд после входа в мир.
+> - После 0.50.0 шейдеры заново не собираются. Основа (VODKA 0.9.0) и её настройки те же.
 
 > **0.50.0: основа VODKA 0.9.0 — ровнее кадры, Reflex, подгрузка, дождь.**
 > - ⚠ **Первый запуск после обновления заново собирает шейдеры** (на RTX 4060 — около 30 минут, полоса вверху
