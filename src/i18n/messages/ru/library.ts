@@ -84,6 +84,7 @@ export default {
     /** Под «Играть» в онлайн-лаунчере: куда она ведёт. */
     server: "Сервер: {name}",
     changeServer: "Сменить",
+    officialServer: "LinkoArts · MurCHAT",
     /** Онлайн-лаунчер играет только с аккаунтом MurCHAT: что сделать, по состоянию связи с MurCHAT. */
     signIn: {
       off: "Онлайн-лаунчер играет только с аккаунтом MurCHAT: нажмите «Войти через MurCHAT».",

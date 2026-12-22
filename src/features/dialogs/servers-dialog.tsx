@@ -107,7 +107,9 @@ export function ServersDialog({ pick = false, onClose, onPlay }: { pick?: boolea
   // has room, else said why.
   useEffect(() => {
     if (list === null || auto !== null) return
-    const last = localStorage.getItem(LAST_SERVER)
+    // Kept by this window, else the online mod's own server (a player of 0.8.45 and older picked
+    // it at each Play; the last pick is there), else the RP.
+    const last = localStorage.getItem(LAST_SERVER) || mods?.multi.server || ""
     const row = (last ? list.find((s) => s.address === last) : undefined) ?? list.find((s) => s.rp)
     if (!row) return setAuto("off")
     if (!row.online) return setAuto({ row, why: "offline" })
@@ -115,7 +117,7 @@ export function ServersDialog({ pick = false, onClose, onPlay }: { pick?: boolea
     setAuto({ row, going: true })
     void go({ server: row.address, code: row.code, online: true, ours: row.official || row.rp }, true)
     // `go` is the render's own; it runs once, when the list came.
-  }, [list, auto])
+  }, [list, auto, mods])
   const add = async () => {
     const view = await run<{ servers: OnlineServer[] }>({ type: "add_online_server", name: form.name, address: form.address, code: form.code })
     if (view) {

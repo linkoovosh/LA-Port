@@ -1,4 +1,5 @@
 import { Download, ExternalLink, Hourglass, MessageCircle, Play, RefreshCw, Square, Wrench } from "lucide-react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -372,8 +373,13 @@ export function ServerNote({ project: p }: { project: Project }) {
   const t = useT()
   const shown = useStore((s) => s.snap?.brand.edition === "mp" && !!s.snap?.linko.online)
   const open = useStore((s) => s.open)
+  // Never picked in this window: the online mod's own server (0.8.45's last pick), else the RP.
+  const [modServer, setModServer] = useState<string | null>(null)
+  useEffect(() => {
+    if (shown && !localStorage.getItem(LAST_SERVER_NAME)) void run<ModsView>({ type: "mods" }).then((m) => setModServer(m?.multi.server ?? ""))
+  }, [shown])
   if (!shown || p.kind !== "release") return null
-  const name = localStorage.getItem(LAST_SERVER_NAME) ?? "LinkoArts RP"
+  const name = localStorage.getItem(LAST_SERVER_NAME) ?? serverName(modServer)
   return (
     <p className="text-secondary text-fg-3">
       {t("library.note.server", { name })}
@@ -383,4 +389,11 @@ export function ServerNote({ project: p }: { project: Project }) {
       </button>
     </p>
   )
+}
+
+/** A server's name from its address, for the line under Play: ours by name, another as it is. */
+function serverName(address: string | null): string {
+  if (!address || address.includes("/linkoarts/rp")) return "LinkoArts RP"
+  if (address.includes("/linkoarts/online")) return t("library.note.officialServer")
+  return address
 }

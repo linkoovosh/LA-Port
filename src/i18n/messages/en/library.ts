@@ -84,6 +84,7 @@ export default {
     /** Under Play in the online launcher: where it goes. */
     server: "Server: {name}",
     changeServer: "Change",
+    officialServer: "LinkoArts · MurCHAT",
     /** The online launcher plays with a MurCHAT account only: what to do, by MurCHAT's link. */
     signIn: {
       off: "The online launcher plays with a MurCHAT account only: press “Sign in with MurCHAT”.",
