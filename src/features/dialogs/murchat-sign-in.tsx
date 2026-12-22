@@ -49,7 +49,9 @@ export function MurchatSignInDialog({ onClose }: { onClose(): void }) {
         ? t("dialogs.murchatSignIn.expired")
         : error === "revoked"
           ? t("dialogs.murchatSignIn.revoked")
-          : t("dialogs.murchatSignIn.failed", { error })
+          : error === "unavailable"
+            ? t("dialogs.murchatSignIn.unavailable")
+            : t("dialogs.murchatSignIn.failed", { error })
 
   return (
     <Dialog

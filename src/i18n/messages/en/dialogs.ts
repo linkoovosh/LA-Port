@@ -68,6 +68,7 @@ export default {
     expired: "The sign-in took too long. Try again.",
     revoked: "The launcher was disconnected in MurCHAT's settings. Sign in again.",
     failed: "Could not sign in: {error}",
+    unavailable: "Signing in through the browser is not on at MurCHAT's server yet. Open MurCHAT for PC and sign in there, or get it from its official site.",
   },
   oldDriver: {
     title: "Old graphics driver",

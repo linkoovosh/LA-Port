@@ -208,6 +208,9 @@ fn post(path: &str, body: &Value, key: Option<&str>) -> Result<Value, String> {
     }
     match req.send_json(body.clone()) {
         Ok(r) => r.into_json::<Value>().map_err(|e| e.to_string()),
+        // A MurCHAT server without the launcher's sign-in yet (its launcherAuth not turned on):
+        // said as such, not as "Not found".
+        Err(ureq::Error::Status(404, _)) => Err("unavailable".to_owned()),
         Err(ureq::Error::Status(code, r)) => Err(r
             .into_json::<Value>()
             .ok()
@@ -608,14 +611,18 @@ mod tests {
     #[test]
     #[ignore]
     fn the_browsers_way_in_against_the_test_copy() {
-        let session = std::env::var("LINKOARTS_TEST_SESSION").expect("a session token of the test copy");
+        let session =
+            std::env::var("LINKOARTS_TEST_SESSION").expect("a session token of the test copy");
         let dir = std::env::temp_dir().join(format!("linko-web-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let url_file = dir.join("url.txt");
         std::env::set_var("LINKOARTS_BROWSER_URL_FILE", &url_file);
         begin_browser(|| {}).unwrap();
         let url = std::fs::read_to_string(&url_file).unwrap();
-        assert!(url.contains("code_challenge_method=S256") && url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A"));
+        assert!(
+            url.contains("code_challenge_method=S256")
+                && url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A")
+        );
         let browser = ureq::AgentBuilder::new().redirects(0).build();
         // MurCHAT checks the link and sends the browser to its web page.
         let to_web = browser.get(&url).call().unwrap();
@@ -649,7 +656,10 @@ mod tests {
         let key = load_key().unwrap();
         sign_out();
         std::thread::sleep(Duration::from_secs(2));
-        assert_eq!(post("game_token", &json!({ "server": "official" }), Some(&key)).unwrap_err(), "revoked");
+        assert_eq!(
+            post("game_token", &json!({ "server": "official" }), Some(&key)).unwrap_err(),
+            "revoked"
+        );
         assert!(!signed_in());
     }
 }
