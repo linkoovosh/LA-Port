@@ -6,6 +6,7 @@
 <a href="../../releases/latest">Соло-лаунчер</a> · <a href="https://github.com/linkoovosh/LA-Port/releases/download/launcher-online-v0.8.41/LinkoArts-Launcher-Online.exe">Онлайн-лаунчер</a> · <a href="#english">English</a></p>
 
 <p align="center"><img src="shots/new-1.jpg" width="80%"></p>
+<p align="center"><sub>Сборка 0.50 · 42 fps стабильно без генерации кадров · настройки «Высоко»</sub></p>
 
 ## Что это
 
@@ -80,7 +81,7 @@
 ## Снимки
 
 <p align="center"><b>Новое на 0.50: 42 fps стабильно без генерации кадров, настройки «Высоко»</b></p>
-<p align="center"><img src="shots/new-1.jpg" width="100%"></p>
+<p align="center"><img src="shots/1.png" width="100%"></p>
 <p align="center"><img src="shots/new-2.jpg" width="48%"></p>
 <p align="center"><sub>Сборка 0.50, RTX 4060, ПК автора порта. Снимки игры без обработки.</sub></p>
 
