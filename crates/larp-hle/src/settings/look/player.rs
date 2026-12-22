@@ -2589,7 +2589,8 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
         }
         Page::HowTo => {
             let mut out = vec![
-                Row { icon: "sliders", head: Some(t("rp.howto.keys").to_owned()), ..row(t("rp.howto.menu"), "F10", Kind::Info) },
+                Row { icon: "sliders", head: Some(t("rp.howto.keys").to_owned()), ..row(t("rp.howto.menu"), "Home", Kind::Info) },
+                Row { icon: "sliders", ..row(capital(t("greet.key.f10")), "F10", Kind::Info) },
                 Row { icon: "chat", ..row(t("rp.howto.chat"), "T", Kind::Info) },
             ];
             if rp.keys.is_empty() {
@@ -7339,6 +7340,9 @@ mod tests {
         // How to play: F10's keys, E unless the mod names its own, the tips.
         go(&mut s.menu.look.player, Page::HowTo);
         assert!(list(&s, &l).iter().any(|r| r.value == "E" && r.label == t("rp.howto.act")));
+        for (label, key) in [(t("rp.howto.menu").to_owned(), "Home"), (capital(t("greet.key.f10")), "F10")] {
+            assert!(list(&s, &l).iter().any(|r| r.value == key && r.label == label), "{key} opens what is said beside it");
+        }
         l.rp.as_mut().unwrap().keys = vec![linkomods::RpKey { key: "G".into(), text: "Поднять".into() }];
         let now = list(&s, &l);
         assert!(!now.iter().any(|r| r.label == t("rp.howto.act")));
