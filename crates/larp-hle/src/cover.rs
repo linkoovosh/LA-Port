@@ -5,7 +5,8 @@
 //!
 //! One `u32` in a block of the page file named `Local\LinkoArts-Cover.<pid>`; whichever side
 //! comes first makes it, the other opens the same one. Bits: [`WINDOW`] (larp's menu, Home,
-//! the RP windows), [`MAP`] (the game's pause map). Its layout is fixed: the mod reads it.
+//! the RP windows), [`MAP`] (the game's pause map), [`DOWNED`] (the server's line to a player
+//! knocked out is in larp's window). Its layout is fixed: the mod reads it.
 
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -13,6 +14,8 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 pub const WINDOW: u32 = 1;
 /// The game's pause map is open.
 pub const MAP: u32 = 2;
+/// «Без сознания» (or its strip) says the server's line (`aid_text`), so the mod need not.
+pub const DOWNED: u32 = 4;
 
 /// The block's view (`0` until made; `1`: it could not be made).
 static VIEW: AtomicUsize = AtomicUsize::new(0);
@@ -22,9 +25,9 @@ pub fn name(pid: u32) -> String {
     format!("Local\\LinkoArts-Cover.{pid}")
 }
 
-/// The bits of what covers the game: `window`, `map`.
-pub fn bits(window: bool, map: bool) -> u32 {
-    (if window { WINDOW } else { 0 }) | (if map { MAP } else { 0 })
+/// The bits of what covers the game: `window`, `map`, `downed`.
+pub fn bits(window: bool, map: bool, downed: bool) -> u32 {
+    (if window { WINDOW } else { 0 }) | (if map { MAP } else { 0 }) | (if downed { DOWNED } else { 0 })
 }
 
 #[cfg(windows)]
@@ -59,8 +62,8 @@ fn view() -> Option<&'static AtomicU32> {
 }
 
 /// What covers the game now (called every frame on a LinkoArts server; written only on a change).
-pub fn set(window: bool, map: bool) {
-    let want = bits(window, map);
+pub fn set(window: bool, map: bool, downed: bool) {
+    let want = bits(window, map, downed);
     if let Some(v) = view()
         && v.load(Ordering::Relaxed) != want
     {
@@ -76,16 +79,19 @@ mod tests {
     fn the_block_is_named_after_the_process_and_its_bits_are_fixed() {
         // The mod (`Kerosene-multiplayer` `src/cover.rs`) reads the same name and bits.
         assert_eq!(name(42), "Local\\LinkoArts-Cover.42");
-        assert_eq!((bits(false, false), bits(true, false), bits(false, true), bits(true, true)), (0, 1, 2, 3));
+        assert_eq!((bits(false, false, false), bits(true, false, false), bits(false, true, false), bits(true, true, false)), (0, 1, 2, 3));
+        assert_eq!((bits(false, false, true), bits(true, false, true)), (4, 5));
     }
 
     #[cfg(windows)]
     #[test]
     fn what_is_set_is_what_the_block_holds() {
-        set(true, false);
+        set(true, false, false);
         assert_eq!(view().map(|v| v.load(Ordering::Acquire)), Some(WINDOW));
-        set(false, true);
+        set(false, true, false);
         assert_eq!(view().map(|v| v.load(Ordering::Acquire)), Some(MAP));
-        set(false, false);
+        set(true, false, true);
+        assert_eq!(view().map(|v| v.load(Ordering::Acquire)), Some(WINDOW | DOWNED));
+        set(false, false, false);
     }
 }

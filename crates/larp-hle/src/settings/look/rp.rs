@@ -243,6 +243,8 @@ fn answer_wait(cmd: &str) -> Duration {
 }
 /// «Новый персонаж» shut with Esc opens again after this.
 const AGAIN_AFTER: Duration = Duration::from_secs(60);
+/// What came of a press on «Без сознания» stays this long, then the server's line comes back.
+const NOTE_FOR: Duration = Duration::from_secs(8);
 /// What came of a knock-out stays this long.
 const RESULT_FOR: Duration = Duration::from_secs(8);
 /// What a medic and the hospital cost when the server does not say (the owner's prices).
@@ -282,6 +284,11 @@ pub(in crate::settings) struct Win {
     medic_called: bool,
     can_hospital: bool,
     prices: (i64, i64),
+    /// Knocked out: the server's line (`aid_text`: the injury, who helps), whether the player is
+    /// taken somewhere (the window is a strip then), and the note shown with since when.
+    aid: String,
+    carried: bool,
+    noted: Option<(String, Instant)>,
     /// `life_end` as it was when the knock-out began, and what came of it (title, text, since).
     life_end: Option<String>,
     result: Option<(String, String, Instant)>,
@@ -1296,6 +1303,23 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
         if was != (w.medic_called, w.can_hospital) {
             w.dirty = true;
         }
+        let (aid, carried) = (rp.ems.key("aid_text"), rp.carried != 0);
+        if w.aid != aid || w.carried != carried {
+            w.aid = aid.to_owned();
+            w.carried = carried;
+            w.dirty = true;
+        }
+        // What a press came to makes way for the server's line, where there is one.
+        match (&w.note, &w.noted) {
+            (Some(note), Some((seen, since))) if note == seen => {
+                if !w.aid.is_empty() && now.saturating_duration_since(*since) >= NOTE_FOR {
+                    w.note = None;
+                    w.noted = None;
+                    w.dirty = true;
+                }
+            }
+            (note, _) => w.noted = note.clone().map(|n| (n, now)),
+        }
         if !(w.open && w.face == Face::Downed) {
             w.face = Face::Downed;
             w.focus = usize::from(w.can_hospital);
@@ -1308,6 +1332,9 @@ pub(in crate::settings) fn poll(s: &mut State, lobby: Option<&Lobby>, now: Insta
             }
         }
     } else if w.left.take().is_some() {
+        w.aid.clear();
+        w.carried = false;
+        w.noted = None;
         // Up again: what came of it.
         let (title, text) = life_result(&rp, w.life_end.as_deref());
         w.result = Some((title, text, now));
@@ -1551,12 +1578,20 @@ pub(in crate::settings) fn made_way(s: &mut State) -> bool {
     true
 }
 
+/// Whether «Без сознания» (or its strip) says the server's line now: the mod's own is not drawn.
+pub(in crate::settings) fn says_aid(s: &State) -> bool {
+    let w = &s.menu.look.rp;
+    w.open && w.face == Face::Downed && !w.aid.is_empty()
+}
+
 /// The jail's band at the top, painted again when what it says changes.
 fn band(s: &mut State, now: Instant) {
     let w = &mut s.menu.look.rp;
     let left_of = |secs: u64, at: Instant| secs.saturating_sub(now.saturating_duration_since(at).as_secs());
-    // A raising first (it lasts seconds), then the jail.
-    let raising = w.reviving.as_ref().map(|(secs, at, me, other)| {
+    // A raising first (it lasts seconds), then the jail. Raised with «Без сознания» open: said there.
+    let in_window = w.open && w.face == Face::Downed;
+    let reviving = w.reviving.as_ref().filter(|r| !(r.2 && in_window));
+    let raising = reviving.map(|(secs, at, me, other)| {
         let left = left_of(*secs, *at);
         (tf(if *me { "rp.reviving.me" } else { "rp.reviving.other" }, &[other, &left]), String::new())
     });
@@ -1566,7 +1601,7 @@ fn band(s: &mut State, now: Instant) {
             (title, reason.clone())
         })
     });
-    let raising = w.reviving.is_some();
+    let raising = reviving.is_some();
     let key = want.as_ref().map_or(String::new(), |(a, b)| format!("{a}|{b}"));
     if key == w.band {
         return;
@@ -1645,6 +1680,10 @@ pub(in crate::settings) fn keys(s: &mut State, fresh: &[u8], shift: bool) -> boo
 }
 
 fn keys_with(s: &mut State, fresh: &[u8], shift: bool, typed: fn(u8, bool) -> Option<char>, now: Instant) -> bool {
+    // The strip has nothing to press.
+    if s.menu.look.rp.face == Face::Downed && s.menu.look.rp.carried {
+        return false;
+    }
     let mut changed = false;
     for &vk in fresh {
         let w = &mut s.menu.look.rp;
@@ -1909,6 +1948,9 @@ struct RView {
     offer: Option<RpOffer>,
     /// Knocked out and being raised: «Вас поднимает Анна Смирнова: 7 с».
     raised_by: Option<String>,
+    /// The server's line to the one knocked out, and whether they are taken somewhere (the strip).
+    aid: String,
+    carried: bool,
     text: f32,
     /// LinkoArts RP's style of the window, as the server says.
     style: super::brand::Style,
@@ -1952,6 +1994,8 @@ fn view(s: &State, rp: Option<&Rp>, now: Instant) -> RView {
         result: w.result.as_ref().map(|(a, b, _)| (a.clone(), b.clone())).unwrap_or_default(),
         offer: w.offer.clone(),
         raised_by: w.reviving.as_ref().filter(|r| r.2).map(|(secs, at, _, by)| tf("rp.reviving.me", &[by, &secs.saturating_sub(now.saturating_duration_since(*at).as_secs())])),
+        aid: w.aid.clone(),
+        carried: w.carried,
         text: text_size(s).2,
         style: super::brand::style(rp.map(|r| r.ui_style.as_str())),
         near_icon: w.place.as_ref().map_or("hand", |p| kind_icon(&p[1])),
@@ -2025,7 +2069,7 @@ fn paint_with_hits(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>
         return None;
     }
     if v.face == Face::Downed {
-        return paint_downed(v, w, h);
+        return if v.carried { paint_carried(v, w, h) } else { paint_downed(v, w, h) };
     }
     if v.face == Face::Near {
         return paint_near(v, w, h);
@@ -2664,6 +2708,84 @@ fn paint_start(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), H
     Some(((w, h, pixels), hits))
 }
 
+/// What «Без сознания» says of now: being raised, else what came of a press, else the server's line
+/// (the injury, who helps), else where the chat is.
+fn downed_status(v: &RView) -> (String, Rgb) {
+    use super::brand::{ASH, ORANGE_HI, PAPER};
+    match (&v.raised_by, &v.note) {
+        (Some(by), _) => (by.clone(), OK),
+        (None, Some(note)) => (note.clone(), ORANGE_HI),
+        (None, None) if !v.aid.is_empty() => (v.aid.clone(), PAPER),
+        (None, None) => (t("rp.downed.chat").to_owned(), ASH),
+    }
+}
+
+/// `text` on two lines at most, the second cut with «…» when there is more.
+fn two_lines(c: &mut Canvas, text: &str, font: Font, room: f32) -> Vec<String> {
+    let mut lines = c.wrap(text, font, room);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(c.fitted(&rest, font, room));
+    }
+    lines
+}
+
+/// «Без сознания» while the player is taken somewhere: a strip at the top edge with the time and
+/// the server's line, the road clear under it. Nothing in it is pressed.
+fn paint_carried(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), Hits)> {
+    use super::brand::{self, ASH, BLACK, ORANGE, PAPER, RULE, Style};
+    let mut c = Canvas::new(w, h, false)?;
+    let k = (w as f32 / 1920.0).min(h as f32 / 1080.0);
+    // At the top edge itself on a picture taller than 16:9.
+    let geo = Geo { k, ox: (w as f32 - 1920.0 * k) / 2.0, oy: 0.0, text: v.text };
+    // Clear: an alpha of 0 is what the text's drawing leaves, read as opaque below.
+    for p in c.px().chunks_exact_mut(4) {
+        p.copy_from_slice(&[0, 0, 0, 1]);
+    }
+    let ready = v.can_hospital || v.left == 0;
+    let (x0, y0) = (geo.x(480.0), geo.y(20.0));
+    let (x1, y1) = (x0 + geo.s(960.0), y0 + geo.s(88.0));
+    let mid = (y0 + y1) / 2.0;
+    match v.style {
+        Style::Stencil => {
+            c.rect(x0, y0, x1, y1, BLACK, 1.0, true);
+            c.rect(x0, y0, x1, y0 + geo.s(5.0), ORANGE, 1.0, true);
+        }
+        Style::State => {
+            c.round_rect(x0, y0, x1, y1, geo.s(16.0), BLACK, 1.0);
+            c.round_outline(x0, y0, x1, y1, geo.s(16.0), geo.s(2.0), ORANGE, 1.0);
+        }
+    }
+    brand::icon(&mut c, "medic", x0 + geo.s(44.0), mid, geo.s(38.0), ORANGE, BLACK);
+    let clock_font = match v.style {
+        Style::Stencil => (STENCIL_FACE, geo.px(40.0), 400),
+        Style::State => (TITLE_FACE, geo.px(34.0), 800),
+    };
+    let cx = x0 + geo.s(82.0);
+    c.text(cx, y0 + geo.s(37.0), &clock_of(v.left), clock_font, if ready { OK } else { ORANGE });
+    let until_font = (HEAD_FACE, geo.px(13.0), 700);
+    let until = t(if ready { "rp.downed.ready" } else { "rp.downed.until" }).to_uppercase();
+    let until = c.fitted(&until, until_font, geo.s(170.0));
+    c.text(cx, y0 + geo.s(69.0), &until, until_font, ASH);
+    let rule = x0 + geo.s(266.0);
+    c.rect(rule, y0 + geo.s(20.0), rule + geo.s(2.0), y1 - geo.s(16.0), RULE, 1.0, true);
+    // The server's line, else the window's title.
+    let (line, tone) = match (&v.raised_by, v.aid.is_empty()) {
+        (Some(by), _) => (by.as_str(), OK),
+        (None, false) => (v.aid.as_str(), PAPER),
+        (None, true) => (t("rp.downed.title"), PAPER),
+    };
+    let font = (BODY_FACE, geo.px(20.0), 600);
+    let (left, right) = (rule + geo.s(24.0), x1 - geo.s(24.0));
+    let lines = two_lines(&mut c, line, font, right - left);
+    let top = mid + geo.s(2.0) - geo.s(13.0) * (lines.len().max(1) - 1) as f32;
+    for (j, line) in lines.iter().enumerate() {
+        c.text(left, top + geo.s(26.0) * j as f32, line, font, tone);
+    }
+    let pixels: Vec<[u8; 4]> = c.px().chunks_exact(4).map(|p| [p[2], p[1], p[0], if p[3] == 0 { 255 } else { p[3] }]).collect();
+    Some(((w, h, pixels), Vec::new()))
+}
+
 /// «Без сознания» in LinkoArts RP's own look ([`super::brand`]): style A, a black plate under an
 /// orange band with the time large in orange and square buttons along its foot; style C, an orange
 /// plate for a head, the time in a ring and rounded buttons.
@@ -2687,12 +2809,7 @@ fn paint_downed(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), 
     let clock = clock_of(v.left);
     let part = (v.left as f32 / 180.0_f32.max(v.left as f32)).clamp(0.0, 1.0);
     let text = tf("rp.downed.text", &[&super::player::grouped(v.prices.0), &super::player::grouped(v.prices.1)]);
-    // Being raised, else what came of a press, else where the chat is.
-    let (status, tone) = match (&v.raised_by, &v.note) {
-        (Some(by), _) => (by.clone(), OK),
-        (None, Some(note)) => (note.clone(), ORANGE_HI),
-        (None, None) => (t("rp.downed.chat").to_owned(), ASH),
-    };
+    let (status, tone) = downed_status(v);
     let list = buttons(v);
     let mut hits: Hits = Vec::new();
     let body = (BODY_FACE, geo.px(21.0), 400);
@@ -2731,8 +2848,9 @@ fn paint_downed(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), 
                 c.text(left, y, &line, body, (0xC9, 0xC4, 0xBA));
                 y += geo.s(30.0);
             }
-            let line = c.fitted(&status, small, right - left);
-            c.text(left, y + geo.s(6.0), &line, small, tone);
+            for (j, line) in two_lines(&mut c, &status, small, right - left).iter().enumerate() {
+                c.text(left, y + geo.s(6.0) + geo.s(25.0) * j as f32, line, small, tone);
+            }
             // The buttons: the plate's foot, edge to edge, the main one orange.
             let (fy0, fy1) = (y1 - geo.s(76.0), y1);
             c.rect(x0, fy0 - geo.s(2.0), x1, fy0, RULE, 1.0, true);
@@ -2809,8 +2927,10 @@ fn paint_downed(v: &RView, w: u32, h: u32) -> Option<((u32, u32, Vec<[u8; 4]>), 
             }
             // The buttons, side by side, rounded; the main one orange.
             let (fy0, fy1) = (y1 - geo.s(108.0), y1 - geo.s(40.0));
-            let line = c.fitted(&status, small, right - left);
-            c.text(left, fy0 - geo.s(26.0), &line, small, tone);
+            let lines = two_lines(&mut c, &status, small, right - left);
+            for (j, line) in lines.iter().rev().enumerate() {
+                c.text(left, fy0 - geo.s(26.0) - geo.s(25.0) * j as f32, line, small, tone);
+            }
             let gap = geo.s(14.0);
             let n = list.len().max(1) as f32;
             let bw = (right - left - gap * (n - 1.0)) / n;
@@ -3084,6 +3204,53 @@ mod tests {
         assert!(!s.menu.look.rp.open && s.menu.look.rp.shut_self, "the result goes by itself, the menu with it");
     }
 
+    #[test]
+    fn knocked_out_the_window_alone_says_who_raises_and_is_a_strip_while_carried() {
+        let _g = crate::settings::test_globals();
+        let mut s = state();
+        let now = Instant::now();
+        let after = |secs| now + Duration::from_secs(secs);
+        let aid = |text: &str, carried| {
+            let mut rp = Rp { downed: true, life_left_s: 180, carried, ..Rp::default() };
+            assert!(rp.ems.rp_key("aid_text", text.to_owned()));
+            rp
+        };
+        poll(&mut s, Some(&lobby(aid("Травма туловища, тяжёлая.", 0))), now);
+        assert!(!says_aid(&s), "the window is not open yet: the mod's line stays");
+        open(&mut s);
+        assert!(says_aid(&s));
+        let status = |s: &State| downed_status(&view(s, None, now)).0;
+        assert_eq!(status(&s), "Травма туловища, тяжёлая.");
+        // Raised: in the window, not at the top as well; the chat over it: at the top.
+        let reviving = Some(linkomods::RpReviving { uid: "1".into(), name: "Иван".into(), by: "5".into(), by_name: "Анна".into(), left_s: 7 });
+        poll(&mut s, Some(&lobby(Rp { reviving, ..aid("Травма туловища, тяжёлая.", 0) })), now);
+        assert_eq!(status(&s), tf("rp.reviving.me", &[&"Анна", &7]));
+        assert_eq!(s.menu.look.rp.band, "");
+        s.menu.look.rp.open = false;
+        band(&mut s, now);
+        assert!(s.menu.look.rp.band.starts_with(&tf("rp.reviving.me", &[&"Анна", &7])));
+        s.menu.look.rp.open = true;
+        // What a press came to stays its time, then the server's line is back.
+        s.menu.look.rp.note = Some("Вызов отправлен".into());
+        poll(&mut s, Some(&lobby(aid("Вам помогает Анна.", 0))), after(1));
+        assert_eq!(status(&s), "Вызов отправлен");
+        poll(&mut s, Some(&lobby(aid("Вам помогает Анна.", 0))), after(1) + NOTE_FOR);
+        assert_eq!(status(&s), "Вам помогает Анна.");
+        // On a stretcher: a strip, the middle of the picture clear, and Enter calls no one.
+        poll(&mut s, Some(&lobby(aid("Вас везёт Анна.", 1))), after(20));
+        let v = view(&s, None, after(20));
+        let ((w, h, px), hits) = paint_with_hits(&v, 1280, 720).unwrap();
+        assert!(hits.is_empty() && px[(h / 2 * w + w / 2) as usize][3] <= 1);
+        assert_eq!(px[(40 * w + w / 2) as usize][3], 255, "the strip itself");
+        assert!(!keys_with(&mut s, &[0x0D], false, ascii, after(20)));
+        assert!(s.menu.look.rp.open && s.menu.look.rp.note.is_none() && !s.menu.look.rp.medic_called);
+        // Set down again: the window; up: none of it is kept.
+        poll(&mut s, Some(&lobby(aid("Вас везёт Анна.", 0))), after(21));
+        assert!(!paint_with_hits(&view(&s, None, after(21)), 1280, 720).unwrap().1.is_empty());
+        poll(&mut s, Some(&lobby(Rp::default())), after(22));
+        assert!(!says_aid(&s) && s.menu.look.rp.aid.is_empty() && !s.menu.look.rp.carried);
+    }
+
     fn near(uid: &str, name: &str, dist: f32, down: bool) -> RpNear {
         RpNear { uid: uid.into(), name: name.into(), dist: Some(dist), down: Some(down) }
     }
@@ -3324,6 +3491,16 @@ mod tests {
         v.text = 1.0;
         v.style = super::super::brand::Style::State;
         save("rp-downed-state", paint(&v, 1920, 1080).unwrap());
+        // The server's line on two lines, in both styles; taken somewhere: the strip.
+        s.menu.look.rp = Win { open: true, face: Face::Downed, left: Some((134, now)), prices: (300, 600), aid: "Травма туловища, тяжёлая. Медиков на службе нет: вас поднимет любой игрок рядом, или дождитесь времени и езжайте в больницу сами.".into(), ..Win::default() };
+        for (name, carried) in [("rp-downed-aid", false), ("rp-carried", true)] {
+            s.menu.look.rp.carried = carried;
+            let mut v = view(&s, Some(&rp), now);
+            v.text = 1.0;
+            save(name, paint(&v, 1920, 1080).unwrap());
+            v.style = super::super::brand::Style::State;
+            save(&format!("{name}-state"), paint(&v, 1920, 1080).unwrap());
+        }
         // «Взаимодействие», a policeman by two players, the first lying: A and C.
         s.menu.look.rp = Win { open: true, face: Face::Near, near: vec![near("u2", "Анна Смирнова", 2.0, true), near("u4", "Cid", 4.0, false)], police: true, focus: 1, ..Win::default() };
         let mut v = view(&s, Some(&rp), now);

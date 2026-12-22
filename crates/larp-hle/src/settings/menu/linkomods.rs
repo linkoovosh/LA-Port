@@ -318,6 +318,7 @@ pub(in crate::settings) struct Lobby {
 /// life = alive             ; alive | downed
 /// life_left_s = 120        ; downed: until «В больницу»
 /// can_hospital = 0
+/// life_carried = 1         ; downed only: 0 lies where they fell | 1 on a stretcher | 2 in a car
 /// ui_style = stencil       ; the server's look of the RP windows (`[ui] style`): stencil | state
 /// here_id = atm_3          ; the place stood in with something to do (empty: none), its kind as
 /// here_kind = bank          ;   the map has it, its name, what is done there, the key
@@ -379,6 +380,9 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) downed: bool,
     pub(in crate::settings) life_left_s: u64,
     pub(in crate::settings) can_hospital: bool,
+    /// Knocked out and taken somewhere (`life_carried`): 0 not (or a mod without the key), 1 on a
+    /// stretcher, 2 in a car.
+    pub(in crate::settings) carried: u8,
     /// The server's look of the RP windows (`ui_style`), empty when it says none.
     pub(in crate::settings) ui_style: String,
     /// The place stood in (`here_*`): id, kind, name, what is done there.
@@ -2719,6 +2723,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "life" => r.downed = v == "downed",
                     "life_left_s" => r.life_left_s = v.parse().unwrap_or(0),
                     "can_hospital" => r.can_hospital = v == "1",
+                    "life_carried" => r.carried = v.parse().unwrap_or(0),
                     "medic_called" => r.medic_called = v == "1",
                     "medic_price" => r.medic_price = number(&v),
                     "hospital_price" => r.hospital_price = number(&v),
@@ -4677,7 +4682,7 @@ mod tests {
     fn an_rp_servers_character_money_knock_out_and_jail_are_read() {
         let text = "state=connected\n[account]\naccounts=required\n[chat]\nseq=2\n[chat_line]\nn=1\nch=try\nname=Иван Петров\nok=1\ntext=открыть дверь\n\
             [rp]\nneed_char=0\nfirst_name=Иван\nlast_name=Петров\nborn=1990-05-12\nsex=m\npassport=123456\ncash=1200\nbank=45000\n\
-            transfer_left=200000\nlife=downed\nlife_left_s=120\ncan_hospital=0\nmedic_called=1\nmedic_price=300\nhospital_price=600\n\
+            transfer_left=200000\nlife=downed\nlife_left_s=120\ncan_hospital=0\nlife_carried=2\naid_text=Вас везёт Анна Смирнова.\nmedic_called=1\nmedic_price=300\nhospital_price=600\n\
             life_end=7:medic:300\njail_left_s=750\njail_kind=admin\njail_reason=DM = убийство без причины\nanswer=5:rp_transfer:ok\n\
             [rp_log]\nat=1733850000\nacct=bank\ndelta=-500\nafter=44500\nreason=transfer\nother=654321\n\
             [rp_near]\nuid=5\nname=Анна Смирнова\ndist=2.1\ndown=1\n[rp_near]\nname=без uid\n\
@@ -4688,6 +4693,8 @@ mod tests {
         assert_eq!((rp.name(), rp.passport.as_str(), rp.has_char()), ("Иван Петров".to_owned(), "123456", true));
         assert_eq!((rp.cash, rp.bank, rp.transfer_left), (Some(1200), Some(45000), Some(200_000)));
         assert!(rp.downed && rp.medic_called && !rp.can_hospital);
+        assert_eq!((rp.carried, rp.ems.key("aid_text")), (2, "Вас везёт Анна Смирнова."));
+        assert_eq!(parse_lobby("[rp]\nlife=downed\n").rp.map(|r| r.carried), Some(0), "a mod without the key");
         assert_eq!((rp.life_left_s, rp.medic_price, rp.hospital_price, rp.life_end.as_str()), (120, Some(300), Some(600), "7:medic:300"));
         assert_eq!((rp.jail_left_s, rp.jail_kind.as_str(), rp.jail_reason.as_str()), (750, "admin", "DM = убийство без причины"));
         assert_eq!(rp.answer, "5:rp_transfer:ok");
