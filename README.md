@@ -5,7 +5,7 @@
 <p align="center"><b>GTA VI на ПК — сборка LinkoArts на основе larp + VODKA и свой лаунчер</b><br>
 <a href="../../releases/latest">Соло-лаунчер</a> · <a href="https://github.com/linkoovosh/LA-Port/releases/download/launcher-online-v0.8.41/LinkoArts-Launcher-Online.exe">Онлайн-лаунчер</a> · <a href="#english">English</a></p>
 
-<p align="center"><img src="shots/1.png" width="80%"></p>
+<p align="center"><img src="shots/new-1.jpg" width="80%"></p>
 
 ## Что это
 
