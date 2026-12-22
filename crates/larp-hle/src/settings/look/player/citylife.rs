@@ -388,13 +388,7 @@ pub(super) fn write_order(w: &CityWrite, text: &str) -> Result<(&'static str, Ve
 
 /// A place's kind in words.
 fn place_kind_of(kind: &str) -> String {
-    if super::PLACE_KINDS.contains(&kind) {
-        t(&format!("rp.place.{kind}")).to_owned()
-    } else if ["atm", "news", "event", "court", "exam", "apply"].contains(&kind) {
-        t(&format!("rp.city.place.{kind}")).to_owned()
-    } else {
-        kind.to_owned()
-    }
+    super::place_kind(&linkomods::RpPlace { kind: kind.to_owned(), ..Default::default() })
 }
 
 /// The list each page asks the server for as it opens.

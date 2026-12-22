@@ -53,6 +53,12 @@ mod citylife;
 mod police;
 mod dept;
 
+/// LinkoArts: one's own property's page: in and out, the storage, the keys.
+mod house;
+
+/// LinkoArts: an employer's window, and where one is hired.
+mod employer;
+
 /// LinkoArts: complaints about faction employees and internal affairs (15 Dec 2026).
 mod complaints;
 
@@ -224,6 +230,10 @@ pub(in crate::settings) enum Page {
     Police(police::View),
     /// The police's department (`player/dept.rs`).
     Dept(dept::View),
+    /// One's own property (`player/house.rs`).
+    House(house::View),
+    /// An employer's window (`player/employer.rs`).
+    Employer,
     /// LinkoArts (complaints, 15 Dec 2026): the complaints, one complaint, a new one, the
     /// departments' numbers (`complaints`).
     Complaints,
@@ -278,6 +288,8 @@ enum Write {
     /// A call to the mechanics (`repair` or `tow`; the car to tow, by its id, and its name), the
     /// text optional.
     Mech { kind: &'static str, vehicle: String, title: String },
+    /// The passport's number of the one given a key to the property `id`.
+    HouseKey { id: String },
     /// The passport's number of the one hired into the business `id` as `role` (manager, worker).
     Hire { id: String, role: &'static str },
     /// The city's life: an ad, a news item, a loan's or savings' amount ([`citylife`]).
@@ -301,6 +313,7 @@ impl Write {
             Write::Apply { .. } => Page::Main,
             Write::Mech { .. } => Page::Mechanic,
             Write::Hire { .. } => Page::BizStaff,
+            Write::HouseKey { .. } => Page::House(house::View::Keys),
             Write::Reject { .. } => Page::Applications,
             Write::City(c) => c.home(),
             Write::Police(a) => a.home(),
@@ -568,6 +581,9 @@ pub(in crate::settings) struct Menu {
     ems_patient: Option<String>,
     /// What the department's officer, departments' or division's page is of (`player/dept.rs`).
     dept_pick: Option<dept::Pick>,
+    /// The property looked at (its id), and the thing of its storage.
+    house_id: String,
+    house_thing: String,
     /// The last `open_seq` seen (a place's menu the player held E at); `None` before the status
     /// was first read.
     open_seen: Option<u64>,
@@ -640,6 +656,10 @@ enum Kind {
     /// Property for sale, property owned, a vehicle of the garage: their page.
     PropertyPick(linkomods::RpProperty),
     OwnedPick(linkomods::RpOwned),
+    /// A thing of one's own property's storage, by its id.
+    HouseThing(String),
+    /// An employer's button: what it does, the job, what is asked first (empty: nothing).
+    Employer { what: String, job: String, ask: String },
     VehiclePick(linkomods::RpVehicle),
     /// A lawyer's call, a suspect: their page; a charge of the case picked or not.
     LawyerPick(linkomods::RpLawyerCall),
@@ -1136,6 +1156,8 @@ fn rows(m: &Menu, lobby: &Lobby, a: &Account) -> Vec<Row> {
         }
         Page::Police(view) => police::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Dept(view) => dept::rows(view, &lobby.rp.as_ref().cloned().unwrap_or_default(), m.dept_pick.as_ref()),
+        Page::House(view) => house::rows(view, m, &lobby.rp.as_ref().cloned().unwrap_or_default()),
+        Page::Employer => employer::rows(&lobby.rp.as_ref().cloned().unwrap_or_default()),
         Page::Complaints | Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => {
             complaints::rows(m, &lobby.rp.as_ref().cloned().unwrap_or_default())
         }
@@ -1179,7 +1201,7 @@ fn log_words(l: &linkomods::RpLog) -> (String, String) {
         ("medic" | "hospital" | "shop" | "reward" | "admin" | "start" | "tokens" | "salary" | "fine" | "from_account" | "to_character" | "spent" | "money", _) => {
             t(&format!("rp.log.{}", l.reason)).to_owned()
         }
-        (code, _) => tf("rp.log.other", &[&code]),
+        (code, _) => log_word(code).map_or_else(|| tf("rp.log.other", &[&code]), |key| t(key).to_owned()),
     };
     let acct = t(if l.acct == "bank" { "rp.money.bank" } else { "rp.money.cash" });
     let mut under = vec![acct.to_owned()];
@@ -1425,11 +1447,13 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
             out.push(Row { icon: "wrench", ..row(t("rp.mech.calls"), calls, Kind::Go(Page::Mechanic)) });
         }
         out.extend(supply_row(rp));
+        out.extend(employer::skip_row(rp));
         out.push(Row {
             icon: "logout",
             rule_above: true,
             ..row(t("rp.job.stop"), "", Kind::RpAct { cmd: "rp_job_stop", keys: Vec::new(), cost: false, done: t("rp.job.stopped").to_owned() })
         });
+        out.extend(employer::hired_rows(rp));
         return out;
     }
     let mut head = Some(t("rp.job.head").to_owned());
@@ -1480,6 +1504,7 @@ fn job_rows(rp: &Rp) -> Vec<Row> {
         out.push(Row { icon: "sliders", rule_above: true, sub: t("rp.work.sub").to_owned(), ..row(t("rp.work"), "", Kind::Go(Page::Progress)) });
     }
     out.extend(supply_row(rp));
+    out.extend(employer::hired_rows(rp));
     if let Some(ended) = j.earned.filter(|_| !j.active) {
         out.push(Row { dim: true, rule_above: true, ..row(t("rp.job.last"), format!("$ {}", grouped(ended)), Kind::Info) });
     }
@@ -2045,6 +2070,9 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
             // The services (the fire service, the police's units, the rangers): the unit, the calls
             // kept, the cars and boats of the station the player stands at, the fire near.
             let sv = &rp.service;
+            if !rp.service.beat.is_empty() {
+                out.push(Row { icon: "pin", sub: tf("rp.service.beat.done", &[&rp.service.beat_n]), ..row(t("rp.service.beat"), rp.service.beat.clone(), Kind::Info) });
+            }
             let mut unit_head = Some(t("rp.service.unit").to_owned());
             for u in &sv.units {
                 let kind = if u.open && !u.on { act("rp_unit_set", vec![("unit", u.id.clone())], false, tf("rp.service.unit_set", &[&u.title])) } else { Kind::Info };
@@ -2219,6 +2247,7 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 Some(Write::Reject { name, .. }) => tf("rp.apply.reject_why", &[name]),
                 Some(Write::Mech { title, .. }) => tf("rp.write.mech", &[title]),
                 Some(Write::Hire { role, .. }) => tf("rp.write.hire", &[&biz_role(role)]),
+                Some(Write::HouseKey { .. }) => t("rp.write.house_key").to_owned(),
                 Some(Write::City(c)) => c.what(),
                 Some(Write::Police(a)) => a.prompt(),
                 Some(Write::Complaint(f)) => complaints::write_what(f, m, rp),
@@ -2246,15 +2275,63 @@ fn life_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
 const PLACE_KINDS: [&str; 17] =
     ["job", "courier", "trucker", "taxi", "police", "ems", "hospital", "license", "property", "garage", "dealer", "home", "shop", "business", "bank", "jail", "spawn"];
 
-/// A place's kind in words: F10's own for those it knows, else the mod's `kind_title`, else as is.
+/// A place's kind the text of which another says (`rp.place.*`, the city's, the interaction
+/// list's): the server's many jobs, the services' stations and parkings, the start's places.
+fn place_word(kind: &str) -> Option<String> {
+    Some(match kind {
+        k if PLACE_KINDS.contains(&k) => format!("rp.place.{k}"),
+        "atm" | "news" | "event" | "court" | "exam" | "apply" => format!("rp.city.place.{kind}"),
+        "builder" | "bus" | "collector" | "electrician" | "farmer" | "fisher" | "garbage" | "lumberjack" | "mechanic" | "pilot" => "rp.place.job".to_owned(),
+        "police_dock" | "police_parking" | "raid" => "rp.place.police".to_owned(),
+        "fire" | "fire_station" | "marina" => "rp.near.kind.fire".to_owned(),
+        "ranger_station" => "rp.near.kind.ranger".to_owned(),
+        "guide" | "shack" | "pawn" | "hotel" | "call" => format!("rp.near.kind.{kind}"),
+        "fleet" => "rp.near.kind.garage".to_owned(),
+        "courthouse" => "rp.gov.court".to_owned(),
+        _ => return None,
+    })
+}
+
+/// A place's kind in words: F10's own for those it knows, else the server's `kind_title`, else
+/// just a place (never the server's code).
 fn place_kind(p: &linkomods::RpPlace) -> String {
-    if PLACE_KINDS.contains(&p.kind.as_str()) {
-        t(&format!("rp.place.{}", p.kind)).to_owned()
-    } else if !p.kind_title.is_empty() {
-        p.kind_title.clone()
-    } else {
-        p.kind.clone()
+    match place_word(&p.kind) {
+        Some(key) => t(&key).to_owned(),
+        None if !p.kind_title.is_empty() => p.kind_title.clone(),
+        None => t("rp.near.kind.place").to_owned(),
     }
+}
+
+/// What a money log's reason of the RP server is about, by the text that says it (LinkoArts-Server:
+/// every module's own `reason`); none for one it does not have yet.
+fn log_word(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "job" | "job_vehicle" | "mechanic" | "call" | "beat" | "fire" | "ems" | "ems_bonus" | "supply" => "rp.log.work",
+        "taxi" => "rp.near.kind.taxi",
+        "tip" => "rp.log.tip",
+        "property" | "property_sell" | "property_seized" | "house_alarm" => "rp.property",
+        "property_tax" | "income_tax" | "business_tax" => "rp.property.tax",
+        "rent" => "rp.near.kind.rent",
+        "vehicle" => "rp.log.vehicle",
+        "tow" => "rp.log.tow",
+        "license" | "exam" => "rp.log.license",
+        "gov_fee" | "election" => "rp.log.gov",
+        "gov_refund" | "fine_refund" | "ad_refund" => "rp.log.refund",
+        "court_award" | "compensation" => "rp.log.court",
+        "lawyer" | "lawyer_reduce" | "bail_pay" => "rp.log.lawyer",
+        "loan" | "loan_pay" => "rp.city.loan",
+        "savings" | "savings_back" | "savings_interest" => "rp.city.savings",
+        "ad" | "ad_cut" | "news_pay" | "news_report" => "rp.log.news",
+        "goods" | "goods_city" | "lock" => "rp.log.shop",
+        "heal" => "rp.log.hospital",
+        "benefit" => "rp.log.benefit",
+        "bonus" => "rp.log.bonus",
+        "event" => "rp.city.place.event",
+        r if r.starts_with("business") => "rp.property.kind.business",
+        r if r.starts_with("gang_") => "rp.log.gang",
+        "black_market" | "robbery" | "burgled" | "launder" | "market_tip" => "rp.crime",
+        _ => return None,
+    })
 }
 
 /// A property's kind in words (house, flat, business, garage; others as is).
@@ -2369,9 +2446,13 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                     });
                 }
             }
+            out.extend(house::extras(m, rp));
             out.push(Row { rule_above: true, ..mark("property", &o.id, &o.name) });
             let price = o.sell_price.map_or_else(String::new, |p| format!("$ {}", grouped(p)));
-            out.push(Row { icon: "logout", ..row(t("rp.property.sell"), price, act("rp_property_sell", vec![("id", o.id.clone())], true, tf("rp.property.sold_it", &[&o.name]))) });
+            // Not with things in its storage (the server's `stash_not_empty`).
+            let full = house::has_things(m, rp);
+            let sell = if full { Kind::Info } else { act("rp_property_sell", vec![("id", o.id.clone())], true, tf("rp.property.sold_it", &[&o.name])) };
+            out.push(Row { icon: "logout", dim: full, reason: full.then(|| t("rp.house.sell_stash").to_owned()), ..row(t("rp.property.sell"), price, sell) });
             out
         }
         Page::Garage => {
@@ -2442,27 +2523,33 @@ fn city_rows(m: &Menu, rp: &Rp) -> Vec<Row> {
                 }),
                 _ => {
                     out.push(mark("vehicle", &v.id, &v.name));
-                    out.push(Row { icon: "door", ..row(t("rp.garage.store"), "", act("rp_vehicle_store", id, false, tf("rp.garage.stored", &[&v.name]))) });
+                    out.push(Row { icon: "door", ..row(t("rp.garage.store"), "", act("rp_vehicle_store", id.clone(), false, tf("rp.garage.stored", &[&v.name]))) });
+                    // The police's list of stolen cars (server `police/tablet.rs`): put on it, taken off.
+                    let report = |on: &str| id.iter().cloned().chain([("on", on.to_owned())]).collect::<Vec<_>>();
+                    out.push(Row { icon: "alert", rule_above: true, ..row(t("rp.garage.stolen"), "", act("rp_vehicle_stolen", report("1"), true, t("rp.garage.stolen.done").to_owned())) });
+                    out.push(Row { icon: "check", ..row(t("rp.garage.found"), "", act("rp_vehicle_stolen", report("0"), false, t("rp.garage.found.done").to_owned())) });
                 }
             }
             out
         }
         Page::Places => {
-            let mut list: Vec<&linkomods::RpPlace> = rp.places.iter().collect();
-            let order = |k: &str| PLACE_KINDS.iter().position(|x| *x == k).unwrap_or(PLACE_KINDS.len());
-            let mut kinds: Vec<&str> = Vec::new();
-            for p in &list {
-                if !kinds.contains(&p.kind.as_str()) {
-                    kinds.push(&p.kind);
+            // Under each kind's words (several of the server's kinds may share them).
+            let mut list: Vec<(String, &linkomods::RpPlace)> = rp.places.iter().map(|p| (place_kind(p), p)).collect();
+            let known: Vec<String> = PLACE_KINDS.iter().map(|k| t(&format!("rp.place.{k}")).to_owned()).collect();
+            let order = |word: &str| known.iter().position(|x| *x == word).unwrap_or(known.len());
+            let mut words: Vec<String> = Vec::new();
+            for (word, _) in &list {
+                if !words.contains(word) {
+                    words.push(word.clone());
                 }
             }
             // Known kinds in F10's order, the others as they first came; in each, the nearest first.
-            list.sort_by_key(|p| (order(&p.kind), kinds.iter().position(|k| *k == p.kind), p.dist_m.unwrap_or(i64::MAX)));
+            list.sort_by_key(|(word, p)| (order(word), words.iter().position(|w| w == word), p.dist_m.unwrap_or(i64::MAX)));
             let mut out = Vec::new();
-            let mut last = None;
-            for p in list {
-                let head = (last != Some(p.kind.as_str())).then(|| place_kind(p));
-                last = Some(p.kind.as_str());
+            let mut last = String::new();
+            for (word, p) in list {
+                let head = (last != word).then(|| word.clone());
+                last = word;
                 let dist = p.dist_m.map_or_else(String::new, |d| tf("rp.give.dist", &[&d]));
                 out.push(Row {
                     icon: "pin",
@@ -3376,6 +3463,12 @@ fn exam_start(e: &linkomods::RpExam) -> Row {
     }
 }
 
+/// A passport's number as typed (spaces and all): six digits, or why not.
+fn passport_number(text: &str) -> Result<String, String> {
+    let number: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if number.len() == 6 && number.bytes().all(|b| b.is_ascii_digit()) { Ok(number) } else { Err(t("rp.write.bad_passport").to_owned()) }
+}
+
 /// What [`Kind::WriteSend`] sends: the order and its keys, and what to say when done; or why not.
 fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static str, String)>, String), String> {
     let text = capital(typed);
@@ -3431,11 +3524,12 @@ fn write_order(w: &Write, typed: &str) -> Result<(&'static str, Vec<(&'static st
             ("rp_faction_apply", keys, tf("rp.apply.sent", &[title]))
         }
         Write::Reject { id, name } => ("rp_application_reject", vec![("id", id.clone()), ("reason", text)], tf("rp.apply.rejected", &[name])),
+        Write::HouseKey { id } => {
+            let number = passport_number(&text)?;
+            ("rp_property_key_give", vec![("id", id.clone()), ("passport", number)], t("admin.done").to_owned())
+        }
         Write::Hire { id, role } => {
-            let number: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-            if number.len() != 6 || !number.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(t("rp.write.bad_passport").to_owned());
-            }
+            let number = passport_number(&text)?;
             let done = tf("rp.biz.hired", &[&super::rp::passport_text(&number)]);
             ("rp_biz_hire", vec![("id", id.clone()), ("passport", number), ("role", (*role).to_owned())], done)
         }
@@ -3495,6 +3589,8 @@ fn title(page: Page) -> &'static str {
         Page::Suspects | Page::Case => "rp.case.list",
         Page::Police(_) => "rp.tablet",
         Page::Dept(view) => view.title(),
+        Page::House(view) => view.title(),
+        Page::Employer => "rp.employer",
         Page::CarShop => "rp.car_shop",
         Page::Progress => "rp.work",
         Page::Orders => "rp.orders",
@@ -3569,6 +3665,10 @@ pub(in crate::settings) fn asked_page(s: &mut State, lobby: Option<&Lobby>) -> O
         "car_shop" => Some(Page::CarShop),
         "biz" => Some(Page::Business),
         "police" => Some(Page::Police(police::View::Home)),
+        // At one's own property (the online mod's `open_id`: which).
+        "property" => Some(house::opened(&mut s.menu.look.player, rp)),
+        "court" => Some(Page::Court),
+        "employer" => Some(Page::Employer),
         _ => None,
     }
 }
@@ -3662,6 +3762,10 @@ fn back(s: &mut State) {
             let page = view.back(m.dept_pick.as_ref());
             go(m, page);
         }
+        Page::House(view) => {
+            let page = view.back(m);
+            go(m, page);
+        }
         Page::Complaint | Page::ComplaintNew | Page::ComplaintStats => go(m, Page::Complaints),
         Page::CityBudget | Page::CityLaws | Page::CityLaw | Page::CityRule | Page::CourtCase | Page::CourtVerdict | Page::CourtForm => gov::back(m),
         _ => go(m, Page::Main),
@@ -3750,6 +3854,8 @@ fn page_ask(m: &Menu, page: Page) -> Option<(&'static str, Vec<(&'static str, St
         Page::CarShop => ("rp_car_shop", Vec::new()),
         Page::Garage => ("rp_vehicles", Vec::new()),
         Page::Property => ("rp_properties", Vec::new()),
+        // The server's page of it: in and out, the storage, the keys.
+        Page::Owned | Page::House(house::View::Home) => ("rp_property_open", vec![("id", m.house_id.clone())]),
         // The experience at each job (its level on the job's row), the orders of the one under
         // way, and one's cars to have towed.
         Page::Job | Page::Progress => ("rp_work", Vec::new()),
@@ -3790,6 +3896,7 @@ fn follow_up(m: &Menu, cmd: &str) -> Option<(&'static str, Vec<(&'static str, St
         "rp_biz_buy" | "rp_goods_buy" => ("rp_biz", if m.biz_id.is_empty() { Vec::new() } else { vec![("id", m.biz_id.clone())] }),
         "rp_biz_sell" | "rp_biz_quit" => ("rp_biz_list", Vec::new()),
         "rp_supply_take" | "rp_supply_drop" => ("rp_supply_orders", Vec::new()),
+        "rp_property_stash_put" | "rp_property_stash_take" => ("rp_property_open", vec![("id", m.house_id.clone())]),
         _ => return None,
     })
 }
@@ -3880,6 +3987,9 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
                         "rp_biz_rob" => "rp.confirm_rob",
                         "rp_gang_kick" | "rp_gang_rank" | "rp_gang_leave" | "rp_gang_disband" | "rp_war_declare" | "rp_heist_surrender" | "rp_wanted_clear" => crime::confirm(cmd),
                         "rp_exam_start" | "rp_bail_pay" => "rp.confirm",
+                        "rp_job_quit" => "rp.confirm_quit",
+                        // Nothing is paid for these.
+                        "rp_property_key_take" | "rp_vehicle_stolen" => "rp.gov.confirm",
                         _ => gov::confirm(cmd).unwrap_or("rp.confirm"),
                     })
                     .to_owned(),
@@ -3938,7 +4048,25 @@ fn choose(s: &mut State, kind: Kind, a: &Account) {
             m.property_pick = Some(p);
             go(m, Page::PropertyOne);
         }
+        Kind::Employer { what, job, ask } => {
+            let again = m.rp_confirm.as_ref().is_some_and(|(k, at)| at.elapsed() < PAY_AGAIN && *k == Kind::Employer { what: what.clone(), job: job.clone(), ask: ask.clone() });
+            if !ask.is_empty() && !again {
+                s.menu.note = Some(ask.clone());
+                m.rp_confirm = Some((Kind::Employer { what, job, ask }, Instant::now()));
+                return;
+            }
+            m.rp_confirm = None;
+            s.menu.note = Some(match linkomods::multi_command("rp_employer_do", &[("do", &what), ("job", &job)]) {
+                Ok(id) => rp_sent(m, id, "rp_employer_do", t("admin.done").to_owned()),
+                Err(e) => e,
+            });
+        }
+        Kind::HouseThing(id) => {
+            m.house_thing = id;
+            go(m, Page::House(house::View::Thing));
+        }
         Kind::OwnedPick(o) => {
+            m.house_id = o.id.clone();
             m.owned_pick = Some(o);
             go(m, Page::Owned);
         }
@@ -4367,14 +4495,23 @@ fn order(cmd: &'static str, uid: &str, arg: &'static str, text: &str, title: Str
     AdminDo { cmd, uid: uid.to_owned(), arg, text: text.to_owned(), title }
 }
 
-/// The actions on a player: to them, a warning, muting (or unmuting), kicking, banning.
-fn actions(uid: &str, name: &str, muted: bool) -> Vec<Row> {
+/// «Поднять» for a player, on an RP server (the order is its characters': up at once from a
+/// knock-out, healed, no hospital and no bill).
+fn revive_row(uid: &str, name: &str) -> Row {
+    let title = larp_core::i18n::format("admin.do.revive", &[&name]);
+    Row { icon: "cross", ..row(title.clone(), "", Kind::AdminOrder(order("revive", uid, "", "", title), false)) }
+}
+
+/// The actions on a player: to them, raising them (`rp`: on an RP server), a warning, muting (or
+/// unmuting), kicking, banning.
+fn actions(uid: &str, name: &str, muted: bool, rp: bool) -> Vec<Row> {
     let f = |key: &str| larp_core::i18n::format(key, &[&name]);
     let warn_text = t("admin.warn.text");
-    let mut out = vec![
-        Row { icon: "pin", ..row(f("admin.do.goto"), "", Kind::AdminOrder(order("goto", uid, "", "", f("admin.do.goto")), false)) },
-        Row { icon: "alert", ..row(f("admin.do.warn"), "", Kind::AdminOrder(order("warn", uid, "", warn_text, f("admin.do.warn")), false)) },
-    ];
+    let mut out = vec![Row { icon: "pin", ..row(f("admin.do.goto"), "", Kind::AdminOrder(order("goto", uid, "", "", f("admin.do.goto")), false)) }];
+    if rp {
+        out.push(revive_row(uid, name));
+    }
+    out.push(Row { icon: "alert", ..row(f("admin.do.warn"), "", Kind::AdminOrder(order("warn", uid, "", warn_text, f("admin.do.warn")), false)) });
     if muted {
         out.push(Row { icon: "chat", ..row(f("admin.do.unmute"), "", Kind::AdminOrder(order("unmute", uid, "", "", f("admin.do.unmute")), false)) });
     } else {
@@ -4433,7 +4570,7 @@ fn admin_rows(m: &Menu, lobby: &Lobby) -> Vec<Row> {
                 out.push(Row { dim: true, ..row(t("admin.not_in_lobby"), "", Kind::Info) });
                 return out;
             }
-            out.extend(actions(uid, name, pl.is_some_and(|pl| pl.muted)));
+            out.extend(actions(uid, name, pl.is_some_and(|pl| pl.muted), lobby.rp.is_some()));
             out
         }
         Page::AdminReports => {
@@ -4465,6 +4602,9 @@ fn admin_rows(m: &Menu, lobby: &Lobby) -> Vec<Row> {
             if !r.about_uid.is_empty() {
                 let f = |key: &str| larp_core::i18n::format(key, &[&r.about]);
                 out.push(Row { icon: "pin", ..row(f("admin.do.goto"), "", Kind::AdminOrder(order("goto", &r.about_uid, "", "", f("admin.do.goto")), false)) });
+                if lobby.rp.is_some() {
+                    out.push(revive_row(&r.about_uid, &r.about));
+                }
                 let mute = format!("{} · {}", f("admin.do.mute"), t("admin.for.30m"));
                 out.push(Row { icon: "chat", ..row(mute.clone(), "", Kind::AdminOrder(order("mute", &r.about_uid, "30m", "", mute), false)) });
                 out.push(Row { icon: "logout", ..row(f("admin.do.kick"), "", Kind::AdminOrder(order("kick", &r.about_uid, "", "", f("admin.do.kick")), true)) });
@@ -7129,6 +7269,9 @@ mod tests {
             assert_eq!(matches!(r.kind, Kind::RpAct { cost: true, .. }), at == 1, "{at}");
         }
         assert!(list(&s, &l).iter().any(|r| matches!(&r.kind, Kind::RpAct { cmd: "rp_mark", keys, .. } if keys[0].1 == "vehicle")));
+        // The one out may be said stolen, and found again.
+        let said: Vec<String> = list(&s, &l).iter().filter_map(|r| if let Kind::RpAct { cmd: "rp_vehicle_stolen", keys, .. } = &r.kind { Some(keys[1].1.clone()) } else { None }).collect();
+        assert_eq!(said, ["1", "0"]);
         assert_eq!(back_page(&mut s), Page::Garage);
         // The RP map: known kinds first in F10's order, the nearest first; others by their title.
         go(&mut s.menu.look.player, Page::Places);
@@ -7154,6 +7297,173 @@ mod tests {
             go(&mut s.menu.look.player, page);
             assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{page:?}");
         }
+    }
+
+    /// The server's page of one's own property (`house.rs`, the part `property`), as the online mod
+    /// writes it after its own `property=1`: the property still counts as sold here, and the page
+    /// has what the server offers, its storage and its keys.
+    #[test]
+    fn ones_own_property_has_its_page_its_storage_and_its_keys() {
+        let _g = crate::settings::test_globals();
+        let status = |owner: &str, actions: &str| {
+            linkomods::tests_parse(&format!(
+                "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\nopen=property\nopen_seq=2\nopen_id=house_d\nproperty=1\ngarage=1\nproperty_tax_days_max=14\n\
+                 property=house_d\nproperty_name=Дом = у моря\nproperty_ptype=house\nproperty_owner={owner}\nproperty_owner_name=Иван Петров\nproperty_keys=1\nproperty_keys_max=5\nproperty_stash=2\n\
+                 {actions}[rp_property_key]\nname=Ольга Сидорова\npassport=222222\n\
+                 [rp_property_stash]\ncarry=10\nhave=8\nid=lockpick\nn=5\ntitle=Отмычка\n"
+            ))
+        };
+        let action = |id: &str, on: &str| format!("[rp_property_action]\nid={id}\non={on}\nop=x\ntitle=Своё\n");
+        let all: String = [("enter", "0"), ("home", "0"), ("stash", "1"), ("garage", "1"), ("keys", "1"), ("tax", "1"), ("sell", "0"), ("sauna", "1")].iter().map(|(i, on)| action(i, on)).collect();
+        let mut l = status("1", &all);
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        let list = |s: &State, l: &Lobby| rows(&s.menu.look.player, l, &a);
+        let sent = |rows: &[Row], what: &str| rows.iter().find_map(|r| match &r.kind { Kind::RpAct { cmd, keys, cost, .. } if *cmd == what => Some((keys.clone(), *cost)), _ => None });
+        {
+            let rp = l.rp.as_mut().unwrap();
+            assert!(rp.property, "the id under the same key is not «no property here»");
+            assert_eq!((rp.house.id(), rp.house.key("property_name"), rp.property_tax_days_max), ("house_d", "Дом = у моря", Some(14)));
+            rp.owned = vec![linkomods::RpOwned { id: "house_d".into(), name: "Дом".into(), kind: "house".into(), tax_day: Some(200), tax_left_s: Some(90_000), tax_due: Some(0), sell_price: Some(9_000) }];
+        }
+        // E at it: its own page, asked for from the server.
+        s.menu.look.player.open_seen = Some(1);
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Owned));
+        go(&mut s.menu.look.player, Page::Owned);
+        assert_eq!(page_ask(&s.menu.look.player, Page::Owned), Some(("rp_property_open", vec![("id", "house_d".to_owned())])));
+        let now = list(&s, &l);
+        assert_eq!(sent(&now, "rp_property_enter"), Some((vec![("id", "house_d".to_owned())], false)));
+        assert_eq!(sent(&now, "rp_property_home"), Some((vec![("id", "house_d".to_owned())], false)));
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::House(house::View::Stash)) && r.value == "2"));
+        assert!(now.iter().any(|r| r.kind == Kind::Go(Page::House(house::View::Keys)) && r.value == tf("rp.garage.slots_value", &[&1, &5])));
+        assert!(now.iter().any(|r| r.label == "Своё" && r.kind == Kind::Info), "a newer server's action is said");
+        // Things in the storage: not sold, and why.
+        let sell = now.iter().find(|r| r.label == t("rp.property.sell")).unwrap();
+        assert!(sell.dim && sell.kind == Kind::Info && sell.reason.as_deref() == Some(t("rp.house.sell_stash")));
+        // The storage: one or all that one has; out, no more than one can carry (10, 8 on one).
+        go(&mut s.menu.look.player, Page::House(house::View::Stash));
+        assert!(matches!(&list(&s, &l)[0], r if r.label == "Отмычка" && r.value == "5" && r.kind == Kind::HouseThing("lockpick".into())));
+        s.menu.look.player.house_thing = "lockpick".into();
+        go(&mut s.menu.look.player, Page::House(house::View::Thing));
+        let moved: Vec<(&str, String)> = list(&s, &l).iter().filter_map(|r| match &r.kind { Kind::RpAct { cmd, keys, .. } => Some((*cmd, keys.iter().find(|k| k.0 == "n").unwrap().1.clone())), _ => None }).collect();
+        assert_eq!(moved, vec![("rp_property_stash_put", "1".into()), ("rp_property_stash_put", "8".into()), ("rp_property_stash_take", "1".into()), ("rp_property_stash_take", "2".into())]);
+        assert_eq!(back_page(&mut s), Page::House(house::View::Stash));
+        assert_eq!(back_page(&mut s), Page::Owned);
+        // The keys: taken back (pressed twice), given by the passport's number.
+        go(&mut s.menu.look.player, Page::House(house::View::Keys));
+        let now = list(&s, &l);
+        assert_eq!(sent(&now, "rp_property_key_take"), Some((vec![("id", "house_d".to_owned()), ("passport", "222222".to_owned())], true)));
+        let give = Write::HouseKey { id: "house_d".into() };
+        assert!(now.iter().any(|r| r.kind == Kind::WriteTo(give.clone())));
+        let (cmd, keys, _) = write_order(&give, "333 333").unwrap();
+        assert_eq!((cmd, keys), ("rp_property_key_give", vec![("id", "house_d".to_owned()), ("passport", "333333".to_owned())]));
+        assert_eq!(write_order(&give, "3333").unwrap_err(), t("rp.write.bad_passport"));
+        // With only a key: a page of its own, the key given back, no tax and no sale.
+        l = status("0", &[action("home", "1"), action("key_back", "1")].concat());
+        s.menu.look.player.open_seen = Some(1);
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::House(house::View::Home)));
+        go(&mut s.menu.look.player, Page::House(house::View::Home));
+        let now = list(&s, &l);
+        assert!(now.iter().any(|r| r.label == t("rp.house.owner") && r.value == "Иван Петров"));
+        assert!(now.iter().any(|r| r.label == t("rp.house.home_here") && r.kind == Kind::Info));
+        assert_eq!(sent(&now, "rp_property_key_take"), Some((vec![("id", "house_d".to_owned())], true)));
+        assert!(sent(&now, "rp_property_sell").is_none() && sent(&now, "rp_property_tax").is_none());
+        for v in [house::View::Home, house::View::Stash, house::View::Thing, house::View::Keys] {
+            go(&mut s.menu.look.player, Page::House(v));
+            assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some(), "{v:?}");
+        }
+        // Another property's page is not this one's.
+        s.menu.look.player.house_id = "flat_7".into();
+        assert_eq!(list(&s, &l)[0].label, t("rp.house.none"));
+    }
+
+    /// An employer's window as the contract's keys give it: the buttons the server's, what cannot be
+    /// pressed with the server's reason, a question asked first in its words; where one is hired on
+    /// «Работа», only with a server that has employers.
+    #[test]
+    fn an_employers_window_is_drawn_from_the_servers_buttons() {
+        let _g = crate::settings::test_globals();
+        let mut l = linkomods::tests_parse(
+            "state=connected\n[account]\nserver=RP\n[rp]\npassport=123456\nopen=employer\nopen_seq=5\nopen_id=bus_salton\njob_hired=courier\njob_hired_title=Курьер\n\
+             [rp_employer]\nid=bus_salton\nplace=Автобусный парк, Салтон\njob=bus\ntitle=Водитель автобуса\nboss=Диспетчер автопарка\nabout=Везёте людей по маршруту.\npay=$45 за остановку = больше ночью\n\
+             hour_max=6000\nlevel=2\nbonus_pct=10\nvehicle=Автобус\nhired=0\nother_title=Курьер\non_shift=0\n\
+             [rp_employer_need]\nid=licence\ntitle=Права на машину\nok=0\nhint=Мэрия Вайс-Бич\n[rp_employer_need]\nid=age\ntitle=18 лет\nok=1\n\
+             [rp_employer_button]\ndo=hire\ntitle=Устроиться\non=0\nwhy=Сначала увольтесь с работы «Курьер».\n[rp_employer_button]\ndo=quit\ntitle=Уволиться\non=1\nconfirm=Уволиться с работы «Курьер»?\n",
+        );
+        let a = l.account.clone().unwrap();
+        let mut s = opened();
+        s.menu.look.player.open_seen = Some(4);
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Employer));
+        go(&mut s.menu.look.player, Page::Employer);
+        let now = rows(&s.menu.look.player, &l, &a);
+        let by = |label: &str| now.iter().find(|r| r.label == label).unwrap_or_else(|| panic!("{label}"));
+        assert_eq!(by(t("rp.employer.pay")).value, "$45 за остановку = больше ночью");
+        assert_eq!(by(t("rp.job.hired")).value, "Курьер");
+        assert_eq!((by("Права на машину").sub.as_str(), by("Права на машину").value_tone), ("Мэрия Вайс-Бич", Some(BAD)));
+        assert_eq!(by("18 лет").value_tone, Some(OK));
+        let hire = by("Устроиться");
+        assert!(hire.dim && hire.kind == Kind::Info && hire.reason.as_deref() == Some("Сначала увольтесь с работы «Курьер»."));
+        let quit = by("Уволиться").kind.clone();
+        assert_eq!(quit, Kind::Employer { what: "quit".into(), job: "bus".into(), ask: "Уволиться с работы «Курьер»?".into() });
+        choose(&mut s, quit.clone(), &a);
+        assert_eq!(s.menu.note.as_deref(), Some("Уволиться с работы «Курьер»?"), "asked first, in the server's words");
+        assert!(matches!(&s.menu.look.player.rp_confirm, Some((k, _)) if *k == quit));
+        assert!(paint_with_hits(&picture(&s, &l, &a), 1920, 1080).is_some());
+        // «Работа»: hired, «Уволиться», on a shift «Другая точка».
+        let has = |s: &State, l: &Lobby, what: &str| rows(&s.menu.look.player, l, &a).iter().any(|r| matches!(r.kind, Kind::RpAct { cmd, .. } if cmd == what));
+        go(&mut s.menu.look.player, Page::Job);
+        assert!(has(&s, &l, "rp_job_quit") && !has(&s, &l, "rp_job_skip"));
+        l.rp.as_mut().unwrap().job.active = true;
+        assert!(has(&s, &l, "rp_job_quit") && has(&s, &l, "rp_job_skip"));
+        l.rp.as_mut().unwrap().job_hired.clear();
+        assert!(!has(&s, &l, "rp_job_quit") && !has(&s, &l, "rp_job_skip"), "a server without employers");
+    }
+
+    /// The RP server's own words (the kinds of its `places`, the reasons of its `money_log`, as its
+    /// tests send them) are said in the player's, never as they are.
+    #[test]
+    fn the_servers_place_kinds_and_money_reasons_are_said_in_words() {
+        let _g = crate::settings::test_globals();
+        for kind in "apply atm bank builder bus business call collector courier court courthouse dealer electrician event exam exit farmer fire fire_station fisher fleet garbage guide home hospital jail \
+                     license lumberjack marina mechanic news pawn pilot police police_dock police_parking property raid ranger_station shack spawn taxi trucker".split_whitespace() {
+            assert_ne!(place_kind(&linkomods::RpPlace { kind: kind.into(), ..Default::default() }), kind);
+        }
+        let titled = linkomods::RpPlace { kind: "smuggle".into(), kind_title: "Контрабандисты".into(), ..Default::default() };
+        assert_eq!(place_kind(&titled), "Контрабандисты", "the server's title for a kind F10 does not know");
+        for reason in "ad ad_cut ad_refund bail_pay beat benefit black_market bonus burgled business business_deposit business_seized business_sell business_wage business_withdraw call compensation court_award \
+                       deposit election ems ems_bonus event exam fine fine_refund fire gang_create gang_deposit gang_fund gang_withdraw give goods goods_city gov_fee gov_refund heal hospital house_alarm \
+                       income_tax job lawyer lawyer_reduce launder license loan loan_pay lock market_tip mechanic news_pay property property_sell property_seized property_tax rent revive reward robbery \
+                       salary savings savings_back savings_interest spent start supply taxi tip tow transfer vehicle withdraw".split_whitespace() {
+            let (what, _) = log_words(&linkomods::RpLog { reason: reason.into(), delta: -5, ..Default::default() });
+            assert_ne!(what, tf("rp.log.other", &[&reason]), "{reason}");
+        }
+    }
+
+    /// «Поднять» is the RP server's order (its characters'): on a player's page and a report's
+    /// there, not on a server without characters.
+    #[test]
+    fn the_admin_raises_a_player_on_an_rp_server_only() {
+        let _g = crate::settings::test_globals();
+        let status = |rp: &str| {
+            linkomods::tests_parse(&format!(
+                "state=connected\n[account]\naccount_role=admin\n[admin]\nplayers_at=1797000000\nreports_open=1\n[admin_player]\nuid=u7\nname=Иван\n[admin_report]\nid=4\nfrom=Пётр\nabout=Анна\nabout_uid=u8\ntext=лежит\n{rp}"
+            ))
+        };
+        let raised = |l: &Lobby, page: Page| {
+            let mut s = opened();
+            let m = &mut s.menu.look.player;
+            m.admin_player = Some(("u7".into(), "Иван".into()));
+            m.report = Some("4".into());
+            go(m, page);
+            rows(m, l, &l.account.clone().unwrap()).into_iter().find_map(|r| match r.kind {
+                Kind::AdminOrder(o, confirm) if o.cmd == "revive" => Some((o.uid, o.arg, o.text, confirm)),
+                _ => None,
+            })
+        };
+        let (rp, free) = (status("[rp]\npassport=123456\n"), status(""));
+        assert_eq!(raised(&rp, Page::AdminPlayer), Some(("u7".into(), "", String::new(), false)));
+        assert_eq!(raised(&rp, Page::AdminReport), Some(("u8".into(), "", String::new(), false)));
+        assert_eq!((raised(&free, Page::AdminPlayer), raised(&free, Page::AdminReport)), (None, None));
     }
 
     #[test]
@@ -7521,6 +7831,9 @@ mod tests {
         l.rp.as_mut().unwrap().open_seq = 60;
         l.rp.as_mut().unwrap().open = "police".into();
         assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Police(police::View::Home)), "the tablet's key in the mod");
+        l.rp.as_mut().unwrap().open_seq = 61;
+        l.rp.as_mut().unwrap().open = "court".into();
+        assert_eq!(asked_page(&mut s, Some(&l)), Some(Page::Court));
         l.rp.as_mut().unwrap().open_seq = 7;
         l.rp.as_mut().unwrap().open = "casino".into();
         assert_eq!(asked_page(&mut s, Some(&l)), None, "a menu F10 does not have");

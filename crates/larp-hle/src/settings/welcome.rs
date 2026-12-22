@@ -227,6 +227,9 @@ fn refusal(why: &str, a: Option<&Account>) -> String {
         "pay_first" => t("welcome.refused.pay_first").to_owned(),
         "busy" => t("welcome.refused.busy").to_owned(),
         "not_read" => t("welcome.refused.not_read").to_owned(),
+        // An RP server keeps no story hero's look: no base chosen, or an online mod too old to
+        // send the base worn (the launcher brings the new one).
+        "story_look" => t("welcome.refused.story_look").to_owned(),
         other => tf("welcome.refused.other", &[&other]),
     }
 }
@@ -542,6 +545,9 @@ mod tests {
         assert!(asked.is_none());
         let mut asked = Some((8, "character_save"));
         assert_eq!(answer(Some(&lobby("8:error:pay_first", "")), &mut asked).as_deref(), Some(t("welcome.refused.pay_first")));
+        // A story hero's look on an RP server: what to do, not the code.
+        let mut asked = Some((9, "character_save"));
+        assert_eq!(answer(Some(&lobby("9:ok", "9:character_save:error:story_look")), &mut asked).as_deref(), Some(t("welcome.refused.story_look")));
         let mut asked = Some((9, "character_save"));
         assert_eq!(answer(Some(&lobby("9:ok", "9:character_save:ok")), &mut asked).as_deref(), Some(t("welcome.answer.saved")));
     }

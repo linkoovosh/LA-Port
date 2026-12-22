@@ -468,6 +468,14 @@ pub(in crate::settings) struct Rp {
     /// (`garage_slots`, `garage_used`) and the dealer's cars (`[rp_car]`, from `car_shop`).
     pub(in crate::settings) open: String,
     pub(in crate::settings) open_seq: u64,
+    /// The id of the place that page was opened at (a property's, a business's).
+    pub(in crate::settings) open_id: String,
+    /// One's own property's page (server `house.rs`).
+    pub(in crate::settings) house: RpHouse,
+    /// The employer's window, and the job one is hired at (none: `job_hired` empty).
+    pub(in crate::settings) employer: RpEmployer,
+    pub(in crate::settings) job_hired: String,
+    pub(in crate::settings) job_hired_title: String,
     /// LinkoArts (the police's tools, 15 Dec 2026): the tablet of the police on duty.
     pub(in crate::settings) tablet: RpTablet,
     /// LinkoArts (the police's departments, 15 Dec 2026): the parts `zone` and `department`.
@@ -1131,6 +1139,9 @@ pub(in crate::settings) struct RpExamAnswer {
 pub(in crate::settings) struct RpDuty {
     pub(in crate::settings) unit: String,
     pub(in crate::settings) unit_title: String,
+    /// The point of the round walked now (`beat_name`), and how many were.
+    pub(in crate::settings) beat: String,
+    pub(in crate::settings) beat_n: i64,
     pub(in crate::settings) units: Vec<RpUnit>,
     pub(in crate::settings) calls: Vec<RpCall>,
     pub(in crate::settings) fleet: Vec<RpFleet>,
@@ -1301,6 +1312,55 @@ impl RpDept {
     }
 
     /// The rows of the section `name` (`rp_fleet_car`), in the file's order.
+    pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
+        self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
+    }
+}
+
+/// The employer's window (`[rp_employer]`, a job; `[rp_employer_need]`, `[rp_employer_button]`):
+/// its sections in the file's order, each a row of keys, read by name (`look::player::employer`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpEmployer {
+    pub(in crate::settings) rows: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl RpEmployer {
+    pub(in crate::settings) const SECTIONS: [&'static str; 3] = ["rp_employer", "rp_employer_need", "rp_employer_button"];
+
+    /// The rows of the section `name` (`rp_employer_need`), in the file's order.
+    pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
+        self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
+    }
+}
+
+/// One's own property's page (the part `property` of the server's `rp_panel`, `house.rs`): the keys
+/// of `[rp]` that are its (`property`, its id, and `property_*`) and the sections
+/// [`RpHouse::SECTIONS`] in the file's order, each a row of keys. Read by name
+/// (`look::player::house`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::settings) struct RpHouse {
+    pub(in crate::settings) keys: Vec<(String, String)>,
+    pub(in crate::settings) rows: Vec<(String, Vec<(String, String)>)>,
+}
+
+impl RpHouse {
+    pub(in crate::settings) const SECTIONS: [&'static str; 3] = ["rp_property_action", "rp_property_key", "rp_property_stash"];
+
+    /// The key's value, empty when the server sent none.
+    pub(in crate::settings) fn key(&self, k: &str) -> &str {
+        self.keys.iter().rev().find(|(name, _)| name == k).map_or("", |(_, v)| v.as_str())
+    }
+
+    pub(in crate::settings) fn num(&self, k: &str) -> i64 {
+        self.key(k).parse().unwrap_or(0)
+    }
+
+    /// The property the page is of, empty for none.
+    pub(in crate::settings) fn id(&self) -> &str {
+        self.key("property")
+    }
+
+    /// The rows of the section `name` (`rp_property_key`), in the file's order.
     pub(in crate::settings) fn section<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a [(String, String)]> + 'a {
         self.rows.iter().filter(move |(n, _)| n == name).map(|(_, row)| row.as_slice())
     }
@@ -2409,6 +2469,18 @@ fn parse_lobby(text: &str) -> Lobby {
                 section = "rp_tablet";
                 continue;
             }
+            _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpEmployer::SECTIONS.contains(&name)) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).employer.rows.push((name, Vec::new()));
+                section = "rp_employers";
+                continue;
+            }
+            _ if line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).is_some_and(|name| RpHouse::SECTIONS.contains(&name)) => {
+                let name = line[1..line.len() - 1].to_owned();
+                lobby.rp.get_or_insert_with(Rp::default).house.rows.push((name, Vec::new()));
+                section = "rp_house";
+                continue;
+            }
             _ if line.starts_with("[rp_complaint") && line.ends_with(']') => {
                 let name = line[1..line.len() - 1].to_owned();
                 lobby.rp.get_or_insert_with(Rp::default).complaint_sections.push((name, Vec::new()));
@@ -2669,6 +2741,8 @@ fn parse_lobby(text: &str) -> Lobby {
                     "cuffed" => r.faction.cuffed = v == "1",
                     "unit" => r.service.unit = v,
                     "unit_title" => r.service.unit_title = whole(),
+                    "beat_name" => r.service.beat = whole(),
+                    "beat_n" => r.service.beat_n = number(&v).unwrap_or(0),
                     "fire_id" => r.service.fire_id = v,
                     "fire_name" => r.service.fire_name = whole(),
                     "fire_hp" => r.service.fire_hp = number(&v),
@@ -2700,8 +2774,20 @@ fn parse_lobby(text: &str) -> Lobby {
                     "job_route_stop" => r.job.route_stop = int(&v),
                     "job_route_stops" => r.job.route_stops = int(&v),
                     "job_vehicle" => r.job.vehicle = whole(),
-                    "property" => r.property = v == "1",
+                    "job_hired" => r.job_hired = v,
+                    "job_hired_title" => r.job_hired_title = whole(),
+                    // `1`: the server sells property (the mod's own key); then, once one's own is
+                    // opened, the server's part `property` with its id under the same name.
+                    "property" => match v.as_str() {
+                        "" | "0" => r.property = false,
+                        "1" => r.property = true,
+                        _ => {
+                            r.property = true;
+                            r.house.keys.push((k.to_owned(), v));
+                        }
+                    },
                     "property_tax_days_max" => r.property_tax_days_max = number(&v),
+                    _ if k.starts_with("property_") => r.house.keys.push((k.to_owned(), whole())),
                     "garage" => r.garage = v == "1",
                     "election" => r.election.stage = v,
                     "election_left_s" => r.election.left_s = number(&v),
@@ -2748,6 +2834,7 @@ fn parse_lobby(text: &str) -> Lobby {
                     "lawyer" => r.lawyer = v == "1",
                     "open" => r.open = v,
                     "open_seq" => r.open_seq = v.parse().unwrap_or(0),
+                    "open_id" => r.open_id = v,
                     _ if RpCrime::is_key(k) => r.crime.keys.push((k.to_owned(), v)),
                     "garage_slots" => r.garage_slots = number(&v),
                     "garage_used" => r.garage_used = number(&v),
@@ -2781,6 +2868,17 @@ fn parse_lobby(text: &str) -> Lobby {
                 let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
                 if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.dept.rows.last_mut()) {
                     row.push((k.to_owned(), whole));
+                }
+            }
+            ("rp_employers", _) => {
+                let whole = raw.trim_start().split_once('=').map_or(String::new(), |(_, t)| t.trim().to_owned());
+                if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.employer.rows.last_mut()) {
+                    row.push((k.to_owned(), whole));
+                }
+            }
+            ("rp_house", _) => {
+                if let Some((_, row)) = lobby.rp.as_mut().and_then(|r| r.house.rows.last_mut()) {
+                    row.push((k.to_owned(), v));
                 }
             }
             ("rp_tablet", _) => {
