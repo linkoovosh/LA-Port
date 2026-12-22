@@ -887,6 +887,22 @@ mod tests {
     use super::split_args;
 
     #[test]
+    fn the_search_passes_over_a_folder_with_the_exe_alone() {
+        let root = std::env::temp_dir().join(format!("linko-find-{}", std::process::id()));
+        let lone = root.join("a-copy");
+        let game = root.join("b-games").join("Game");
+        std::fs::create_dir_all(&lone).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(lone.join(super::EXE_NAME), "x").unwrap();
+        assert_eq!(super::find_game_in(&root, 3), None);
+        for name in super::REQUIRED {
+            std::fs::write(game.join(name), "x").unwrap();
+        }
+        assert_eq!(super::find_game_in(&root, 3), Some(game.clone()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn the_games_version_is_its_configs_identity() {
         let config = "<?xml version=\"1.0\"?>\n<Game configVersion=\"1\">\n  <Identity Name=\"RockstarGamesInc.28872443D20A7\" Publisher=\"CN=3164F9C2\" Version=\"1.0.2.1\" />\n</Game>";
         assert_eq!(super::version_in_config(config).as_deref(), Some("1.0.2.1"));
@@ -1522,10 +1538,11 @@ fn normalize_dir(s: &str) -> PathBuf {
     }
 }
 
-/// The folder holding the game's exe: `dir` itself or a folder under it, at
-/// most `depth` levels down.
+/// The folder holding the whole game (every [`REQUIRED`] file): `dir` itself or a folder under
+/// it, at most `depth` levels down. A folder with the exe alone (a copy of the program kept
+/// apart, as a player of 22 Dec 2026 had on the desktop) is passed over and the walk goes on.
 fn find_game_in(dir: &Path, depth: u32) -> Option<PathBuf> {
-    if dir.join(EXE_NAME).is_file() {
+    if game_files_ok(dir) {
         return Some(dir.to_path_buf());
     }
     if depth == 0 || find_stopped() {
