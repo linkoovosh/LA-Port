@@ -750,6 +750,49 @@ fn the_shipped_online_base_opens_as_a_profile_the_title_reads() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The RP server's base the package ships (`linkoarts/rp-base`): a player's `rp` profile on an
+/// older base takes it whole and keeps its own game settings; the profile then opens, and the
+/// single player's saves beside it stay byte for byte.
+#[cfg(test)]
+#[test]
+fn an_rp_profile_on_the_old_base_moves_to_the_shipped_finished_game() {
+    const CONFIG: &str = "00000000-0000-0000-0000-00007952987a";
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../linkoarts");
+    let version = |dir: &Path| std::fs::read_to_string(dir.join(BASE_VERSION)).unwrap().trim().to_owned();
+    let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("larp-shipped-rp-{}-{unique}", std::process::id()));
+    let single = dir.join(runtime::saves_folder(None));
+    copy_tree(&package.join("online-base"), &single).unwrap();
+    let before = snapshot(&single);
+
+    // The player's profile of the build before: the old base, played on, with settings of its own.
+    let rp = dir.join(runtime::saves_folder(Some("rp")));
+    seed_profile(Some(&package.join("online-base")), &rp).unwrap();
+    {
+        let old = Provider::open(&rp, Some(CONFIG)).unwrap();
+        for (name, data) in [("SARC0015", &b"played"[..]), (SETTINGS, b"ru, pad")] {
+            let update = Update { dir: old.container(name).dir, name: name.into(), display: None, changes: vec![("own".into(), Some(data.to_vec()))] };
+            assert_eq!(update.submit(), S_OK, "{name}");
+        }
+    }
+
+    let shipped = package.join("rp-base");
+    assert_ne!(version(&shipped), version(&package.join("online-base")), "else the old profile stays");
+    let put = seed_profile(Some(&shipped), &rp).unwrap();
+    assert!(put.contains(&format!("shared base {} put in", version(&shipped))), "{put}");
+    let net = Provider::open(&rp, Some(CONFIG)).unwrap();
+    for (slot, size) in [("SARC0015", 637_696), ("Player", 2012)] {
+        let blobs = read(&net.container(slot), None).unwrap();
+        let got: Vec<(&str, usize)> = blobs.iter().map(|(n, d)| (n.as_str(), d.len())).collect();
+        assert_eq!(got, [("Save Game Data", size), ("Save Game Header", 296)], "{slot}");
+        assert_eq!(&blobs[0].1[..4], b"ASAV", "{slot}");
+    }
+    assert_eq!(read(&net.container(SETTINGS), None).unwrap()[0].1, b"ru, pad");
+    assert_eq!(seed_profile(Some(&shipped), &rp), None, "once");
+    assert_eq!(snapshot(&single), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn a_bad_newer_version_does_not_displace_the_last_complete_save() {
