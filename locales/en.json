@@ -259,6 +259,7 @@
         "look.start.fg_backend.about": "Who presents and paces DLSS's generated frames: larp's own pacer, or NVIDIA Streamline (steadier frame times). Streamline needs its DLLs (sl.interposer.dll and its plugins) in a streamline folder beside larp.exe or where LARP_STREAMLINE_DIR says. Takes effect at the next start.",
         "look.start.fg_backend.label": "Frame generation pacing",
         "look.start.fixed": "Fixed by the environment or the command line: not changed here.",
+        "look.server_holds": "Set by the RP server. Your own value returns when you leave the server.",
         "look.start.fixed_by": "Fixed by {0}: the menu’s choice is not used.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

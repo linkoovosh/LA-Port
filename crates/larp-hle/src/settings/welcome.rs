@@ -124,6 +124,7 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     }
     s.menu.look.welcome.at = Some(now);
     let lobby = linkomods::lobby();
+    hold_traffic(lobby.as_ref());
     // The player menu's purchase waiting for the server, and the «Home — меню» hint.
     super::look::player::poll(s, lobby.as_ref(), now);
     if let Some(page) = super::look::player::asked_page(s, lobby.as_ref()) {
@@ -133,6 +134,19 @@ pub(super) fn poll(s: &mut State, now: Instant, open: bool) -> Poll {
     super::look::hud::poll(s, lobby.as_ref(), now);
     super::look::rp::poll(s, lobby.as_ref(), now);
     poll_with(s, lobby.as_ref(), open)
+}
+
+/// The classic menu has none of the windows [`poll`] is for, only what the server holds.
+pub(super) fn poll_classic(s: &mut State, now: Instant) {
+    if s.menu.look.welcome.at.is_none_or(|at| now >= at + EVERY) {
+        s.menu.look.welcome.at = Some(now);
+        hold_traffic(linkomods::lobby().as_ref());
+    }
+}
+
+/// The street's traffic is the RP server's while the mod holds the server's share of it.
+pub(super) fn hold_traffic(lobby: Option<&Lobby>) {
+    crate::population::set_server_traffic(lobby.filter(|l| l.state == "connected").and_then(|l| l.rp.as_ref()).and_then(|r| r.traffic_pct));
 }
 
 fn poll_with(s: &mut State, lobby: Option<&Lobby>, open: bool) -> Poll {

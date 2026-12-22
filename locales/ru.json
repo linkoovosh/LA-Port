@@ -256,6 +256,7 @@
     "look.start.fg_backend.about": "Кто выводит и синхронизирует кадры DLSS FG: собственный пейсер larp или NVIDIA Streamline (ровнее фреймтаймы). Для Streamline нужны его DLL (sl.interposer.dll и плагины) в папке streamline рядом с larp.exe или по пути LARP_STREAMLINE_DIR. Применяется при следующем запуске.",
     "look.start.fg_backend.label": "Бэкенд генерации кадров",
     "look.start.fixed": "Задано переменной среды или командной строкой: здесь не меняется.",
+    "look.server_holds": "Задаёт сервер РП. Ваше значение вернётся после выхода с сервера.",
     "look.start.fixed_by": "Задано через {0}: выбор в меню не используется.",
     "look.start.flight_mouse.about": "В кресле пилота мышь вперёд-назад наклоняет нос вертолёта или самолёта, влево-вправо — крен, как в классической PC-версии. Выкл — мышь крутит камеру, а наклон на I/K (Numpad 8/5) и J/L (Numpad 4/6).",
     "look.start.flight_mouse.label": "Полёт мышью",

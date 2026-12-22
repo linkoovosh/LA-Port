@@ -262,6 +262,7 @@
         "look.start.fg_backend.about": "Co wyświetla klatki generowane przez DLSS i rozkłada je w czasie: własny mechanizm larp albo NVIDIA Streamline (równiejsze czasy klatek). Streamline potrzebuje swoich bibliotek DLL (sl.interposer.dll i jego wtyczek) w folderze streamline obok larp.exe lub w miejscu wskazanym przez LARP_STREAMLINE_DIR. Działa od następnego uruchomienia.",
         "look.start.fg_backend.label": "Wyświetlanie generowanych klatek",
         "look.start.fixed": "Ustawione przez środowisko lub wiersz poleceń: nie można tego zmienić tutaj.",
+        "look.server_holds": "Ustawia to serwer RP. Twoja wartość wróci po wyjściu z serwera.",
         "look.start.fixed_by": "Ustawione przez {0}: wybór z menu nie jest używany.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

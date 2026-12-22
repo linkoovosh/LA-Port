@@ -693,6 +693,8 @@ fn poll(s: &mut State, held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
             super::welcome::Poll::Repaint => show(s),
             super::welcome::Poll::Nothing => {}
         }
+    } else {
+        super::welcome::poll_classic(s, now);
     }
 
     // LinkoArts: NVIDIA's shader heap below what the card wants: asked in a window of its own,
@@ -1119,6 +1121,8 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
         s.menu.page = (page + 1) % PAGE_COUNT;
+    } else if act & CONFIRM != 0 && !special(o) && super::server_holds(s.opts[o].def).is_some() {
+        s.menu.note = Some(larp_core::i18n::text("look.server_holds").to_owned());
     } else if act & CONFIRM != 0 && !special(o) {
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
@@ -1983,7 +1987,9 @@ fn show_classic(s: &State) {
         let opt = &s.opts[o];
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
         let mut spans = vec![span(LABEL_AT, setting_label(opt.def), label_tone)];
+        let held = super::server_holds(opt.def);
         match (&opt.env, s.menu.edit.filter(|_| selected)) {
+            _ if held.is_some() => spans.push(span(VALUE_AT, held.unwrap_or_default(), Tone::Fixed)),
             (Some((text, _)), _) => {
                 spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
                 spans.push(span(
@@ -2037,6 +2043,7 @@ fn show_classic(s: &State) {
     }
     let (effect, effect_tone, state_line) = match selected {
         Some(o) => match (&o.env, o.def.env) {
+            _ if super::server_holds(o.def).is_some() => (larp_core::i18n::text("look.server_holds").to_owned(), Tone::Fixed, String::new()),
             (Some((text, _)), Some(var)) => (
                 larp_core::i18n::format("menu.effect.env", &[&var, text]),
                 Tone::Fixed,

@@ -602,7 +602,7 @@ fn t(key: &str) -> &str {
 /// the help lists them; none for a row whose value is not chosen here.
 fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
     match *item {
-        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(s.opts[o].wanted))),
+        Item::Opt(o) if s.opts[o].env.is_none() && super::server_holds(s.opts[o].def).is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(s.opts[o].wanted))),
         Item::Style => Some((2, usize::from(menu::classic(s)))),
         Item::Text => Some((TEXTS.len(), TEXTS.iter().position(|t| t.0 == text_size(s).0).unwrap_or(0))),
         Item::Heap => {
@@ -636,7 +636,7 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
 /// The row given its value `to`, an index as [`values_of`] counts.
 fn set_to(s: &mut State, item: Item, to: usize) {
     match item {
-        Item::Opt(o) if menu::hidden(s.opts[o].def, to) => {}
+        Item::Opt(o) if menu::hidden(s.opts[o].def, to) || super::server_holds(s.opts[o].def).is_some() => {}
         Item::Opt(o) => set_opt(s, o, menu::pick(to)),
         Item::Style => {
             if (to == 1) != menu::classic(s) {
@@ -742,6 +742,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             for item in &list {
                 if let Item::Opt(o) = *item
                     && s.opts[o].env.is_none()
+                    && super::server_holds(s.opts[o].def).is_none()
                 {
                     set_opt(s, o, None);
                 }
@@ -1086,6 +1087,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     super::welcome::act(s, item);
                 }
             }
+            Some(&Item::Opt(o)) if super::server_holds(s.opts[o].def).is_some() => s.menu.note = Some(t("look.server_holds").to_owned()),
             Some(&Item::Opt(o)) => match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
                 None if act & RESET != 0 => set_opt(s, o, None),
@@ -1685,8 +1687,8 @@ fn view(s: &mut State) -> View {
                 Item::Opt(o) => {
                     let opt = &s.opts[o];
                     let label = menu::setting_label(opt.def).to_owned();
-                    match &opt.env {
-                        Some((text, _)) => Line::Row {
+                    match super::server_holds(opt.def).as_ref().or(opt.env.as_ref().map(|(text, _)| text)) {
+                        Some(text) => Line::Row {
                             label,
                             value: text.clone(),
                             values: vec![text.clone()],
@@ -1849,7 +1851,12 @@ fn view(s: &mut State) -> View {
                     notes.push(t(if opt.def.key == "scaling_mode" { "look.res.unused_upscaler" } else { "look.res.needs_upscaler" }).to_owned());
                 }
             }
+            let held = super::server_holds(opt.def).is_some();
+            if held {
+                options.clear();
+            }
             match (&opt.env, opt.def.env) {
+                _ if held => notes.push(t("look.server_holds").to_owned()),
                 (Some((text, _)), Some(var)) => notes.push(larp_core::i18n::format("menu.effect.env", &[&var, text])),
                 _ => {
                     let when = opt.when(s.live);
@@ -1863,7 +1870,7 @@ fn view(s: &mut State) -> View {
                     notes.push(format!("{}\t{running}", super::file::when_localized(when)));
                 }
             }
-            if opt.env.is_none() {
+            if opt.env.is_none() && !held {
                 // What the first value, the default, is.
                 let key = if opt.def.target.layer_default().is_some() { "look.default.layer" } else { "look.default.title" };
                 notes.push(format!("	{}", t(key)));
@@ -3690,6 +3697,73 @@ pub(super) mod tests {
         assert_eq!(untested_tab("texture_distance_hd_models"), 2);
         assert_eq!(untested_tab("object_detail_distance"), 2);
         assert_eq!(untested_tab("lighting_quality"), 0);
+    }
+
+    /// The entry, the leaving, another server, the line dropped: «Плотность трафика» is the RP
+    /// server's while the mod holds its share, shown and not to be changed, and the player's own
+    /// again after, as it was in the file (0 % and 150 % too).
+    #[test]
+    fn the_traffic_row_is_the_rp_servers_while_it_holds_the_share() {
+        let _g = super::super::test_globals();
+        let dir = std::env::temp_dir().join(format!("larp-traffic-row-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = State {
+            path: dir.join("settings.ini"),
+            file: super::super::file::File::parse(""),
+            opts: larp_game::settings::SETTINGS.iter().map(|def| super::super::Opt { def, wanted: None, running: None, queued: None, title: None, env: None }).collect(),
+            menu: menu::Menu::default(),
+            manager: None,
+            live: false,
+            applied: false,
+        };
+        let o = s.opts.iter().position(|o| o.def.key == "traffic_density").unwrap();
+        let item = Item::Opt(o);
+        let choices = s.opts[o].def.choices;
+        let (tab, at) = tabs(&s).iter().enumerate().find_map(|(t, x)| rows(x).iter().position(|i| *i == item).map(|r| (t, r))).unwrap();
+        s.menu.look.row = vec![0; tabs(&s).len()];
+        (s.menu.look.tab, s.menu.look.row[tab]) = (tab, at);
+        let row = |s: &mut State| {
+            let label = menu::setting_label(s.opts[o].def).to_owned();
+            let v = view(s);
+            let shown = v.lines.iter().find_map(|l| match l {
+                Line::Row { label: l, value, dim, .. } if *l == label => Some((value.clone(), *dim)),
+                _ => None,
+            });
+            (shown.unwrap(), v.notes.iter().any(|n| n == t("look.server_holds")), v.options.len())
+        };
+        let status = |state: &str, keys: &str| menu::linkomods::tests_parse(&format!("state={state}\n[account]\nserver=RP\n[rp]\npassport=123456\n{keys}"));
+        let ten = status("connected", "traffic_pct=10\n");
+        for own in ["0%", "150%"] {
+            let pick = choices.iter().position(|c| c.text == own);
+            s.opts[o].wanted = pick;
+            // What holds: a server that says a share. Then: an older server, another that says
+            // none, the line dropped, no status at all, solo.
+            for (after, l) in [("older", Some(status("connected", ""))), ("nonsense", Some(status("connected", "traffic_pct=400\n"))), ("dropped", Some(status("connecting", "traffic_pct=10\n"))), ("none", None), ("solo", Some(menu::linkomods::tests_parse("state=off\n")))] {
+                super::super::welcome::hold_traffic(Some(&ten));
+                assert_eq!(crate::population::server_traffic(), Some(10));
+                assert_eq!(row(&mut s), (("10%".to_owned(), true), true, 0), "{own}");
+                assert_eq!(values_of(&s, &item), None, "no list of values opens");
+                for act in [RIGHT, LEFT, CONFIRM, RESET] {
+                    s.menu.note = None;
+                    act_on(&mut s, act);
+                    assert_eq!((s.opts[o].wanted, s.menu.note.as_deref()), (pick, Some(t("look.server_holds"))), "{act}");
+                }
+                set_to(&mut s, item, 3);
+                assert_eq!(s.opts[o].wanted, pick, "nor by the mouse");
+                super::super::welcome::hold_traffic(l.as_ref());
+                assert_eq!(crate::population::server_traffic(), None, "{after}");
+                let ((value, dim), note, options) = row(&mut s);
+                assert!(value == own && !dim && !note && options == choices.len() + 1, "{after}: {value}");
+                assert_eq!(values_of(&s, &item), Some((choices.len() + 1, menu::index(pick))));
+            }
+        }
+        // From one RP server to another with a share of its own.
+        super::super::welcome::hold_traffic(Some(&ten));
+        super::super::welcome::hold_traffic(Some(&status("connected", "traffic_pct=0\n")));
+        assert_eq!(row(&mut s).0, ("0%".to_owned(), true));
+        super::super::welcome::hold_traffic(None);
+        assert!(!s.path.exists(), "settings.ini was never written");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // The input store initializes once per process. Run the named test again

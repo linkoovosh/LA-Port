@@ -703,6 +703,13 @@ fn display_mode_status() -> String {
     }
 }
 
+/// What an RP server holds an option at instead of the player's choice, as the menu shows it
+/// (`None`: the choice applies). The choice in settings.ini stays, and applies after the server.
+fn server_holds(def: &Setting) -> Option<String> {
+    let pct = crate::population::server_traffic().filter(|_| def.target == Target::TrafficDensity)?;
+    Some(format!("{pct}%"))
+}
+
 fn ours_status(def: &Setting) -> String {
     if matches!(def.key, "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white") {
         if !larp_gpu::hdr::hdr_active() {

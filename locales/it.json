@@ -263,6 +263,7 @@
         "look.start.fg_backend.about": "Chi presenta e cadenza i frame generati da DLSS: il cadenzatore di larp o NVIDIA Streamline (tempi dei frame più stabili). Streamline richiede le sue DLL (sl.interposer.dll e i suoi plugin) in una cartella streamline accanto a larp.exe o dove indica LARP_STREAMLINE_DIR. Ha effetto al prossimo avvio.",
         "look.start.fg_backend.label": "Cadenza della generazione di frame",
         "look.start.fixed": "Fissato dall'ambiente o dalla riga di comando: non modificabile qui.",
+        "look.server_holds": "Impostato dal server RP. Il tuo valore torna quando esci dal server.",
         "look.start.fixed_by": "Fissato da {0}: la scelta del menu non viene usata.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

@@ -266,6 +266,7 @@
         "look.start.fg_backend.about": "Wer die von DLSS erzeugten Bilder ausgibt und taktet: larps eigener Taktgeber oder NVIDIA Streamline (gleichmäßigere Bildzeiten). Streamline braucht seine DLLs (sl.interposer.dll und seine Plugins) in einem Ordner streamline neben larp.exe oder dort, wohin LARP_STREAMLINE_DIR zeigt. Gilt ab dem nächsten Start.",
         "look.start.fg_backend.label": "Takt der Bildgenerierung",
         "look.start.fixed": "Durch Umgebung oder Befehlszeile festgelegt: hier nicht geändert.",
+        "look.server_holds": "Vom RP-Server festgelegt. Dein eigener Wert gilt wieder, wenn du den Server verlässt.",
         "look.start.fixed_by": "Durch {0} festgelegt: die Wahl im Menü wird nicht verwendet.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

@@ -262,6 +262,7 @@
         "look.start.fg_backend.about": "Quem apresenta e dá o ritmo aos quadros gerados pelo DLSS: o ritmo próprio do larp ou o NVIDIA Streamline (tempos de quadro mais estáveis). O Streamline precisa de suas DLLs (sl.interposer.dll e seus plugins) em uma pasta streamline ao lado do larp.exe ou onde LARP_STREAMLINE_DIR indicar. Aplicado na próxima inicialização.",
         "look.start.fg_backend.label": "Ritmo da geração de quadros",
         "look.start.fixed": "Definido pelo ambiente ou pela linha de comando: não é alterado aqui.",
+        "look.server_holds": "Definido pelo servidor RP. Seu valor volta ao sair do servidor.",
         "look.start.fixed_by": "Definido por {0}: a escolha do menu não é usada.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

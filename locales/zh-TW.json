@@ -265,6 +265,7 @@
         "look.start.fg_backend.about": "由誰呈現並控制 DLSS 生成影格的節奏：larp 自帶的節奏控制，或 NVIDIA Streamline（影格時間更穩定）。Streamline 需要其 DLL（sl.interposer.dll 及其外掛）位於 larp.exe 旁的 streamline 資料夾，或 LARP_STREAMLINE_DIR 指向的位置。下次啟動時生效。",
         "look.start.fg_backend.label": "影格生成節奏",
         "look.start.fixed": "已由環境變數或命令列固定：此處不變更。",
+        "look.server_holds": "由 RP 伺服器設定。離開伺服器後恢復你自己的值。",
         "look.start.fixed_by": "已由 {0} 固定：不使用選單中的選擇。",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

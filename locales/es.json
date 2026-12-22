@@ -264,6 +264,7 @@
         "look.start.fg_backend.about": "Quién presenta y reparte los fotogramas generados por DLSS: el reparto propio de larp o NVIDIA Streamline (tiempos de fotograma más estables). Streamline necesita sus DLL (sl.interposer.dll y sus complementos) en una carpeta streamline junto a larp.exe o donde diga LARP_STREAMLINE_DIR. Se aplica en el próximo inicio.",
         "look.start.fg_backend.label": "Reparto de la generación de fotogramas",
         "look.start.fixed": "Fijado por el entorno o la línea de órdenes: aquí no se cambia.",
+        "look.server_holds": "Lo fija el servidor RP. Tu valor vuelve al salir del servidor.",
         "look.start.fixed_by": "Fijado por {0}: no se usa la elección del menú.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

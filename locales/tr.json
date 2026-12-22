@@ -263,6 +263,7 @@
         "look.start.fg_backend.about": "DLSS’in ürettiği kareleri kimin sunduğu ve ritmini kimin verdiği: larp’ın kendi ritim ayarlayıcısı veya NVIDIA Streamline (daha dengeli kare süreleri). Streamline’ın DLL’lerine (sl.interposer.dll ve eklentileri) larp.exe’nin yanındaki bir streamline klasöründe veya LARP_STREAMLINE_DIR’in gösterdiği yerde ihtiyacı vardır. Bir sonraki başlatmada uygulanır.",
         "look.start.fg_backend.label": "Kare üretimi ritmi",
         "look.start.fixed": "Ortam veya komut satırı tarafından sabitlendi: burada değiştirilmez.",
+        "look.server_holds": "RP sunucusu belirler. Sunucudan çıkınca kendi değeriniz geri gelir.",
         "look.start.fixed_by": "{0} ile sabitlendi: menü seçimi kullanılmaz.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

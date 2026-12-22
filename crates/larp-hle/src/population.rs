@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const MAX_DENSITY_SCALE: f32 = 1.5;
+/// [`PopulationState::server_traffic`] while no server holds the traffic.
+const NO_SERVER: u32 = u32::MAX;
 
 struct HookTargets {
     crowd_cap: &'static AtomicU32,
@@ -21,6 +23,8 @@ struct PopulationState {
     crowd_scale_bits: AtomicU32,
     crowd_cap_scale_bits: AtomicU32,
     traffic_scale_bits: AtomicU32,
+    /// The share of the traffic an RP server holds, in percent ([`NO_SERVER`]: none does).
+    server_traffic: AtomicU32,
     crowd_hooked: AtomicBool,
     traffic_hooked: AtomicBool,
     targets: OnceLock<HookTargets>,
@@ -41,6 +45,7 @@ impl PopulationState {
             crowd_scale_bits: AtomicU32::new(1.0_f32.to_bits()),
             crowd_cap_scale_bits: AtomicU32::new(1.0_f32.to_bits()),
             traffic_scale_bits: AtomicU32::new(1.0_f32.to_bits()),
+            server_traffic: AtomicU32::new(NO_SERVER),
             crowd_hooked: AtomicBool::new(false),
             traffic_hooked: AtomicBool::new(false),
             targets: OnceLock::new(),
@@ -126,8 +131,21 @@ impl PopulationState {
         self.traffic_hooked.load(Ordering::Acquire)
     }
 
+    fn set_server_traffic(&self, pct: Option<u8>) {
+        let now = pct.map_or(NO_SERVER, u32::from);
+        if self.server_traffic.swap(now, Ordering::AcqRel) != now {
+            self.sync_targets();
+        }
+    }
+
+    fn server_traffic(&self) -> Option<u8> {
+        u8::try_from(self.server_traffic.load(Ordering::Acquire)).ok()
+    }
+
+    /// The online mod multiplies the title's density by the server's share itself, so while it
+    /// does, the player's own multiplier is out of the way.
     fn effective_traffic(&self) -> f32 {
-        if self.is_traffic_hooked() {
+        if self.is_traffic_hooked() && self.server_traffic().is_none() {
             self.traffic()
         } else {
             1.0
@@ -189,6 +207,17 @@ pub fn set_traffic(scale: Option<f32>) {
     STATE.set_traffic(scale);
 }
 
+/// The traffic is held by an RP server at `pct` of the title's own (`None`: by nobody): over the
+/// player's multiplier, which is kept and applies again afterwards.
+pub fn set_server_traffic(pct: Option<u8>) {
+    STATE.set_server_traffic(pct);
+}
+
+/// The share of the title's traffic an RP server holds now, in percent.
+pub fn server_traffic() -> Option<u8> {
+    STATE.server_traffic()
+}
+
 /// Current requested vehicle traffic density multiplier.
 pub fn traffic() -> f32 {
     STATE.traffic()
@@ -233,6 +262,37 @@ mod tests {
 
         set_crowd(None);
         set_traffic(None);
+    }
+
+    /// Whatever the player chose, a server's share is the only multiplier while it holds; the
+    /// player's own is back when it does not, and the pedestrians are never touched.
+    #[test]
+    fn a_servers_traffic_share_puts_the_players_multiplier_aside() {
+        static CAP: AtomicU32 = AtomicU32::new(0);
+        static CROWD: AtomicU32 = AtomicU32::new(0);
+        static TRAFFIC: AtomicU32 = AtomicU32::new(0);
+        let bits = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Acquire));
+        let state = PopulationState::new();
+        state.set_hook_targets(&CAP, &CROWD, &TRAFFIC);
+        state.mark_hooked(true, true);
+        state.set_crowd(Some(0.4));
+        for own in [0.0, 0.5, 1.5] {
+            state.set_traffic(Some(own));
+            assert_eq!(bits(&TRAFFIC), own);
+            for pct in [10, 0, 100] {
+                state.set_server_traffic(Some(pct));
+                assert_eq!((bits(&TRAFFIC), state.server_traffic()), (1.0, Some(pct)), "{own}, {pct} %");
+            }
+            assert_eq!((state.traffic(), bits(&CROWD), bits(&CAP)), (own, 0.4, 0.4));
+            state.set_server_traffic(None);
+            assert_eq!((bits(&TRAFFIC), state.server_traffic()), (own, None));
+        }
+        // Chosen while the server holds it: takes effect after.
+        state.set_server_traffic(Some(10));
+        state.set_traffic(Some(0.5));
+        assert_eq!(bits(&TRAFFIC), 1.0);
+        state.set_server_traffic(None);
+        assert_eq!(bits(&TRAFFIC), 0.5);
     }
 
     #[test]

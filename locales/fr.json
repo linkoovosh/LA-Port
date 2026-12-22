@@ -266,6 +266,7 @@
         "look.start.fg_backend.about": "Qui présente et cadence les images générées par DLSS : le cadenceur propre à larp ou NVIDIA Streamline (temps d’image plus réguliers). Streamline a besoin de ses DLL (sl.interposer.dll et ses modules) dans un dossier streamline à côté de larp.exe ou à l’endroit indiqué par LARP_STREAMLINE_DIR. Pris en compte au prochain démarrage.",
         "look.start.fg_backend.label": "Rythme de la génération d’images",
         "look.start.fixed": "Fixé par l’environnement ou la ligne de commande : non modifié ici.",
+        "look.server_holds": "Fixé par le serveur RP. Votre valeur revient quand vous quittez le serveur.",
         "look.start.fixed_by": "Fixé par {0} : le choix du menu n’est pas utilisé.",
         "look.start.flight_mouse.about": "In the pilot's seat the mouse pitches the helicopter or plane forward and back and rolls it left and right, as in the classic PC version. Off: the mouse turns the camera; pitch is on I/K (Numpad 8/5), roll on J/L (Numpad 4/6).",
         "look.start.flight_mouse.label": "Fly with the mouse",

@@ -370,6 +370,9 @@ pub(in crate::settings) struct Rp {
     pub(in crate::settings) born: String,
     pub(in crate::settings) sex: String,
     pub(in crate::settings) passport: String,
+    /// The share of the title's traffic the mod holds for the server, in percent (`traffic_pct`;
+    /// none from a server that says none: the player's own).
+    pub(in crate::settings) traffic_pct: Option<u8>,
     pub(in crate::settings) cash: Option<i64>,
     pub(in crate::settings) bank: Option<i64>,
     pub(in crate::settings) transfer_left: Option<i64>,
@@ -2680,6 +2683,7 @@ fn parse_lobby(text: &str) -> Lobby {
                 match k {
                     "need_char" => r.need_char = v == "1",
                     "ui_style" => r.ui_style = v,
+                    "traffic_pct" => r.traffic_pct = v.parse().ok().filter(|p| *p <= 100),
                     "here_id" => r.here[0] = v,
                     "here_kind" => r.here[1] = v,
                     "here_name" => r.here[2] = v,
