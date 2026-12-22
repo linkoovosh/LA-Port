@@ -1018,6 +1018,8 @@ export type CrashKind =
   | "foreign"
   | "overlay_loop"
   | "disk_lost"
+  | "heap_corruption"
+  | "heap_corruption_driver"
   | "unknown"
 
 /** The last change of F10's files (`settings.ini`, `menu_style.ini`, `controls.ini`) the launcher saw. */

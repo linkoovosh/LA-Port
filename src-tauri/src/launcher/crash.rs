@@ -221,6 +221,64 @@ fn foreign_module(lines: &[String]) -> Option<String> {
         .then(|| module.to_owned())
 }
 
+/// Modules a stack frame is passed over in when the frame that tells where a crash came from is
+/// looked for: Windows' heap and C runtime, and Direct3D's own layer. A heap corruption
+/// (`0xc0000374`) is always raised inside ntdll, at a place that moves with the Windows version
+/// (`+0x112f75`, `+0x118095` in players' reports of Dec 2026), so that place says nothing.
+const SYSTEM_FRAMES: &[&str] = &[
+    "ntdll.dll",
+    "ucrtbase.dll",
+    "kernel32.dll",
+    "kernelbase.dll",
+    "d3d12.dll",
+    "d3d12core.dll",
+];
+
+/// The first frame of the crash's stack (`  #3  LinkoArts-VI.exe+0x6b58e7`) that is in none of
+/// [`SYSTEM_FRAMES`], as `module+0x…`; the frames are those after the last unhandled exception.
+/// None when every frame is a system one or names no module.
+fn first_own_frame(lines: &[String]) -> Option<String> {
+    let from = lines
+        .iter()
+        .rposition(|line| line.contains("unhandled exception 0x"))
+        .map_or(0, |at| at + 1);
+    lines[from..].iter().find_map(|line| {
+        let frame = line.trim_start().strip_prefix('#')?;
+        let frame = frame
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .trim();
+        let (module, offset) = frame.split_once("+0x")?;
+        let offset: String = offset.chars().take_while(char::is_ascii_hexdigit).collect();
+        if module.is_empty() || module.contains(' ') || offset.is_empty() {
+            return None;
+        }
+        let lower = module.to_ascii_lowercase();
+        (!SYSTEM_FRAMES.contains(&lower.as_str())).then(|| format!("{module}+0x{offset}"))
+    })
+}
+
+/// The module and place the unhandled exception names (`… at ntdll.dll+0x112f75` →
+/// `ntdll.dll+0x112f75`), for when no frame of the stack is a better one.
+fn exception_place(lines: &[String]) -> Option<String> {
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| line.contains("unhandled exception 0x"))?;
+    let rest = &line[line.find(" at ")? + " at ".len()..];
+    let place = rest.split_whitespace().next()?;
+    place.contains("+0x").then(|| place.to_owned())
+}
+
+/// Windows' own stop for a damaged heap (`STATUS_HEAP_CORRUPTION`): as the exit code, in the
+/// runner's crash line, or in its words.
+fn heap_corruption(code: Option<&str>, lines: &[String]) -> bool {
+    code == Some("0xc0000374")
+        || lines.iter().any(|line| {
+            let lower = line.to_ascii_lowercase();
+            lower.contains("exception 0xc0000374") || lower.contains("heap corruption")
+        })
+}
+
 /// Steam's overlay and VISE both hook the frame's output (Present, ExecuteCommandLists), each
 /// calling the other as its original: the stack runs out in the first frames (`0xc00000fd`),
 /// wherever the deepest call is (the NVIDIA driver in the player's five starts of 14 Dec 2026,
@@ -325,6 +383,20 @@ pub(crate) fn read(error: &str, lines: &[String]) -> Crash {
         ("disk_lost", None)
     } else if at(FILE_PLACES) || damaged_reads >= CORRUPT_READS {
         ("game_files", place.as_ref().map(|p| format!("+0x{p}")))
+    } else if heap_corruption(code.as_deref(), lines) {
+        // Windows stopped the game for a damaged heap. Where it was found (ntdll) says nothing;
+        // the first frame outside Windows' heap and Direct3D says who wrote past a block. In the
+        // NVIDIA shader compiler (nvgpucomp64.dll) it is the driver's (players' reports of Dec 2026).
+        let frame = first_own_frame(lines).or_else(|| exception_place(lines));
+        let driver = frame
+            .as_deref()
+            .is_some_and(|f| f.to_ascii_lowercase().starts_with("nvgpucomp64.dll+"));
+        let kind = if driver {
+            "heap_corruption_driver"
+        } else {
+            "heap_corruption"
+        };
+        (kind, frame)
     } else if code_is(&["0x887a0005", "0x887a0006", "0x887a0007"])
         || has(&["device removed", "host GPU failure", "DXGI_ERROR_DEVICE"])
     {
@@ -849,6 +921,72 @@ larp: unhandled exception 0xc00000fd at nvwgf2umx.dll+0x9cdecc
         assert_eq!(read_with("0xc0000005", start).kind, "watchdog_start");
         let play = "INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame\nlarp: unhandled exception 0xc0000005 at larp-image-b99f.dll+0x2215c35 (write 0x0)\n";
         assert_eq!(read_with("0xc0000005", play).kind, "watchdog");
+    }
+
+    /// A heap corruption as the runner writes it: raised in ntdll (its place moves with the Windows
+    /// version), the stack through ntdll and the C runtime to the frame that wrote past a block.
+    fn heap_log(ntdll: &str, own: &str) -> String {
+        format!(
+            "2026-12-22T13:40:02.112000Z  INFO larp_gpu::host: 41.2 fps, 24.3 ms/frame\n\
+             larp: unhandled exception 0xc0000374 at ntdll.dll+0x{ntdll}\n  \
+             rax 0x0 rbx 0x1 rcx 0x2 rdx 0x3 rsi 0x4 rdi 0x5 rsp 0x6 rbp 0x7\n  \
+             r8 0x0 r9 0x0 r10 0x0 r11 0x0 r12 0x0 r13 0x0 r14 0x0 r15 0x0\n  \
+             #0  ntdll.dll+0x{ntdll}\n  \
+             #1  ntdll.dll+0x11303a\n  \
+             #2  ntdll.dll+0x9f6c1\n  \
+             #3  ucrtbase.dll+0x14cb7\n  \
+             #4  KERNEL32.DLL+0x1259d\n  \
+             #5  {own}\n  \
+             #6  LinkoArts-VI.exe+0x10a3c2\n"
+        )
+    }
+
+    #[test]
+    fn a_heap_corruption_names_the_first_frame_outside_windows() {
+        for ntdll in ["112f75", "118095"] {
+            let crash = read_with("0xc0000374", &heap_log(ntdll, "LinkoArts-VI.exe+0x6b58e7"));
+            assert_eq!(crash.kind, "heap_corruption");
+            assert_eq!(crash.detail.as_deref(), Some("LinkoArts-VI.exe+0x6b58e7"));
+            assert!(reportable(crash.kind));
+        }
+    }
+
+    #[test]
+    fn a_heap_corruption_in_the_nvidia_shader_compiler_is_the_drivers() {
+        for ntdll in ["112f75", "118095"] {
+            let crash = read_with("0xc0000374", &heap_log(ntdll, "nvgpucomp64.dll+0x636d3c"));
+            assert_eq!(crash.kind, "heap_corruption_driver");
+            assert_eq!(crash.detail.as_deref(), Some("nvgpucomp64.dll+0x636d3c"));
+        }
+    }
+
+    #[test]
+    fn a_heap_corruption_is_known_by_its_words_and_by_its_line_too() {
+        // Another exit code, but the runner's crash line or its words say it.
+        let log = heap_log("112f75", "LinkoArts-VI.exe+0x6b58e7");
+        assert_eq!(read_with("0xc0000409", &log).kind, "heap_corruption");
+        let words = "ERROR larp: heap corruption detected while freeing a block\n";
+        let crash = read_with("0x80000003", words);
+        assert_eq!(crash.kind, "heap_corruption");
+        assert_eq!(crash.detail, None);
+        // With no stack, the place the exception names stays in full, module and all.
+        let bare = "larp: unhandled exception 0xc0000374 at ntdll.dll+0x118095\n";
+        assert_eq!(
+            read_with("0xc0000374", bare).detail.as_deref(),
+            Some("ntdll.dll+0x118095")
+        );
+        // Frames before the crash line are not its stack; D3D12Core is passed over like d3d12.
+        let core = "  #0  OtherThread.dll+0x10\nlarp: unhandled exception 0xc0000374 at ntdll.dll+0x112f75\n  #0  ntdll.dll+0x112f75\n  #1  D3D12Core.dll+0x5a3b1\n  #2  d3d12.dll+0x1c2a\n  #3  nvgpucomp64.dll+0x636d3c\n";
+        assert_eq!(read_with("0xc0000374", core).kind, "heap_corruption_driver");
+        // An access violation is not one.
+        assert_ne!(
+            read_with(
+                "0xc0000005",
+                "larp: unhandled exception 0xc0000005 at ntdll.dll+0x112f75\n"
+            )
+            .kind,
+            "heap_corruption"
+        );
     }
 
     #[test]

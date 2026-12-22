@@ -675,6 +675,16 @@ export default {
         what: "This is not a crash of the game: the build could not start or go on. It wrote the reason to the log, shown below.",
         steps: "1. Settings, Game files: it must say all the game's files were found.\n2. If an antivirus removed the build's files, press Reinstall on the build's page.\n3. The disk with the game must be connected and reachable. The drive of the cache (usually C:) needs at least 10 GB free: a line “creating …” in the log often means it ran out. Free some space, or choose a cache folder on another drive in Settings, Folders and disk space.\n4. If you changed settings in F10, press Undo all F10 changes on the Mode tab.",
       },
+      heap_corruption: {
+        title: "The game's memory was damaged",
+        what: "Windows stopped the game: a block of heap memory was found damaged (code 0xC0000374). The details name the place in the program the damaging write came from.",
+        steps: "1. It happens once in a while: just start the game again.\n2. If it happens again, turn the mods off on the Mods page and try once more.\n3. If it happens without mods too, send the summary and the log (see below).",
+      },
+      heap_corruption_driver: {
+        title: "Memory was damaged in the NVIDIA driver",
+        what: "Windows stopped the game: a block of heap memory was found damaged (code 0xC0000374), and the NVIDIA driver's shader compiler (nvgpucomp64.dll) damaged it. The cause is the driver, not the game.",
+        steps: "1. Update the NVIDIA driver to the newest version (NVIDIA App or NVIDIA's site) and restart the PC.\n2. Start the game again.\n3. If it happens again with the new driver, send the summary and the log (see below).",
+      },
       unknown: {
         title: "The cause of the crash is not known",
         what: "The launcher did not recognise this crash from its code and the log.",
