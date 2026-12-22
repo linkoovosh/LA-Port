@@ -896,6 +896,13 @@ mod tests {
         std::fs::create_dir_all(&game).unwrap();
         std::fs::write(lone.join(super::EXE_NAME), "x").unwrap();
         assert_eq!(super::find_game_in(&root, 3), None);
+        // Every name there, every file empty: no game either.
+        let empty = root.join("a-empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        for name in super::REQUIRED {
+            std::fs::write(empty.join(name), "").unwrap();
+        }
+        assert_eq!(super::find_game_in(&root, 3), None);
         for name in super::REQUIRED {
             std::fs::write(game.join(name), "x").unwrap();
         }
@@ -2177,7 +2184,12 @@ impl App {
                 .unwrap_or(true);
         self.files = REQUIRED
             .iter()
-            .map(|f| (*f, chosen && !self.unplugged && dir.join(f).is_file()))
+            .map(|f| {
+                (
+                    *f,
+                    chosen && !self.unplugged && game_file_here(&dir.join(f)),
+                )
+            })
             .collect();
         if walk {
             self.game_version = (chosen && !self.unplugged)
@@ -4140,7 +4152,13 @@ fn game_program_problem(dir: &Path) -> Option<String> {
 }
 
 fn game_files_ok(dir: &Path) -> bool {
-    REQUIRED.iter().all(|name| dir.join(name).is_file())
+    REQUIRED.iter().all(|name| game_file_here(&dir.join(name)))
+}
+
+/// A file of the game that is there and not empty: a folder of empty files with the game's
+/// names (found on the desktop by the search, 23 Dec 2026, before the real copy) is no game.
+fn game_file_here(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
 /// Finds the game folder again: in the chosen folder, under it, on another drive under
