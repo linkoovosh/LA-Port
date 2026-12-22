@@ -14,6 +14,8 @@ export type Dialog =
   | { kind: "setup"; repo: string }
   | { kind: "first_run" }
   | { kind: "old_driver"; repo: string }
+  | { kind: "game_version"; repo: string }
+  | { kind: "murchat_missing" }
   | { kind: "cold_start"; repo: string }
   | { kind: "trust"; repo: string }
   | { kind: "saves"; repo: string }
@@ -22,7 +24,7 @@ export type Dialog =
   /** The question at Play: gamepad or keyboard, and the gamepad's check. */
   | { kind: "input"; repo: string }
   /** At Play with online on: which server, or single player. */
-  | { kind: "servers"; repo: string }
+  | { kind: "servers"; repo: string; pick?: boolean }
   /** The gamepad's check alone (Settings → Controls). */
   | { kind: "pad_check" }
   /** The first start's tutorial, opened again from the Overview's guide. */

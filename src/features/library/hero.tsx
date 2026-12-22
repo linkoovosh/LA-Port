@@ -12,7 +12,7 @@ import { run, useAlias, useStore } from "@/lib/store"
 import type { Project } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { OnlineChip } from "./online-chip"
-import { ActionNote, ColdStartNote, PrimaryAction } from "./primary-action"
+import { ActionNote, ColdStartNote, PrimaryAction, ServerNote } from "./primary-action"
 import { useUpdateWarning } from "./update-button"
 
 /**
@@ -78,6 +78,7 @@ export function Hero({ project: p }: { project: Project }) {
         </div>
         <div className="mt-3 min-h-5">
           <ActionNote project={p} />
+          <ServerNote project={p} />
           <ColdStartNote project={p} />
         </div>
       </div>

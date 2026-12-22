@@ -192,6 +192,16 @@ fn murchat_installed() -> bool {
     false
 }
 
+/// «Open MurCHAT» (the window «MurCHAT is not running»): MurCHAT for PC opened by its link when it
+/// is installed here; `opened: false` when it is not, for the window to say so.
+pub(crate) fn open_murchat() -> Result<Value, String> {
+    if !murchat_installed() {
+        return Ok(json!({ "opened": false }));
+    }
+    crate::platform::open_url("murchat://")?;
+    Ok(json!({ "opened": true }))
+}
+
 /// «Top up»: MurCHAT's window when MurCHAT is here (linked now, or installed), else its site.
 /// Which of the two opened (`murchat` or `site`), for the window to say.
 pub(crate) fn top_up() -> Result<Value, String> {

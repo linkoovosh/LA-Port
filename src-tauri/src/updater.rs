@@ -299,30 +299,45 @@ fn download_release(release: &Release) -> Result<DownloadedUpdate, String> {
         return Err(msg_str!("The download size is outside the supported limit.").into());
     }
     let url = format!("{RELEASES}/download/{}/{ASSET}", release.tag_name);
-    let from_github = agent()
-        .get(&url)
-        .call()
-        .map_err(|error| error.to_string())
-        .and_then(|response| {
-            let mut bytes = Vec::new();
-            response
-                .into_reader()
-                .take(asset.size + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|error| error.to_string())
-                .map(|_| bytes)
-        });
-    let bytes = match from_github {
-        Ok(bytes) => bytes,
-        // GitHub failed: the same file from the MurCHAT mirror, if its signed list has it.
-        Err(error) => match crate::mirror::item("launcher") {
-            Ok(item)
-                if item.tag == release.tag_name && item.sha256 == digest.to_ascii_lowercase() =>
-            {
-                crate::mirror::fetch(&item)
-                    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))?
-            }
-            _ => return Err(error),
+    let github = || {
+        agent()
+            .get(&url)
+            .call()
+            .map_err(|error| error.to_string())
+            .and_then(|response| {
+                let mut bytes = Vec::new();
+                response
+                    .into_reader()
+                    .take(asset.size + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| error.to_string())
+                    .map(|_| bytes)
+            })
+    };
+    let mirrored = || {
+        crate::mirror::item("launcher").ok().filter(|item| {
+            item.tag == release.tag_name && item.sha256 == digest.to_ascii_lowercase()
+        })
+    };
+    // The online launcher: the mirror first when its signed list has this very file, GitHub
+    // when it cannot give it at once (crate::mirror::first).
+    let first = if crate::mirror::first() {
+        mirrored()
+    } else {
+        None
+    };
+    let bytes = match first {
+        Some(item) => crate::mirror::fetch_patient(&item, crate::mirror::Patience::Quick).or_else(
+            |mirror| github().map_err(|error| msg!("{error}; the MurCHAT mirror: {mirror}")),
+        )?,
+        None => match github() {
+            Ok(bytes) => bytes,
+            // GitHub failed: the same file from the MurCHAT mirror, if its signed list has it.
+            Err(error) => match mirrored() {
+                Some(item) => crate::mirror::fetch(&item)
+                    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))?,
+                None => return Err(error),
+            },
         },
     };
     if !matches_asset(&bytes, asset.size, digest) {

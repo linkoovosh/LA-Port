@@ -9,8 +9,12 @@ use crate::save_zip;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// The build was installed again this run after its program went missing (an antivirus).
-static REPAIRING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The build's program went missing (an antivirus, as a rule) and the player was told which file:
+/// said once, until Retry.
+static DAMAGE_SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The player pressed Retry after that: the pass installs the build again (the owner, 22 Dec
+/// 2026: the launcher says which file is gone and offers Retry; it turns no protection off).
+static REPAIR_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -269,11 +273,13 @@ pub(crate) enum Action {
     },
     /// «Top up»: MurCHAT's window (its shop sells the tokens), or its site without it.
     OnlineTopUp,
+    OpenMurchat,
     InstallTools,
     SetGameDir {
         path: String,
     },
     FindGameFiles,
+    CancelFindGameFiles,
     SetSettings {
         patch: SettingsPatch,
     },
@@ -1063,6 +1069,7 @@ impl App {
             Action::PreparePack { server } => super::rp_pack::prepare(&server)?,
             Action::PackStatus { server } => super::rp_pack::status(&server),
             Action::RetryReady => {
+                REPAIR_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
                 super::ready::retry();
                 Value::Null
             }
@@ -1090,6 +1097,7 @@ impl App {
             Action::OnlineSignOut { address } => super::accounts::sign_out(&address)?,
             Action::OnlinePage { refresh } => super::online::view(refresh),
             Action::OnlineTopUp => super::online::top_up()?,
+            Action::OpenMurchat => super::online::open_murchat()?,
             Action::Murchat { what, on, ids } => {
                 super::murchat::act(&what, on, &ids)?;
                 super::mods::view()
@@ -1113,6 +1121,10 @@ impl App {
             }
             Action::FindGameFiles => {
                 self.start_find(&ctx);
+                Value::Null
+            }
+            Action::CancelFindGameFiles => {
+                super::cancel_find();
                 Value::Null
             }
             Action::SetSettings { patch } => {
@@ -1894,11 +1906,30 @@ impl App {
             return;
         }
         let installed = project_installed(&p.repo);
-        // A new player's profile (first_run.rs): the build is installed by the pass too. So is a
-        // build whose folder is there with its list but without its program: an antivirus took
-        // it (the build is installed again as Install does; Uninstall takes the whole folder).
+        // A new player's profile (first_run.rs): the build is installed by the pass too. A build
+        // whose folder is there with its list but without its program (an antivirus took it;
+        // Uninstall takes the whole folder) is said with the file's name, and installed again
+        // by the pass when the player presses Retry.
         let damaged = !installed && linko::package_dir().join("linkoarts.json").is_file();
         let new_player = super::first_run::fresh(installed);
+        // Installed again (or never gone): a program gone later is said again.
+        if installed {
+            REPAIR_ASKED.store(false, std::sync::atomic::Ordering::Relaxed);
+            DAMAGE_SAID.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        if damaged && !new_player && !REPAIR_ASKED.load(std::sync::atomic::Ordering::Relaxed) {
+            if !DAMAGE_SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                super::ready::fail(
+                    "build",
+                    "",
+                    msg!(
+                        "The build's program {file} is gone: an antivirus takes it, as a rule. Press Retry: the launcher installs the build again.",
+                        file = linko::runner_exe().display()
+                    ),
+                );
+            }
+            return;
+        }
         let fresh = new_player || damaged;
         if (!installed && !fresh) || super::ready::running() {
             return;
@@ -1944,15 +1975,6 @@ impl App {
         if !after_build && installed && self.state_of(&p.repo).is_none_or(|s| s.checking) {
             return;
         }
-        // A damaged build is installed again once a run: an antivirus that takes its program again
-        // each time is not fed the build forever.
-        if !after_build
-            && !installed
-            && !new_player
-            && REPAIRING.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            return;
-        }
         if !after_build {
             if !super::ready::begin(since_open) {
                 return;
@@ -1960,9 +1982,6 @@ impl App {
             // A new player's first build (or a damaged one again): the newest release, as Install
             // does.
             if !installed {
-                if !new_player {
-                    REPAIRING.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
                 super::ready::building("");
                 self.start(ctx, p, Kind::Install);
                 return;

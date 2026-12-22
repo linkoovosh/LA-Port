@@ -296,5 +296,11 @@
   "Not enough free space on {drive} for the download: {need} GB needed, {free} GB free. Free up space on the drive, then press Retry.": "На диске {drive} мало места для загрузки: нужно {need} ГБ, свободно {free} ГБ. Освободите место на диске и нажмите «Повторить».",
   "The disk is full: {path} could not be written. Free up space on the drive, then press Retry.": "Диск заполнен: не удалось записать {path}. Освободите место на диске и нажмите «Повторить».",
   "{path} could not be written: access was refused. An antivirus or another program may be holding it: look in the antivirus's quarantine, then press Retry.": "Не удалось записать {path}: доступ запрещён. Возможно, его держит антивирус или другая программа: загляните в карантин антивируса и нажмите «Повторить».",
-  "{path} could not be written: {error}.": "Не удалось записать {path}: {error}."
+  "{path} could not be written: {error}.": "Не удалось записать {path}: {error}.",
+  "The search was stopped. Choose the game's folder with Browse.": "Поиск остановлен. Укажите папку игры кнопкой «Указать папку игры».",
+  "The search took a minute and was stopped. Choose the game's folder with Browse.": "Поиск шёл минуту и остановлен. Укажите папку игры кнопкой «Указать папку игры».",
+  "The build's program {file} is gone: an antivirus takes it, as a rule. Press Retry: the launcher installs the build again.": "Пропал файл программы сборки {file}: обычно его забирает антивирус. Нажмите «Повторить» — лаунчер поставит сборку заново.",
+  "the MurCHAT mirror is busy": "зеркало MurCHAT занято",
+  "the MurCHAT mirror is too slow here ({speed} KB/s)": "зеркало MurCHAT здесь слишком медленное ({speed} КБ/с)",
+  "the MurCHAT mirror's list has another file of the build ({tag}, SHA-256 {sha})": "в списке зеркала MurCHAT другой файл сборки ({tag}, SHA-256 {sha})"
 }

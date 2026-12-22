@@ -1249,6 +1249,19 @@ pub(crate) fn saves_profile() -> (Option<&'static str>, Option<String>) {
     (profile, note)
 }
 
+/// The RP pack's file of the game's own texts and icons for the RP (`runner\rp\rp-files.txt`,
+/// signed and checked with the rest of the pack, rp_pack.rs), for the build's `LARP_RP_FILES`:
+/// only on a start on the RP server (`profile` [`RP_SAVES`]) and only when the pack has it. The
+/// build takes it only with the RP saves profile set too (agreed with the build's session,
+/// 22 Dec 2026); an older build does not know the variable.
+pub(crate) fn rp_files(
+    profile: Option<&str>,
+    package: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    let file = package.join("runner").join("rp").join("rp-files.txt");
+    (profile == Some(RP_SAVES) && file.is_file()).then_some(file)
+}
+
 /// After the game closed: the MurCHAT token is taken out of the mod's settings, and what the
 /// mod said of the account (the name, the balance) is kept for the window.
 pub(crate) fn after_play() {
@@ -1354,6 +1367,22 @@ mod tests {
         );
         assert_eq!(murchat_server(A), None);
         assert_eq!(murchat_server("127.0.0.1:7790"), None);
+    }
+
+    #[test]
+    fn the_rp_files_go_only_to_a_start_on_the_rp_and_only_when_the_pack_has_them() {
+        let package = std::env::temp_dir().join(format!("linko-rp-files-{}", std::process::id()));
+        let rp = package.join("runner").join("rp");
+        std::fs::create_dir_all(&rp).unwrap();
+        assert_eq!(rp_files(Some(RP_SAVES), &package), None);
+        std::fs::write(rp.join("rp-files.txt"), "x").unwrap();
+        assert_eq!(
+            rp_files(Some(RP_SAVES), &package),
+            Some(rp.join("rp-files.txt"))
+        );
+        assert_eq!(rp_files(Some(ONLINE_SAVES), &package), None);
+        assert_eq!(rp_files(None, &package), None);
+        let _ = std::fs::remove_dir_all(&package);
     }
 
     #[test]

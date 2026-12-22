@@ -1528,7 +1528,7 @@ fn find_game_in(dir: &Path, depth: u32) -> Option<PathBuf> {
     if dir.join(EXE_NAME).is_file() {
         return Some(dir.to_path_buf());
     }
-    if depth == 0 {
+    if depth == 0 || find_stopped() {
         return None;
     }
     let entries = std::fs::read_dir(dir).ok()?;
@@ -1583,6 +1583,25 @@ fn drive_connected(dir: &Path) -> bool {
     crate::platform::drive_connected(dir)
 }
 
+/// The drives' search ([`search_drives`]) stopped by the player (Cancel).
+static FIND_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// When the drives' search gives up: at most a minute (the owner, 22 Dec 2026).
+static FIND_DEADLINE: Mutex<Option<Instant>> = Mutex::new(None);
+const FIND_AT_MOST: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn find_stopped() -> bool {
+    FIND_CANCEL.load(std::sync::atomic::Ordering::Relaxed)
+        || FIND_DEADLINE
+            .lock()
+            .unwrap()
+            .is_some_and(|deadline| Instant::now() >= deadline)
+}
+
+/// Stops the drives' search under way (the window's Cancel).
+pub(crate) fn cancel_find() {
+    FIND_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The player's own folder first (a copy on the desktop, in Downloads or OneDrive's desktop is
 /// three or four levels under it: `Desktop\GTA\Game`), then every drive's or volume's folders,
 /// four levels down, for the game's exe (a new player of 22 Dec 2026: three levels from a drive
@@ -1592,10 +1611,30 @@ fn search_drives() -> Result<String, String> {
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .filter(|h| h.is_dir());
-    for root in home.into_iter().chain(crate::platform::game_search_roots()) {
-        if let Some(found) = find_game_in(&root, 4) {
-            return Ok(found.display().to_string());
-        }
+    FIND_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+    *FIND_DEADLINE.lock().unwrap() = Some(Instant::now() + FIND_AT_MOST);
+    let found = home
+        .into_iter()
+        .chain(crate::platform::game_search_roots())
+        .find_map(|root| find_game_in(&root, 4));
+    let timed_out = FIND_DEADLINE
+        .lock()
+        .unwrap()
+        .take()
+        .is_some_and(|deadline| Instant::now() >= deadline);
+    if let Some(found) = found {
+        return Ok(found.display().to_string());
+    }
+    if FIND_CANCEL.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        return Err(
+            msg_str!("The search was stopped. Choose the game's folder with Browse.").into(),
+        );
+    }
+    if timed_out {
+        return Err(msg_str!(
+            "The search took a minute and was stopped. Choose the game's folder with Browse."
+        )
+        .into());
     }
     Err(msg_str!("The game was not found on any drive. Choose its folder with Browse.").into())
 }
@@ -5209,6 +5248,20 @@ fn play(
         let (profile, note) = accounts::saves_profile();
         command.env("VICTORY_SAVES_PROFILE", profile.unwrap_or(""));
         job.lock().unwrap().log.extend(note);
+        // The RP's texts and icons over the game's files: on the RP server only, never left over
+        // from the launcher's own environment.
+        match accounts::rp_files(profile, &linko::package_dir()) {
+            Some(file) => {
+                job.lock().unwrap().log.push(format!(
+                    "RP files of this start: LARP_RP_FILES={}",
+                    file.display()
+                ));
+                command.env("LARP_RP_FILES", file);
+            }
+            None => {
+                command.env_remove("LARP_RP_FILES");
+            }
+        }
         // A mod that opens its menu on F5 gets the key: the build's F5 would also turn keyboard
         // driving and flight off (build 0.38 and newer read this; older ones ignore it).
         if mods::frees_f5() {

@@ -1835,6 +1835,14 @@ pub(crate) fn preview(
     // The game saves' profile, as Play sets it (launcher.rs; nothing is asked of a server here).
     let (profile, note) = super::accounts::saves_profile();
     command.env("VICTORY_SAVES_PROFILE", profile.unwrap_or(""));
+    match super::accounts::rp_files(profile, &package_dir()) {
+        Some(file) => {
+            command.env("LARP_RP_FILES", file);
+        }
+        None => {
+            command.env_remove("LARP_RP_FILES");
+        }
+    }
     if let Some(profile) = profile {
         command.env("VICTORY_DATA_DIR", mode_data(Some(profile)));
     }
@@ -2201,19 +2209,40 @@ fn from_mirror(
     if error == "stopped" {
         return Err(error);
     }
-    let item = match crate::mirror::item("build") {
-        Ok(item) if item.tag == release.tag && item.sha256 == release.sha256 => item,
-        _ => return Err(error),
-    };
     job.lock().unwrap().log.push(format!(
         "GitHub failed ({error}); downloading the same file from the MurCHAT mirror"
     ));
     ctx.request_repaint();
+    mirror_fetch(job, ctx, release, to, crate::mirror::Patience::Wait)
+        .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))
+}
+
+/// The build's ZIP from the MurCHAT mirror, when its signed list names this very file (this tag
+/// with this SHA-256); a list without it, a busy or slow mirror (`Quick`) is an error at once.
+fn mirror_fetch(
+    job: &Arc<Mutex<Job>>,
+    ctx: &Ctx,
+    release: &Release,
+    to: &Path,
+    patience: crate::mirror::Patience,
+) -> Result<(), String> {
+    let item = match crate::mirror::item("build") {
+        Ok(item) if item.tag == release.tag && item.sha256 == release.sha256 => item,
+        Ok(item) => {
+            return Err(msg!(
+                "the MurCHAT mirror's list has another file of the build ({tag}, SHA-256 {sha})",
+                tag = item.tag,
+                sha = item.sha256
+            ))
+        }
+        Err(error) => return Err(error),
+    };
     let stop_job = job.clone();
     let mut said = 0u64;
     crate::mirror::fetch_to(
         &item,
         to,
+        patience,
         &move || stop_job.lock().unwrap().stopped,
         &mut |got, size| {
             let quarter = got * 4 / size.max(1);
@@ -2228,7 +2257,6 @@ fn from_mirror(
             }
         },
     )
-    .map_err(|mirror| msg!("{error}; the MurCHAT mirror: {mirror}"))
 }
 
 /// Unpacks the build's ZIP into the new folder `to`. The ZIP has one folder at its top, which is
@@ -2367,9 +2395,37 @@ pub(crate) fn install(job: &Arc<Mutex<Job>>, ctx: &Ctx, updating: bool) -> Resul
     std::fs::create_dir_all(&downloads)
         .map_err(|error| format!("cannot make {}: {error}", downloads.display()))?;
     let zip_path = downloads.join(format!("{}-{ASSET}", release.tag));
-    let result = download(job, ctx, &release, &zip_path)
-        .or_else(|error| from_mirror(job, ctx, &release, &zip_path, error))
-        .and_then(|()| place(job, ctx, &zip_path, &release.tag, updating));
+    // The online launcher asks the mirror first and GitHub when the mirror cannot give this very
+    // file at once (busy, slow, another file in its list, unreachable); the single-player one
+    // GitHub first and the mirror when GitHub fails.
+    let fetched = if crate::mirror::first() {
+        job.lock()
+            .unwrap()
+            .log
+            .push("downloading from the MurCHAT mirror first".to_owned());
+        mirror_fetch(
+            job,
+            ctx,
+            &release,
+            &zip_path,
+            crate::mirror::Patience::Quick,
+        )
+        .or_else(|mirror| {
+            if mirror == "stopped" {
+                return Err(mirror);
+            }
+            job.lock().unwrap().log.push(format!(
+                "the MurCHAT mirror: {mirror}; downloading from GitHub"
+            ));
+            ctx.request_repaint();
+            download(job, ctx, &release, &zip_path)
+                .map_err(|error| msg!("{error}; the MurCHAT mirror: {mirror}"))
+        })
+    } else {
+        download(job, ctx, &release, &zip_path)
+            .or_else(|error| from_mirror(job, ctx, &release, &zip_path, error))
+    };
+    let result = fetched.and_then(|()| place(job, ctx, &zip_path, &release.tag, updating));
     let _ = std::fs::remove_file(&zip_path);
     result
 }

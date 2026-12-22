@@ -14,6 +14,7 @@ import { loadInputPrefs } from "@/lib/pad-check"
 import { recommendOnFirstPlay } from "@/lib/auto-recommended"
 import { oldRtx50Driver } from "@/lib/nv-driver"
 import { UpdateButton } from "./update-button"
+import { LAST_SERVER_NAME } from "@/features/dialogs/servers-dialog"
 
 export type ActionState =
   | { kind: "busy"; label: string }
@@ -60,10 +61,17 @@ export function actionState(p: Project, snap: Snapshot, name: (p: Project) => st
 export async function signIn() {
   await run({ type: "murchat", what: "connect" })
   await useStore.getState().refresh()
+  // MurCHAT does not answer on this PC: a window says what to do, with Open and Download (the
+  // owner, 22 Dec 2026: a new player pressed Sign in and saw nothing happen).
+  await new Promise((r) => window.setTimeout(r, 1500))
+  await useStore.getState().refresh()
+  if (useStore.getState().snap?.murchat?.state === "waiting") useStore.getState().open({ kind: "murchat_missing" })
 }
 
 /** Whether this run of the launcher said already that the RTX 50's driver is too old. */
 let oldDriverSaid = false
+/** Whether this run of the launcher said already that the game's version is not the build's. */
+let versionSaid = false
 
 /** The build whose long first start the player was told of before Play, in this run of the launcher. */
 let coldSaid = ""
@@ -77,6 +85,14 @@ export async function startPlay(repo: string, driverSaid = false, coldOk = false
   if (!driverSaid && !oldDriverSaid && oldRtx50Driver(useStore.getState().snap?.system)) {
     oldDriverSaid = true
     useStore.getState().open({ kind: "old_driver", repo })
+    return
+  }
+  // A game of another version than the build was checked on: said once a run, before Play, with
+  // the version found and the one needed (the owner, 22 Dec 2026).
+  const files = useStore.getState().snap?.files
+  if (!versionSaid && files?.version && !files.version_ok) {
+    versionSaid = true
+    useStore.getState().open({ kind: "game_version", repo })
     return
   }
   // A build's first start on this PC prepares its shaders for minutes, the picture standing: said
@@ -347,5 +363,24 @@ export function ActionNote({ project: p }: { project: Project }) {
       <p className="text-body text-fg-3">{text}</p>
       {restore}
     </>
+  )
+}
+
+/** Under Play in the online launcher with online on: the server Play goes to (the one picked last,
+ * never picked the RP), and the way to change it: Play does not ask (the owner, 22 Dec 2026). */
+export function ServerNote({ project: p }: { project: Project }) {
+  const t = useT()
+  const shown = useStore((s) => s.snap?.brand.edition === "mp" && !!s.snap?.linko.online)
+  const open = useStore((s) => s.open)
+  if (!shown || p.kind !== "release") return null
+  const name = localStorage.getItem(LAST_SERVER_NAME) ?? "LinkoArts RP"
+  return (
+    <p className="text-secondary text-fg-3">
+      {t("library.note.server", { name })}
+      {" · "}
+      <button type="button" onClick={() => open({ kind: "servers", repo: p.repo, pick: true })} className="cursor-pointer font-medium text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+        {t("library.note.changeServer")}
+      </button>
+    </p>
   )
 }

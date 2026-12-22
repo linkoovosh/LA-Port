@@ -1035,6 +1035,31 @@ fn download(id: &str, found: &Found) -> Result<Vec<u8>, String> {
 }
 
 fn download_from(id: &str, found: &Found) -> Result<Vec<u8>, String> {
+    let mirrored = || {
+        crate::mirror::item(&if found.mirror.is_empty() {
+            format!("mod:{id}")
+        } else {
+            found.mirror.clone()
+        })
+        .ok()
+        .filter(|item| {
+            item.tag == found.tag
+                && item.file == found.asset
+                && found.sha256.as_deref() == Some(item.sha256.as_str())
+        })
+    };
+    // The online launcher: the mirror first when its signed list has this very file, GitHub
+    // when it cannot give it at once (crate::mirror::first).
+    if crate::mirror::first() && !found.url.is_empty() {
+        if let Some(item) = mirrored() {
+            return crate::mirror::fetch_patient(&item, crate::mirror::Patience::Quick).or_else(
+                |mirror| {
+                    download_github(found)
+                        .map_err(|error| msg!("{error}; the MurCHAT mirror: {mirror}"))
+                },
+            );
+        }
+    }
     let from_github = if found.url.is_empty() {
         Err("GitHub could not be read".to_owned())
     } else {

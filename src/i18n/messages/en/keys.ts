@@ -181,7 +181,7 @@ export default {
       build_home: "Player menu (on a server)",
       build_chat: "Chat (on a server)",
       rp_place: "RP: hold at a place (job, home, bank)",
-      multi_aid: "RP: help the hurt — look over, first aid, lift, stretcher, ambulance (hold beside them)",
+      multi_aid: "RP: help the wounded, yourself or another (hold)",
       vise_menu: "VISE menu",
       vise_horn_boost: "VISE menu: Horn Boost (Hold E), if turned on",
       modmee_editor: "Modmee: character editor",

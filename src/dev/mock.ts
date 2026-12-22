@@ -106,7 +106,7 @@ const mockKeys: Keymap = {
     fixedKey("mod.kerosene.clean", "kerosene", 0x23, ["solo"], "any", true, true),
     fixedKey("mod.multi.hud", "kerosene-multi", 0x72, ["online", "rp"], "any", true, true),
     fixedKey("mod.multi.players", "kerosene-multi", 0x12, ["online", "rp"], "any", true, true),
-    fixedKey("mod.multi.aid", "kerosene-multi", 0x59, ["rp"], "foot", true, true),
+    fixedKey("mod.multi.aid", "kerosene-multi", 0x59, ["rp"], "any", true, true),
     fixedKey("build.f5", "build", 0x74, ALL_MODES, "any", false),
     fixedKey("build.f6", "build", 0x75, ALL_MODES, "any"),
     fixedKey("build.f7", "build", 0x76, ALL_MODES, "any"),
@@ -737,6 +737,8 @@ async function act(a: Action): Promise<unknown> {
         },
       } satisfies OnlinePageView
     }
+    case "open_murchat":
+      return { opened: !params.has("nomurchat") }
     case "online_top_up":
       return { opened: params.has("nomurchat") ? "site" : "murchat" }
     case "portwatch_mods":
@@ -769,7 +771,9 @@ async function act(a: Action): Promise<unknown> {
     }
     case "murchat": {
       const m = state.murchat
-      if (a.what === "connect") {
+      // `?nomurchat`: MurCHAT is not running here (the window «MurCHAT is not running»).
+      if (a.what === "connect" && params.has("nomurchat")) Object.assign(m, { wanted: true, state: "waiting" })
+      else if (a.what === "connect") {
         Object.assign(m, { wanted: true, state: "asking" })
         // The player allows the launcher in MurCHAT a moment later.
         setTimeout(() => {

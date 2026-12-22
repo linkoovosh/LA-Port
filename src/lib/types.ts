@@ -875,6 +875,7 @@ export type Action =
   | { type: "online_sign_out"; address: string }
   | { type: "online_page"; refresh?: boolean }
   | { type: "online_top_up" }
+  | { type: "open_murchat" }
   | {
       type: "murchat"
       what: "connect" | "disconnect" | "nick" | "invite" | "clear_party" | "report_send" | "report_drop" | "reports_ask" | "reports_always" | "reports_never" | "session_send" | "session_drop" | "sessions_ask" | "sessions_always" | "sessions_never" | "reports_delete" | "simulate_crash" | "join_yes" | "join_no" | "online" | "online_prepare" | "join_friend"
@@ -884,6 +885,7 @@ export type Action =
   | { type: "install_tools" }
   | { type: "set_game_dir"; path: string }
   | { type: "find_game_files" }
+  | { type: "cancel_find_game_files" }
   | {
       type: "set_settings"
       patch: Partial<{ warm_before_play: boolean; warm_pipelines: boolean; launch_args: string; extra_env: string; proxy_url: string }>

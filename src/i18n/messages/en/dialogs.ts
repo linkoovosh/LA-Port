@@ -39,6 +39,19 @@ export default {
     play: "Got it, start",
     later: "Not now",
   },
+  murchatMissing: {
+    title: "MurCHAT is not running",
+    text: "The online launcher signs in through MurCHAT on this PC. Open MurCHAT and sign in: the launcher connects by itself. No MurCHAT yet? Get it from its official site.",
+    open: "Open MurCHAT",
+    download: "Download from the official site",
+    waiting: "Waiting for MurCHAT: this window closes by itself once it answers.",
+    absent: "MurCHAT is not installed on this PC: get it from its official site, install it and sign in.",
+  },
+  gameVersion: {
+    title: "Not the game's version the build needs",
+    text: "The game folder holds version {found}, and LinkoArts build was made and checked on version {needed}. With another version the game usually closes right at the start. A copy of version {needed} is needed.",
+    choose: "Choose another folder",
+  },
   oldDriver: {
     title: "Old graphics driver",
     text: "Old graphics driver ({version}): on RTX 50 the game hangs with it (device hung). Update the NVIDIA driver to 621.47 or newer, best with a \u201cClean installation\u201d.",

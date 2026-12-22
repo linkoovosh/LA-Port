@@ -37,12 +37,14 @@ export function Dialogs() {
       {dialog?.kind === "setup" && <SetupDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "first_run" && <FirstRunDialog onClose={close} />}
       {dialog?.kind === "old_driver" && <OldDriverDialog repo={dialog.repo} onClose={close} />}
+      {dialog?.kind === "game_version" && <GameVersionDialog repo={dialog.repo} onClose={close} />}
+      {dialog?.kind === "murchat_missing" && <MurchatMissingDialog onClose={close} />}
       {dialog?.kind === "cold_start" && <ColdStartDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "trust" && <TrustDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "saves" && <SavesDialog repo={dialog.repo} onClose={close} />}
       {dialog?.kind === "presets" && <PresetsDialog repo={dialog.repo} choice={dialog.choice} onClose={close} />}
       {dialog?.kind === "input" && <InputDialog onClose={close} onPlay={() => void playNow(dialog.repo)} />}
-      {dialog?.kind === "servers" && <ServersDialog onClose={close} onPlay={() => void playNow(dialog.repo, true)} />}
+      {dialog?.kind === "servers" && <ServersDialog pick={dialog.pick} onClose={close} onPlay={() => void playNow(dialog.repo, true)} />}
       {dialog?.kind === "pad_check" && <PadCheckDialog onClose={close} />}
       <MoveDialog />
       <ImportErrorDialog />
@@ -348,8 +350,8 @@ function SetupDialog({ repo, onClose }: { repo: string; onClose(): void }) {
           >
             {!filesOk && (
               <>
-                <Button size="sm" variant="ghost" disabled={snap.files.searching} onClick={() => void run({ type: "find_game_files" })}>
-                  {snap.files.searching ? <Spinner /> : <Search />} {t("common.find")}
+                <Button size="sm" variant="ghost" onClick={() => void run({ type: snap.files.searching ? "cancel_find_game_files" : "find_game_files" })}>
+                  {snap.files.searching ? <><Spinner /> {t("common.cancel")}</> : <><Search /> {t("common.find")}</>}
                 </Button>
                 <Button size="sm" onClick={async () => { const d = await pickFolder(t("dialogs.setup.files.pick")); if (d) void run({ type: "set_game_dir", path: d }) }}>
                   <FolderOpen /> {t("common.choose")}
@@ -391,6 +393,84 @@ function ColdStartDialog({ repo, onClose }: { repo: string; onClose(): void }) {
             }}
           >
             {t("dialogs.coldStart.play")}
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
+/** «Sign in with MurCHAT» while MurCHAT does not answer on this PC: open it, or get it from its
+ * site. Closes by itself once MurCHAT answers (it asks the player, or the link is on). */
+function MurchatMissingDialog({ onClose }: { onClose(): void }) {
+  const t = useT()
+  const state = useStore((s) => s.snap?.murchat?.state ?? "off")
+  const [absent, setAbsent] = useState(false)
+  useEffect(() => {
+    if (state === "asking" || state === "on" || state === "not_signed_in") onClose()
+  }, [state, onClose])
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("dialogs.murchatMissing.title")}
+      className="w-[min(600px,calc(100vw-48px))]"
+      description={t("dialogs.murchatMissing.text")}
+      footer={
+        <>
+          <Button
+            variant="primary"
+            onClick={async () => {
+              const r = await run<{ opened: boolean }>({ type: "open_murchat" })
+              setAbsent(r?.opened === false)
+            }}
+          >
+            <ExternalLink /> {t("dialogs.murchatMissing.open")}
+          </Button>
+          <Button variant="secondary" onClick={() => void openUrl(MURCHAT_URL)}>
+            <Download /> {t("dialogs.murchatMissing.download")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex items-center gap-3 rounded-lg border border-line bg-fill-1 px-3 py-2">
+        {absent ? <AlertTriangle className="size-4 shrink-0 text-warn" /> : <Spinner />}
+        <p className="min-w-0 flex-1 text-secondary text-fg-2">{absent ? t("dialogs.murchatMissing.absent") : t("dialogs.murchatMissing.waiting")}</p>
+      </div>
+    </Dialog>
+  )
+}
+
+/** The game's version is not the one the build was checked on: which was found, which is needed. */
+function GameVersionDialog({ repo, onClose }: { repo: string; onClose(): void }) {
+  const t = useT()
+  const files = useStore((s) => s.snap?.files)
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("dialogs.gameVersion.title")}
+      description={t("dialogs.gameVersion.text", { found: files?.version ?? "?", needed: files?.tested ?? "" })}
+      footer={
+        <>
+          <Button
+            variant="primary"
+            onClick={async () => {
+              const dir = await pickFolder(t("dialogs.setup.files.pick"))
+              if (dir) await run({ type: "set_game_dir", path: dir })
+              onClose()
+            }}
+          >
+            <FolderOpen /> {t("dialogs.gameVersion.choose")}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onClose()
+              void startPlay(repo, true)
+            }}
+          >
+            {t("dialogs.oldDriver.playAnyway")}
           </Button>
         </>
       }
@@ -499,8 +579,8 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
           : (snap.files.find_error ?? (snap.files.chosen ? t("dialogs.setup.files.missing", { files: formatList(snap.files.missing) }) : t("dialogs.firstRun.game.hint"))),
       extra: !snap.files.ok && (
         <>
-          <Button size="sm" variant="ghost" disabled={snap.files.searching} onClick={() => void run({ type: "find_game_files" })}>
-            {snap.files.searching ? <Spinner /> : <Search />} {t("common.find")}
+          <Button size="sm" variant="ghost" onClick={() => void run({ type: snap.files.searching ? "cancel_find_game_files" : "find_game_files" })}>
+            {snap.files.searching ? <><Spinner /> {t("common.cancel")}</> : <><Search /> {t("common.find")}</>}
           </Button>
           <Button size="sm" onClick={async () => { const d = await pickFolder(t("dialogs.setup.files.pick")); if (d) void run({ type: "set_game_dir", path: d }) }}>
             <FolderOpen /> {t("dialogs.firstRun.game.pick")}
@@ -543,10 +623,9 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
     },
     {
       online: true,
-      // Play makes the server's pack ready itself before the game starts (rp_pack.rs): it does
-      // not hold Play here, nor do the card's files below (Play waits for the pass to finish).
-      optional: true,
-      done: snap.linko.online && passDone,
+      // The server's pack holds Play: without it the server lets no one in (the owner, 22 Dec
+      // 2026). The card's files below do not: Play waits for the pass to finish and takes them.
+      done: snap.linko.online && (passDone || r.what === "nvidia" || r.what === "amd"),
       busy: working("pack"),
       title: t("dialogs.firstRun.pack.title"),
       detail: failedAt("pack") ? r.error : working("pack") ? [r.name, progress].filter(Boolean).join(" · ") : snap.linko.online && passDone ? t("dialogs.firstRun.pack.done") : t("dialogs.firstRun.waiting"),
@@ -580,7 +659,8 @@ function FirstRunDialog({ onClose }: { onClose(): void }) {
   const done = steps.filter((s) => s.done).length
   const all = done === steps.length
   // What Play needs from the player's side and the launcher's first: the game, the sign-in, the
-  // build and the mods (a new player of 22 Dec 2026 waited on DLSS's files with the rest ready).
+  // build, the mods and the RP pack (a new player of 22 Dec 2026 waited on DLSS's files with the
+  // rest ready).
   const playable = steps.every((s) => s.done || s.optional)
   const failed = r.state === "failed"
   return (

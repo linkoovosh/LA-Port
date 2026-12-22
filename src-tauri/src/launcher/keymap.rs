@@ -635,9 +635,11 @@ const MOD_KEYS: &[ModKey] = &[
         may_be_none: true,
     },
     // The RP's one key for the hurt (asked for by the medics, 22.12): held beside one lying, it
-    // looks them over, gives first aid, lifts them, puts them on a stretcher and into the
-    // ambulance; held over one's own work, it stops it. Empty in settings.ini: the server's, Y
-    // (Kerosene Multi `config.rs` `aid_key`, `rpems::key_of`; server `ems.rs` `AID_KEY`).
+    // looks them over, gives first aid, lifts them, takes a stretcher, a bed; held on oneself, it
+    // presses one's own wound; a medic sitting in the ambulance loads the one on the stretcher
+    // with it, so it is not a key on foot only; held over one's own work, it stops it. Empty in
+    // settings.ini: the server's, Y (Kerosene Multi `config.rs` `aid_key`, `rpems::key_of`;
+    // server `ems.rs` `AID_KEY`).
     ModKey {
         id: "multi.aid",
         owner: "kerosene-multi",
@@ -645,7 +647,7 @@ const MOD_KEYS: &[ModKey] = &[
         key: "aid_key",
         default: 0x59,
         modes: RP,
-        when: When::Foot,
+        when: When::Any,
         may_be_none: false,
     },
 ];
@@ -1459,7 +1461,7 @@ mod tests {
         if let Some(y) = aid {
             assert_eq!(y["keys"], json!([0x59]));
             assert_eq!(y["modes"], json!(["rp"]));
-            assert_eq!(y["when"], "foot");
+            assert_eq!(y["when"], "any");
             assert_eq!(y["change"], true);
         }
         assert_eq!(
