@@ -1,0 +1,120 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Modmee · Tattoo Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101214;color:#f6f5ef;font:15px/1.45 "Segoe UI",sans-serif;--mint:#b7f792;--border:#34383a}
+header,footer,.line,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{padding:18px 3vw;justify-content:space-between;border-bottom:1px solid var(--border)}
+main{display:grid;grid-template-columns:1fr minmax(275px,330px);gap:24px;margin:24px 3vw}h1{font-size:23px;margin:0;letter-spacing:-.6px}h2{font-size:17px;margin:0 auto 0 0}
+b{color:var(--mint)}small,footer,p{color:#aeb5b6}small{font-size:12px;letter-spacing:1px;text-transform:uppercase}
+button,.btn,select{font:inherit;font-weight:550;border:1px solid #42484b;padding:9px 14px;border-radius:9px;color:inherit;background:#25282b;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--mint)}.primary{background:var(--mint);color:#101214;border-color:var(--mint)}
+button:disabled,.muted{opacity:.4;cursor:default}input[type=file]{display:none}input[type=range]{width:100%;accent-color:var(--mint)}
+aside,article{background:#181b1e;border:1px solid var(--border);border-radius:16px;padding:20px;min-width:0}
+#stage{position:relative;display:grid;place-items:center;min-height:385px;height:63vh;margin:16px 0;background:repeating-conic-gradient(#272a2c 0 25%,#212427 0 50%) 50%/24px 24px;border-radius:10px;overflow:hidden}
+canvas{max-width:100%;max-height:100%;position:absolute;cursor:move;touch-action:none}#intro{text-align:center;max-width:390px;padding:20px}#intro h1{font-size:30px}
+#list{display:grid;gap:5px;max-height:32vh;overflow:auto;margin:15px 0}#list button{display:flex;width:100%;overflow:hidden;align-items:center;gap:12px;text-align:left;padding:8px}
+#list img{object-fit:contain;background:#d6d4c9;width:32px;height:32px;border-radius:5px}#list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+#list .active{border-color:var(--mint);background:#27342a}select{max-width:100%}fieldset{border:0;padding:0;margin:18px 0 0}fieldset:disabled{opacity:.45}
+output{float:right;font-variant-numeric:tabular-nums;color:var(--mint)}fieldset label{display:block;margin:12px 0}.tools button{font-size:13px;flex:auto;padding:7px 9px}#note{margin:0}#msg{color:#ffd397}footer{border-top:1px solid var(--border);font-size:13px}
+@media(max-width:810px){main{grid-template-columns:1fr}#stage{height:50vh}}
+</style>
+<header><div><small><b>Modmee</b> &nbsp; / &nbsp; Local tools</small><h1>Tattoo Studio</h1></div>
+<div class="line"><label class="btn">Open GLB or texture<input id="file" type=file accept=".glb,.png,.jpg,.jpeg"></label>
+<button id="png" disabled>Save ink PNG</button><button id="save" class="primary" disabled>Export copy</button></div></header>
+<main><article><div class="line"><h2 id="title">Texture workspace</h2><select aria-label="Material" id="mat" hidden></select></div>
+<div id="stage"><canvas id="view" hidden></canvas><div id="intro"><small>01 &nbsp; / &nbsp; Base image</small><h1>Choose a canvas</h1><p>Open an embedded GLB or a texture image. Pick the skin material, then add transparent PNG designs.</p><button id="open">Browse files</button></div></div>
+<p id="note">Your original file stays unchanged. Everything runs locally.</p><div id="msg" role="alert"></div></article>
+<aside><div class="line"><h2>Ink layers <b id="count">0</b></h2><label class="btn muted" id="add">+ Add PNG<input type=file id="art" accept="image/png" multiple disabled></label></div>
+<div id="list"></div><p id="help">Add multiple designs at once. Drag the selected design on the texture. Hidden designs stay out of the export.</p>
+<div class="tools"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button></div>
+<fieldset id="props" disabled><div class="tools"><button id="hide">Hide</button><button id="up">Raise</button><button id="down">Lower</button><button id="remove">Remove</button></div>
+<div id="controls"></div><select aria-label="Blend" id="blend"><option value="multiply">Multiply ink</option><option value="source-over">Full colour</option></select></fieldset>
+</aside></main><footer><span>GLB export keeps the model and updates only the painted materials. Import the new file as a custom character.</span><span>UV texture view · No game connection</span></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), view=$('view'), ctx=view.getContext('2d'), enc=new TextEncoder()
+let glb,base,layers=[],at=-1,historyBack=[],historyNext=[],material=0,original='',surfaces=new Map(),drag,locked=false
+function check(ok,msg){if(!ok)throw Error(msg)}
+function guard(f){return async e=>{if(locked)return;locked=true;$('msg').textContent='';try{await f(e)}catch(err){$('msg').textContent=err.message}finally{locked=false;if(e.target.type==='file')e.target.value=''}}}
+async function bitmap(file){check(file.size<=64*1024**2,'Image exceeds 64 MiB.');const img=await createImageBitmap(file)
+check(img.width<=8192&&img.height<=8192&&img.width*img.height<=16777216,'Use a texture up to 16 megapixels.');return img}
+function parse(buf){
+ const dv=new DataView(buf),w=i=>dv.getUint32(i,true)
+ check(buf.byteLength>=32&&w(0)===0x46546c67&&w(4)===2&&w(8)===buf.byteLength&&w(16)===0x4e4f534a,'Choose a GLB 2.0 file.')
+ const n=w(12),p=20+n;check(p+8<=buf.byteLength&&w(p+4)===0x004e4942&&p+8+w(p)===buf.byteLength,'Expected one embedded binary buffer.')
+ const doc=JSON.parse(new TextDecoder().decode(buf.slice(20,p))),bin=buf.slice(p+8)
+ check(doc.buffers?.length===1&&!doc.buffers[0].uri&&doc.buffers[0].byteLength<=bin.byteLength&&doc.images?.every(x=>!x.uri),'Use embedded textures and buffers.')
+ const mats=[];doc.materials?.forEach((m,i)=>{
+ const t=doc.textures?.[m.pbrMetallicRoughness?.baseColorTexture?.index],im=doc.images[t?.source],v=doc.bufferViews?.[im?.bufferView]
+ if(!v||v.buffer!==0||!['image/png','image/jpeg'].includes(im.mimeType)||t.extensions||v.extensions)return
+ const a=v.byteOffset??0,b=a+v.byteLength;check(Number.isSafeInteger(a)&&a>=0&&Number.isSafeInteger(b)&&b>a&&b<=bin.byteLength,'Invalid texture range.')
+ mats.push({i,name:i+' · '+(m.name||'Material'),file:new Blob([bin.slice(a,b)],{type:im.mimeType})})})
+ check(mats.length,'No embedded PNG or JPEG base colours found.');return {doc,bin,mats}
+}
+function snapshot(){return {layers:layers.map(l=>({...l})),at}}
+function record(){historyBack.push(snapshot());if(historyBack.length>60)historyBack.shift();historyNext=[];$('undo').disabled=false;$('redo').disabled=true}
+function restore(from,to){if(!from.length)return;to.push(snapshot());({layers,at}=from.pop());refresh()}
+function switchTo(i,img){material=i;base=img;({layers,at}=surfaces.get(i)||{layers:[],at:-1});historyBack=[];historyNext=[];view.width=base.width;view.height=base.height;view.hidden=false;$('intro').hidden=true;$('art').disabled=false;$('add').classList.remove('muted');$('note').textContent=base.width+' × '+base.height+' px · Drag to position. The original UV layout stays intact.';refresh()}
+$('open').onclick=()=>$('file').click()
+$('file').onchange=guard(async e=>{const f=e.target.files[0];if(!f)return
+ check(f.size<=128*1024**2,'Choose a file up to 128 MiB.')
+ const g=/\.glb$/i.test(f.name)?parse(await f.arrayBuffer()):null,img=await bitmap(g?g.mats[0].file:f)
+ if([...surfaces.values()].some(s=>s.layers.length)&&!confirm('Open a new file and discard the current layers?'))return
+ glb=g;original=f.name.replace(/\.[^.]+$/,'');surfaces.clear();$('title').textContent=original;$('mat').hidden=!g
+ $('mat').replaceChildren(...(g?.mats||[]).map(m=>new Option(m.name,m.i)));$('save').textContent=g?'Export GLB':'Save texture';switchTo(g?g.mats[0].i:0,img)})
+$('mat').onchange=guard(async e=>{const m=glb.mats.find(m=>m.i===+e.target.value);try{switchTo(m.i,await bitmap(m.file))}catch(err){e.target.value=material;throw err}})
+function draw(c,ls){
+ let w=c.canvas.width,h=c.canvas.height
+ for(const l of ls)if(!l.hidden){
+ c.save();c.globalCompositeOperation=l.blend;c.globalAlpha=l.opacity/100;c.translate(w*l.x/100,h*l.y/100);c.rotate(l.turn*Math.PI/180)
+ const s=Math.min(w/l.img.width,h/l.img.height)*l.size/100
+ c.scale(s,s);c.drawImage(l.img,-l.img.width/2,-l.img.height/2);c.restore()}
+}
+function render(c,img,ls){
+ c.clearRect(0,0,c.canvas.width,c.canvas.height);if(img)c.drawImage(img,0,0);draw(c,ls)
+ if(img&&ls.some(l=>!l.hidden)){
+ const data=c.getImageData(0,0,img.width,img.height);c.clearRect(0,0,img.width,img.height);c.drawImage(img,0,0)
+ const raw=c.getImageData(0,0,img.width,img.height).data;for(let i=3;i<raw.length;i+=4)data.data[i]=raw[i]
+ c.putImageData(data,0,0)}
+}
+function preview(){ctx.clearRect(0,0,view.width,view.height);ctx.drawImage(base,0,0);draw(ctx,layers)}
+const props=[['size','Size',1,200],['turn','Rotation',-180,180],['opacity','Opacity',0,100],['x','Horizontal',0,100],['y','Vertical',0,100]]
+for(const [k,label,min,max] of props){const el=document.createElement('label');el.innerHTML=label+'<output id="'+k+'Out"></output><input type="range" id="'+k+'" min="'+min+'" max="'+max+'">';$('controls').append(el)
+ $(k).onpointerdown=record;$(k).onkeydown=record;$(k).oninput=e=>{layers[at][k]=+e.target.value;sync();preview()}}
+function sync(){const l=layers[at];if(!l)return;for(const [k] of props){$(k).value=l[k];$(k+'Out').textContent=Math.round(l[k])+(k==='turn'?'°':'%')}$('blend').value=l.blend}
+function refresh(){
+ surfaces.set(material,{layers,at});$('props').disabled=at<0;$('help').hidden=!!layers.length;$('count').textContent=layers.length
+ $('save').disabled=![...surfaces.values()].some(s=>s.layers.some(l=>!l.hidden));$('png').disabled=!layers.some(l=>!l.hidden)
+ $('undo').disabled=!historyBack.length;$('redo').disabled=!historyNext.length;$('hide').textContent=layers[at]?.hidden?'Show':'Hide'
+ $('list').replaceChildren(...layers.map((l,i)=>{const b=document.createElement('button'),name=document.createElement('span'),img=document.createElement('img')
+ name.textContent=l.name;img.src=l.thumb;b.append(img,name,l.hidden?'Off':'');b.className=i===at?'active':'';b.onclick=()=>{at=i;refresh()};return b}).reverse());sync();preview()
+}
+$('art').onchange=guard(async e=>{const batch=[];let pixels=layers.reduce((n,l)=>n+l.img.width*l.img.height,0)
+ for(const f of e.target.files){check(f.type==='image/png','Choose PNG files.');const img=await bitmap(f);pixels+=img.width*img.height;check(pixels<=64000000,'Reduce the PNG sizes to stay below 64 megapixels per material.')
+ const t=document.createElement('canvas');t.width=t.height=56;t.getContext('2d').drawImage(img,0,0,56,56)
+ batch.push({img,name:f.name,thumb:t.toDataURL(),x:50,y:50,turn:0,size:30,opacity:92,blend:'multiply',hidden:false})}
+ if(batch.length){record();layers.push(...batch);at=layers.length-1;refresh()}})
+$('undo').onclick=()=>restore(historyBack,historyNext);$('redo').onclick=()=>restore(historyNext,historyBack)
+for(const id of ['remove','up','down','hide','blend'])$(id)[id==='blend'?'onchange':'onclick']=()=>{
+ if(at<0)return;record();const l=layers[at];if(id==='remove'){layers.splice(at,1);at=Math.min(at,layers.length-1)}
+ else if(id==='hide')l.hidden=!l.hidden;else if(id==='blend')l.blend=$('blend').value
+ else {let j=Math.max(0,Math.min(layers.length-1,at+(id==='up'?1:-1)));layers.splice(at,1);layers.splice(j,0,l);at=j}refresh()}
+view.onpointerdown=e=>{if(at<0||locked)return;record();view.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,l:{...layers[at]}}}
+view.onpointermove=e=>{if(!drag)return;for(const [k,n,dim] of [['x','clientX','width'],['y','clientY','height']])layers[at][k]=Math.min(100,Math.max(0,drag.l[k]+100*(e[n]-drag[k])/view.getBoundingClientRect()[dim]));sync();preview()}
+view.onlostpointercapture=()=>{drag=null;refresh()}
+async function output(img,ls){let c=document.createElement('canvas');c.width=(img||base).width;c.height=(img||base).height;render(c.getContext('2d'),img,ls);return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(Error('Image export failed.'))))}
+function save(blob,suffix){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=original+suffix;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+$('png').onclick=guard(async()=>save(await output(null,layers),'-ink-'+material+'.png'))
+async function bake(){
+ const doc=structuredClone(glb.doc),chunks=[glb.bin];let total=glb.bin.byteLength
+ for(const [i,state] of surfaces){if(!state.layers.some(l=>!l.hidden))continue
+ const m=glb.mats.find(m=>m.i===i),img=await bitmap(m.file),png=await output(img,state.layers);img.close()
+ const info=doc.materials[i].pbrMetallicRoughness.baseColorTexture,t=doc.textures[info.index]
+ const bufferView=doc.bufferViews.push({buffer:0,byteOffset:total,byteLength:png.size})-1
+ const source=doc.images.push({bufferView,mimeType:'image/png'})-1;info.index=doc.textures.push({...t,source})-1
+ const pad=new Uint8Array((4-png.size%4)%4);chunks.push(png,pad);total+=png.size+pad.length}
+ doc.buffers[0].byteLength=total;const json=enc.encode(JSON.stringify(doc)),space=new Uint8Array((4-json.length%4)%4).fill(32),n=json.length+space.length
+ check(total+n+28<=128*1024**2,'Export exceeds the 128 MiB character limit.')
+ return new Blob([new Uint32Array([0x46546c67,2,total+n+28,n,0x4e4f534a]),json,space,new Uint32Array([total,0x004e4942]),...chunks],{type:'model/gltf-binary'})
+}
+$('save').onclick=guard(async()=>glb?save(await bake(),'-ink.glb'):save(await output(base,layers),'-ink.png'))
+</script></html>

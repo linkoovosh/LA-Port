@@ -1,0 +1,6 @@
+# Generated locally. No wardrobe cards or exported game files in releases.
+**/modmee_thumbs/
+**/LocalCards/
+*.msc
+*.glb
+__pycache__/

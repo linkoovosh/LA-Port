@@ -1,0 +1,249 @@
+Modmee Character Editor 0.42.4
+Windows x64   |   Universal installer   |   GPL-3.0
+
+New in F5 > Clothes
+* GTAFits searches titles across the selected public feed. Type blue,
+  review an outfit and choose Try on selected. Undo before closing F5.
+* Custom clothing fits your own garment. Wear requires Layered fit and
+  local game files. See GARMENT-STUDIO.md and Licenses/NOTICE-vicecitystudio.md
+  for setup and attribution to Vice City Studio by DVS-code.
+* Upgrading? Back up profiles too. Use a fresh extraction and install
+  the whole editor. Build pictures can reuse verified indexes and retry
+  in software or another browser. Previously rendered pictures may rebuild.
+
+See EDITOR-GUIDE.md for the six changes inspired by worldsmith by worldsmithh
+and the WorldSmith contributors. See F5 > Settings > Credits and
+Licenses/NOTICE-worldsmith.md. Research credits include KLVS and Z-ROX.
+The character and clothes importers build on VicePeds by FrosttysBots (MIT),
+see Licenses/NOTICE-vicepeds.md. Two safety ideas are from Villain Wear by
+Villain (GPL-3.0-or-later), see Licenses/NOTICE-villain-wear.md.
+
+1. Close the game and launcher. Back up your saves. Check that VISE is already
+   installed. Extract this whole ZIP to its own folder.
+2. Run Install Modmee.exe. It is unsigned, works offline and requires no
+   Python. Check the destination. If your runner is elsewhere, drop its
+   folder into the window or click Browse. Select one result if prompted.
+3. Leave the VISE checkbox clear to keep your runtime. Check it to
+   update an older supported VISE installation to 0.8.0. Review the exact
+   files and confirm. Keep this folder if you might want to undo changes.
+4. Optional. Use Build pictures before launching. Select the game data
+   folder containing packs.rpf and AppxManifest.xml. Confirm to download
+   verified tools for local generation. Allow 20 GiB on the system drive
+   and tens of minutes. Keep the game and launcher closed. Run again
+   to resume. A previous stock.msc is backed up before replacement.
+5. On LMB, enable VISE if the launcher has a switch. Check the path in
+   vise.log. If installed, the VISE menu normally uses Insert on new
+   installs and F4 on upgrades. Close it before using F5 in free roam.
+
+LMB before launch
+
+Select the folder with larp-launcher.exe. Use the active VISE location
+shown in vise.log. Install VISE first if needed. Supported Windows layouts
+are bin with xinput1_4.dll, or bin\vise with bin\mods\vise_loader.dll.
+Setup checks bin\larp.exe and bin\version.json. A folder name alone does
+not identify LMB. Check the destination and settings in the confirmation.
+
+On install, repair or optional VISE upgrade, setup turns off the LMB lock
+optimization for this runner. The change affects every launch from this
+folder until reverted. Queue and frame heap optimizations also turn off.
+Performance may change. No global environment changes or launcher patches.
+
+  0.6.0 or 0.6.3 desktop and stock launcher.cmd scripts
+  In env.ini beside bin, use LARP_TTAS_SPINFIX=0 without quotes.
+
+  0.7.0 experimental, hotfix1 or hotfix2 desktop, schema 1
+  In lmb.toml beside bin, use LARP_TTAS_SPINFIX = "0" under [overrides].
+  Finish any pending settings migration in LMB first. Close it and retry.
+  The hotfix package guides describe this format. Live behavior is untested.
+
+Setup updates a conflicting value in place. If the active config enables
+recomp sync via LARP_RECOMP or LARP_RECOMP_SYNC, setup also sets
+LARP_RECOMP_SYNC to zero with the same syntax. Other modules stay as set.
+If asked to resolve duplicate entries, back up the config and keep one
+active key and one [overrides] section. Use UTF-8 without BOM, LF or CRLF.
+For 0.6 use # for comments. Do not mix 0.6 scripts into a 0.7 installation.
+
+Start LMB normally after setup. The desktop launcher applies explicit
+overrides before starting the engine. Setup does not run on every launch.
+After changing launcher versions or resetting settings, rerun this installer
+even if the editor is current. Close the launcher before undoing. If LMB
+has rewritten the file, Undo keeps those later edits. Compare 0.bak in
+the indicated backup with the current config and restore only the affected
+keys. If the file was created, remove the added overrides to revert them.
+
+Manual plugin copies, direct engine starts, external wrappers and other
+versions or layouts have no guaranteed automatic adjustment. Check their
+own settings and inherited sync options. Never assume shell variables win.
+For manual changes, back up the active file, edit one key in place using
+the format above, then fully restart. Restore the backup to undo.
+
+If startup still fails, check plugins\modmee_diagnostics.txt in the active
+VISE folder. An enter mismatch can indicate TTAS or recomp sync. Check
+the runner log for LARP_TTAS_SPINFIX active or partial and surgical recomp
+[sync]. Leave mismatch can also indicate sync. Unreadable sites or lookup
+failures need separate investigation. All three checks remain mandatory.
+
+The wardrobe now retries incomplete reads within limits and retains known
+slots on failed refresh. A partial index may omit items. For missing clothes
+(#85), save diagnostics from Saved characters and include one missing item
+and your active filters. Startup and clothing outcomes remain unverified.
+
+New in this experiment
+
+F5 > Saved characters
+Save current character, type a name and press Enter. Share with Ctrl+C.
+Copy one received file and use Ctrl+V to import it. Select the local row
+and press Enter to load on the indicated lead or preview the NPC privately.
+For a nearby adult, use NPC variants > Use in NPC editor before editing.
+Share the saved .mmchar to keep both the snapshot and supported edits.
+The older .mmnpc export keeps only the original. Recovery copies restore
+separately. See CHARACTER-SHARING.md inside Modmee-source.zip.
+Partial previews can differ. Gameplay checks are pending.
+
+Jason can keep his own torso and legs with a compatible Everything
+look and body_meshes=0. His height slider starts at his native size
+or 0.942, whichever is higher. A compatible F5 cut or dye can now
+survive a stale barber mirror preview. These changes have offline
+coverage only. Police radio descriptions remain unverified.
+
+Tested against the VISE 0.8.0 SDK. The editor still supports ABI 1.1.
+Imported characters need ABI 1.6 with both hook functions. Leave the
+VISE checkbox clear for this experiment. To roll back, close the game
+and launcher, then use Undo last install in this installer.
+
+Included from 0.38.5
+
+Barber previews can keep the selected body on swapped characters.
+Iris colour and face sliders support additional renderer layouts.
+Gameplay skips redundant script lookups when the editor is closed.
+
+From 0.38.4
+
+If Bounce is enabled and finds no bones, Modmee checks again once a
+second so Bounce can start when the bones load. This passed offline
+tests. In-game verification is pending.
+
+From 0.38.3
+
+F5 > Outfits > Save to GTA wardrobe checks for a free slot for the
+character you are playing. Confirm within six seconds to add the
+current clothes and accessories. Use Classic fit. Modmee presets stay
+separate. Custom dyes and extra layers do not carry over.
+
+This feature is experimental. Back up your saves before testing.
+Persistence after reloading the game is unverified. Check the outfit
+in the game wardrobe before your next story save. An interrupted
+write may leave a partial slot.
+
+From 0.38.2
+
+Character discovery skips a costly memory check during gameplay.
+The local diagnostic report shows table reads and controller searches.
+Existing 0.38.1 colour and wardrobe observations remain compatible.
+
+From 0.38.0 and 0.38.1
+
+Clothing starts in Classic unless you saved another mode. Click a card
+to try it on. Choose Keep before closing F5 to apply your choice.
+Closing F5 during a try-on cancels it. Look for Lucia and Jason under
+Story Bodies in the body picker.
+
+Layered clothing is experimental and off by default. Turn it on under
+F5 > Settings > Wardrobe. A tee over a dress can clip at the waist
+and back during movement. Extra pieces may lower FPS. Turn layering
+off to hide them without clearing saved picks.
+
+Select two compatible tattoos on one placement to try a pair.
+Check the result after closing F5.
+The game can reject or hide a layer. Avoid swapping plugins in a session
+with imported garments or paired tattoos.
+
+For optional Clothes > Import clothing, read tools\clothing\README.md.
+AutoFit needs separate setup. For custom ink, open tools\TattooStudio.html
+in a browser and edit a local texture or GLB. Export a copy to keep it.
+
+F5 > Body > Proportions and skin opens the new controls on either regular
+lead. Native definition, stretch marks, cellulite and tan lines depend on
+the worn body pieces. The game may need an outfit change to show them.
+Reimport older JSON presets to pick up compatible bone and skin settings.
+The editor reduces repeat checks on copies without facial
+bones. Live performance and appearance still need testing. If you see a
+hitch, save a local diagnostic report and note whether F5 was open.
+
+After installing, Import shapes accepts local VICBBE version 1 JSON files.
+Use F5 > Body > Load shape library on the matching regular body. Pick a
+strength, then select a preset. Undo reverses one blend. Missing sliders
+stay as they were. Compatible bone and skin controls are included. Imported presets stay
+in plugins/modmee_shapes as user files when undoing an installation.
+
+Under F5 > Saved characters, choose which section to load before selecting
+a slot, set Surprise me locks, restore the appearance from a checked F5
+opening or save a local diagnostic report. The checkpoint expires on load.
+Show > Recent lists recent wardrobe picks for this session.
+
+If a tool download fails, check the named host, system clock, Windows
+updates and proxy settings. Run Build pictures again to resume. Never
+disable certificate checks.
+
+Finding items
+
+Use the star on a wardrobe card or press Insert to mark that style.
+Show > Favorites filters the list. Choose All to go back. You can search
+by words in any order or by the eight-digit item ID. Local item pictures
+uses your generated pack without screen capture. Some pieces
+have labels and icons only. No picture pack is bundled.
+
+In Clothes > Clothing fit > Layered, try a top with a shirt.
+Choose another shirt to replace the first. Pick it again to remove it.
+On a card, use LB/RB or Left/Right for categories and tattoo areas.
+Move up to the controls above the cards to switch pages with LB/RB.
+Close F5 to apply. Allow up to three seconds for a pending fit check.
+Check the player after closing. The game can still reject combinations.
+Imported models have a separate Clothing fit option under Game wardrobe.
+
+Custom models
+
+Older VISE builds such as 0.3.1 can support the editor but lack the hooks
+needed for custom characters. See tools\README.md for optional import
+dependencies and instructions. Close the game before using --refresh-slot N
+to upgrade an existing numbered plugin. Your installed model stays intact.
+In free roam as Lucia or Jason open F5 > Character > Custom characters, select one,
+then choose Play as [name]. The panel shows progress, then opens on Body.
+Use Face, Body, regional tabs, Proportions and Fit on compatible meshes.
+Clothes > Game wardrobe lets you try clothing over an imported outfit.
+Use Remove game layers to clear it. Save fit skips temporary game layers.
+Clothes also adjusts imported layers. Iris, pupil and teeth controls need
+separately named surfaces. Native skin effects do not transfer.
+F5 or Esc closes the controls and keeps the model active. Press F5 to resume.
+Use Character > Return to Lucia or Return to Jason to end the session.
+Save fit keeps a separate fit per model and lead. Older slots need a
+module refresh for same-session retries and Jason. Body changes on imported meshes are experimental.
+Switch bodies has no story inventory. Custom clothing and textures
+are fitted during import. Some pieces may clip or require manual adjustment.
+No models, game assets, saves or runners are included.
+
+Undo and troubleshooting
+
+Close the game, run the same installer, choose the same folder, and click
+Undo last install. Recover resumes an interrupted restoration. Backups live
+under Modmee-backups in that VISE folder. Files with later changes are
+preserved. Undo covers installer changes only. It does not restore saves,
+user settings or models installed separately.
+
+For a manual editor-only install, copy payload\editor\plugins into the
+folder containing vise_core.dll. On LMB check bin or bin\vise.
+Keep the launcher's own loader and input configuration. Never copy the
+runtime payload by hand. A manual copy has no installer backup or LMB adjustment.
+
+This build has passed offline tests. Gameplay across runners remains
+unverified. For a menu failure, report your runner and VISE versions,
+whether F4 worked, and redacted excerpts from vise.log and
+plugins\modmee.log. Mention if either file is missing.
+
+Source
+
+Modmee-source.zip contains the editor, installer, importer, build scripts
+and tests. See REBUILD.md there and REVISION.txt here. License texts
+are under Licenses and payload\runtime\licenses.
+https://github.com/Modmee/modmee-character-editor
+https://github.com/letilav0/VISE/tree/v0.8.0

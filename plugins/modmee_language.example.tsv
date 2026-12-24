@@ -1,0 +1,193 @@
+# UTF-8. Replace the English text after the tab. Save as plugins/modmee_language.<code>.tsv
+# (e.g. modmee_language.fr.tsv), then pick it with Settings > Language in the editor.
+# A "#name: ..." line below gives the name that row shows; without one it shows the code.
+# Saving as plugins/modmee_language.tsv still works and is listed as "Custom file".
+#name: English (copy)
+100% fits the game's window. Smaller leaves more of the picture free, larger is easier to read.	100% fits the game's window. Smaller leaves more of the picture free, larger is easier to read.
+A-Z	A-Z
+BODY	BODY
+Back of the head	Back of the head
+Beard and eyebrow colour	Beard and eyebrow colour
+Body	Body
+Body fat (all parts together)	Body fat (all parts together)
+Browse files	Browse files
+Build (the body and the clothes together)	Build (the body and the clothes together)
+Butt height	Butt height
+CHOOSE WHO TO EDIT	CHOOSE WHO TO EDIT
+CLEAR	CLEAR
+Cancel	Cancel
+Category	Category
+Character	Character
+Cheek fullness	Cheek fullness
+Cheekbone height	Cheekbone height
+Cheekbones out	Cheekbones out
+Cheeks	Cheeks
+Chin forward	Chin forward
+Chin height	Chin height
+Chin size	Chin size
+Chin width	Chin width
+Choose	Choose
+Choose a file to apply it to this person.	Choose a file to apply it to this person.
+Choose an outfit to review   Enter select   Insert star	Choose an outfit to review   Enter select   Insert star
+Click a person: Jason gets their body and height. Jason's head, hair and clothes stay.	Click a person: Jason gets their body and height. Jason's head, hair and clothes stay.
+Click a person: Lucia gets their body and height. Lucia's head, hair and clothes stay.	Click a person: Lucia gets their body and height. Lucia's head, hair and clothes stay.
+Clothes	Clothes
+Clothes fit	Clothes fit
+Clothes page, Outfits	Clothes page, Outfits
+Confirm	Confirm
+Copy body brings the person's height too.	Copy body brings the person's height too.
+Copy body leaves the height as it is.	Copy body leaves the height as it is.
+Copy body: clicking a person puts on their body and height only.	Copy body: clicking a person puts on their body and height only.
+Copy clothes	Copy clothes
+Could not read your starred outfits. modmee_gtafits_stars.txt stays as it is.	Could not read your starred outfits. modmee_gtafits_stars.txt stays as it is.
+Could not save the menu size.	Could not save the menu size.
+Could not save your starred outfits. The list is unchanged.	Could not save your starred outfits. The list is unchanged.
+Create preview pictures	Create preview pictures
+Ctrl+C	Ctrl+C
+Ctrl+V	Ctrl+V
+Default	Default
+Del	Del
+Drag	Drag
+Ear height	Ear height
+Ear size	Ear size
+Ear tips: height	Ear tips: height
+Ear tips: out	Ear tips: out
+Earlobe size	Earlobe size
+Ears	Ears
+Ears out	Ears out
+Editing	Editing
+Experimental - head from another person	Experimental - head from another person
+Eye depth	Eye depth
+Eye height	Eye height
+Eye size	Eye size
+Eyes	Eyes
+Eyes apart	Eyes apart
+Face	Face
+Getting ready	Getting ready
+Give it a name	Give it a name
+HAIR COLOUR	HAIR COLOUR
+Hair	Hair
+Hair and beard	Hair and beard
+Hair colour	Hair colour
+Head	Head
+Head and neck	Head and neck
+Head depth	Head depth
+Head height	Head height
+Head width	Head width
+Height and build	Height and build
+Import copied file	Import copied file
+In Starred	In Starred
+Iris size	Iris size
+Jason	Jason
+Jaw and chin	Jaw and chin
+Jaw forward	Jaw forward
+Jaw length	Jaw length
+Jaw size	Jaw size
+Jaw width	Jaw width
+Jewellery and accessories	Jewellery and accessories
+Keep	Keep
+Keeps it in Starred	Keeps it in Starred
+LBRB	LBRB
+LOADING INTO THE EDITOR	LOADING INTO THE EDITOR
+LOOK	LOOK
+Lip fullness	Lip fullness
+Lips	Lips
+Looking for the clothes worn now ...	Looking for the clothes worn now ...
+Lucia	Lucia
+MENU	MENU
+Makeup and nails	Makeup and nails
+Menu size	Menu size
+Motion	Motion
+Mouth width	Mouth width
+Muscle (all parts together)	Muscle (all parts together)
+NOTHING	NOTHING
+Neck sides	Neck sides
+No clothes or accessories are selected, so there is nothing to keep as an outfit.	No clothes or accessories are selected, so there is nothing to keep as an outfit.
+No shared characters in the folder yet.	No shared characters in the folder yet.
+No sliders here for this character.	No sliders here for this character.
+No starred outfits yet. Open another list and click the star on a picture.	No starred outfits yet. Open another list and click the star on a picture.
+Nobody here fits '	Nobody here fits '
+None	None
+Nose	Nose
+Nose bridge	Nose bridge
+Nose length (shorter)	Nose length (shorter)
+Nose tip height	Nose tip height
+Nose width	Nose width
+Not clear what these move	Not clear what these move
+Nothing to set here in this build.	Nothing to set here in this build.
+ORIGINAL	ORIGINAL
+Open shared folder	Open shared folder
+Outfits	Outfits
+People of the world	People of the world
+People's outfits	People's outfits
+Piece	Piece
+Preview unavailable. You are editing Jason directly.	Preview unavailable. You are editing Jason directly.
+Preview unavailable. You are editing Lucia directly.	Preview unavailable. You are editing Lucia directly.
+Pupil size	Pupil size
+Put on	Put on
+READY	READY
+RECENT	RECENT
+Read everyone once	Read everyone once
+Remove	Remove
+Remove the star	Remove the star
+Rename	Rename
+Reset	Reset
+Reset everything to the base look	Reset everything to the base look
+Return to Defaults	Return to Defaults
+Rotate	Rotate
+SAVED CHARACTERS	SAVED CHARACTERS
+STARRED	STARRED
+Save	Save
+Save as a Modmee outfit	Save as a Modmee outfit
+Save current character	Save current character
+Save name	Save name
+Saved characters	Saved characters
+Saved outfits	Saved outfits
+Search	Search
+Search characters - just type	Search characters - just type
+Search people's outfits, e.g. hitman	Search people's outfits, e.g. hitman
+Search who to edit, e.g. bartender	Search who to edit, e.g. bartender
+Search whose look, e.g. bartender	Search whose look, e.g. bartender
+Select	Select
+Selected	Selected
+Settings	Settings
+Shape of the clothes	Shape of the clothes
+Share	Share
+Shared characters	Shared characters
+Show last export	Show last export
+Skin tone	Skin tone
+Skin warmth	Skin warmth
+Star this outfit	Star this outfit
+Starred	Starred
+Stop reading everyone	Stop reading everyone
+Story characters	Story characters
+Surprise me	Surprise me
+Surprise me: a random body	Surprise me: a random body
+Surprise me: a random face shape	Surprise me: a random face shape
+Surprise me: a whole random character	Surprise me: a whole random character
+Surprise me: everything	Surprise me: everything
+Surprise me: just the look	Surprise me: just the look
+Switch	Switch
+TAKING PICTURES	TAKING PICTURES
+Taking card pictures	Taking card pictures
+Taking picture	Taking picture
+Tattoos	Tattoos
+Teeth	Teeth
+Teeth size	Teeth size
+The game's own	The game's own
+The nearest person	The nearest person
+The nearest person to you	The nearest person to you
+The other way round	The other way round
+The whole body	The whole body
+Their height too	Their height too
+These pieces cannot be combined. Nothing saved.	These pieces cannot be combined. Nothing saved.
+This piece back as made	This piece back as made
+Throat (Adam's apple)	Throat (Adam's apple)
+Tighter or looser around the body.	Tighter or looser around the body.
+To edit someone else instead, use '1  Choose who to edit'.	To edit someone else instead, use '1  Choose who to edit'.
+Tools	Tools
+WEARING	WEARING
+Wait for the selected character to load before editing their face.	Wait for the selected character to load before editing their face.
+Wear	Wear
+Wet skin	Wet skin
+What the people of the game wear (	What the people of the game wear (

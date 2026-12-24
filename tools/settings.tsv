@@ -1,0 +1,277 @@
+что	в Modmee	в окне	страница	id	строка текста облика	видят другие	пояснение	видно в игре	то же после перезахода
+ползунок	Whole body size	Размер тела целиком	body	s:body.size	size	да			
+ползунок	Body fat	Полнота тела	body	s:body.fat	c	да			
+ползунок	Muscle	Мышцы	body	s:body.muscle	c	да			
+ползунок	Back fat	Полнота спины	body	s:body.p722b3991	c	да			
+ползунок	Belly fat	Полнота живота	body	s:body.pefc858c0	c	да			
+ползунок	Butt fat	Полнота ягодиц	body	s:body.pb65f7951	c	да			
+ползунок	Calves fat	Полнота икр	body	s:body.p4c92b04a	c	да			
+ползунок	Chest fat	Полнота груди	body	s:body.pfbc18785	c	да			
+ползунок	Forearms fat	Полнота предплечий	body	s:body.p7e5f130b	c	да			
+ползунок	Hips fat	Полнота бёдер	body	s:body.p0978bf99	c	да			
+ползунок	Love handles	Бока	body	s:body.pb0c81e7f	c	да			
+ползунок	Neck fat	Полнота шеи	body	s:body.p334633c1	c	да			
+ползунок	Shoulders fat	Полнота плеч	body	s:body.p6d8264ca	c	да			
+ползунок	Thighs fat	Полнота ляжек	body	s:body.p525a6395	c	да			
+ползунок	Upper arms fat	Полнота рук выше локтя	body	s:body.pc8a41369	c	да			
+ползунок	Breast size	Размер груди	body	s:body.p377b0101	c	да			
+ползунок	Breast height	Высота груди	body	s:body.pf9bc636e	c	да			
+ползунок	Breasts apart	Расстояние между грудями	body	s:body.pb3e7142f	c	да			
+ползунок	Chest height	Высота грудной клетки	body	s:body.pa064c82b	c	да			
+ползунок	Breast roundness	Округлость груди	body	s:body.p8a7d0c78	c	да			
+ползунок	Cleavage	Ложбинка	body	s:body.pf9dc7b4c	c	да			
+ползунок	Hip height	Высота бёдер	body	s:body.pa64a2b22	c	да			
+ползунок	Back muscle	Мышцы спины	body	s:body.c083e8443	c	да			
+ползунок	Belly muscle	Мышцы живота	body	s:body.c860a629a	c	да			
+ползунок	Butt muscle	Мышцы ягодиц	body	s:body.c2267feeb	c	да			
+ползунок	Calves muscle	Мышцы икр	body	s:body.c798aa11f	c	да			
+ползунок	Chest muscle	Мышцы груди	body	s:body.cf8ca1901	c	да			
+ползунок	Forearms muscle	Мышцы предплечий	body	s:body.c33c4e1ea	c	да			
+ползунок	Hips muscle	Мышцы бёдер	body	s:body.cfc1aaed3	c	да			
+ползунок	Love handles muscle	Мышцы боков	body	s:body.c3f088cd7	c	да			
+ползунок	Neck muscle	Мышцы шеи	body	s:body.c97d111cf	c	да			
+ползунок	Shoulders muscle	Мышцы плеч	body	s:body.cab82da7b	c	да			
+ползунок	Thighs muscle	Мышцы ляжек	body	s:body.c9e37dc2e	c	да			
+ползунок	Upper arms muscle	Мышцы рук выше локтя	body	s:body.c37657a6b	c	да			
+ползунок	Butt size	Размер ягодиц	body	s:body.c5a502ae2	c	да			
+ползунок	Belly roundness	Округлость живота	body	s:body.ca1aede2a	c	да			
+ползунок	Hip width	Ширина бёдер	body	s:body.c6c83d62b	c	да			
+ползунок	Biceps muscle	Бицепсы	body	s:body.cc0fd5915	c	да			
+ползунок	Triceps muscle	Трицепсы	body	s:body.ca981e727	c	да			
+ползунок	Head size: bigger				c		размер головы: шея рвётся; у Modmee сам не предлагается		
+ползунок	Head size: smaller				c		размер головы: шея рвётся; у Modmee сам не предлагается		
+ползунок	Head size				c		размер головы: шея рвётся; у Modmee сам не предлагается		
+ползунок	Regional fat	Полнота всех частей сразу	body	s:body.more_fat	c	да			
+ползунок	Regional muscle	Мышцы всех частей сразу	body	s:body.more_muscle	c	да			
+ползунок	Waist	Талия	body	s:body.f_waist	finish1	нет (только себе)			
+ползунок	Left hip	Левое бедро	body	s:body.f_hip_l	finish1	нет (только себе)			
+ползунок	Right hip	Правое бедро	body	s:body.f_hip_r	finish1	нет (только себе)			
+ползунок	Left thigh	Левая ляжка	body	s:body.f_thigh_l	finish1	нет (только себе)			
+ползунок	Right thigh	Правая ляжка	body	s:body.f_thigh_r	finish1	нет (только себе)			
+ползунок	Left calf	Левая икра	body	s:body.f_calf_l	finish1	нет (только себе)			
+ползунок	Right calf	Правая икра	body	s:body.f_calf_r	finish1	нет (только себе)			
+ползунок	Left chest	Грудь слева	body	s:body.f_chest_l	finish1	нет (только себе)			
+ползунок	Right chest	Грудь справа	body	s:body.f_chest_r	finish1	нет (только себе)			
+ползунок	Clothes follow shape	Одежда повторяет фигуру	fit	s:fit.f_follow	finish1	нет (только себе)			
+ползунок	Muscle definition	Рельеф мышц	skin	s:skin.f_definition	finish1	нет (только себе)			
+ползунок	Stretch marks	Растяжки	skin	s:skin.f_stretch	finish1	нет (только себе)			
+ползунок	Cellulite	Целлюлит	skin	s:skin.f_cellulite	finish1	нет (только себе)			
+ползунок	Tan lines	Следы загара	skin	s:skin.f_tan	finish1	нет (только себе)			
+ползунок	Match head, torso and legs	Один тон головы, торса и ног	skin	s:skin.f_match	finish1	нет (только себе)			
+ползунок	Breast bounce				jiggle		не предлагаем: не внешность, а движение тела; в окне РП ему не место		
+ползунок	Butt bounce				jiggle		не предлагаем: не внешность, а движение тела; в окне РП ему не место		
+ползунок	Bounce softness				jiggle		не предлагаем: не внешность, а движение тела; в окне РП ему не место		
+ползунок	Bounce settling				jiggle		не предлагаем: не внешность, а движение тела; в окне РП ему не место		
+ползунок	Butt height	Высота ягодиц	body	s:body.rear_height	jiggle	нет (только себе)			
+ползунок	Clothes at the chest	Одежда на груди	fit	s:fit.chest	fit	нет (только себе)			
+ползунок	Clothes at the waist	Одежда на талии	fit	s:fit.waist	fit	нет (только себе)			
+ползунок	Clothes at the hips	Одежда на бёдрах	fit	s:fit.hips	fit	нет (только себе)			
+ползунок	Clothes at the legs	Одежда на ногах	fit	s:fit.legs	fit	нет (только себе)			
+ползунок	Clothes at the shoulders and neck	Одежда на плечах и шее	fit	s:fit.shoulders	fit	нет (только себе)			
+ползунок	Bust of the clothes	Лиф одежды	fit	s:fit.bust	fit	нет (только себе)			
+ползунок	Shoulder width (each side)	Ширина плеч	body	s:body.b_shoulderw	fit	нет (только себе)			
+ползунок	Arm length	Длина рук	body	s:body.b_arms	fit	нет (только себе)			
+форма вещи	Around the body				cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+форма вещи	Chest	Грудь			cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+форма вещи	Waist	Талия			cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+форма вещи	Hips	Бёдра			cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+форма вещи	Sleeves				cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+форма вещи	Legs	Ноги			cloth		сам Modmee 0.42.1 больше не применяет: правка меняла вещь у всех сразу; старые числа в файле остаются		
+ползунок	Head width	Ширина головы	face	s:face.head_w	face	да			
+ползунок	Head height	Высота головы	face	s:face.head_h	face	да			
+ползунок	Head depth	Глубина головы	face	s:face.head_d	face	да			
+ползунок	Jaw size	Размер челюсти	face	s:face.jaw_s	face	нет (только себе)			
+ползунок	Jaw width	Ширина челюсти	face	s:face.jaw_wm	face	нет (только себе)			
+ползунок	Jaw forward	Челюсть вперёд	face	s:face.jaw_f	face	нет (только себе)			
+ползунок	Jaw length	Длина челюсти	face	s:face.jaw_u	face	нет (только себе)			
+ползунок	Chin size	Размер подбородка	face	s:face.chin_s	face	нет (только себе)			
+ползунок	Chin width	Ширина подбородка	face	s:face.chin_w	face	нет (только себе)			
+ползунок	Chin forward	Подбородок вперёд	face	s:face.chin_f	face	нет (только себе)			
+ползунок	Chin height	Высота подбородка	face	s:face.chin_u	face	нет (только себе)			
+ползунок	Cheek fullness	Полнота щёк	face	s:face.cheek_s	face	нет (только себе)			
+ползунок	Cheekbones out	Выступ скул	face	s:face.cheek_o	face	нет (только себе)			
+ползунок	Cheekbone height	Высота скул	face	s:face.cheek_u	face	нет (только себе)			
+ползунок	Nose width	Ширина носа	face	s:face.nose_w	face	нет (только себе)			
+ползунок	Nose length (shorter)	Длина носа (короче)	face	s:face.nose_l	face	нет (только себе)			
+ползунок	Nose tip height	Высота кончика носа	face	s:face.nose_u	face	нет (только себе)			
+ползунок	Nose bridge	Переносица	face	s:face.nose_b	face	нет (только себе)			
+ползунок	Lip fullness	Полнота губ	face	s:face.lip_f	face	нет (только себе)			
+ползунок	Mouth width	Ширина рта	face	s:face.mouth_w	face	нет (только себе)			
+ползунок	Eye size	Размер глаз	face	s:face.eye_s	face	да			
+ползунок	Eyes apart	Расстояние между глазами	face	s:face.eye_o	face	да			
+ползунок	Eye height	Высота глаз	face	s:face.eye_u	face	да			
+ползунок	Eye depth	Глубина посадки глаз	face	s:face.eye_f	face	да			
+ползунок	Iris size	Размер радужки	face	s:face.iris_s	face	да			
+ползунок	Pupil size	Размер зрачков	face	s:face.pupil_s	face	да			
+ползунок	Ear size	Размер ушей	face	s:face.ear_s	face	да			
+ползунок	Ears out	Оттопыренность ушей	face	s:face.ear_o	face	да			
+ползунок	Ear height	Высота ушей	face	s:face.ear_u	face	да			
+ползунок	Earlobe size	Размер мочек	face	s:face.ear_lobe	face	да			
+ползунок	Ear tips: height	Кончики ушей: высота	face	s:face.ear_top_u	face	да			
+ползунок	Ear tips: out	Кончики ушей: оттопыренность	face	s:face.ear_top_o	face	да			
+ползунок	Teeth: fit the head worn	Зубы под эту голову			face		сам: зубы становятся по надетой голове		
+ползунок	Teeth up / down	Зубы выше или ниже	face	s:face.teeth_u	face	да			
+ползунок	Teeth forward / back	Зубы вперёд или назад	face	s:face.teeth_f	face	да			
+ползунок	Teeth size	Размер зубов	face	s:face.teeth_s	face	да			
+ползунок	Back of the head	Затылок	face	s:face.occ	face	да			
+ползунок	Throat (Adam's apple)	Горло (кадык)	face	s:face.throat	face	да			
+ползунок	Neck sides	Бока шеи	face	s:face.neck_w	face	да			
+цвет	Eye colour	Цвет глаз	face	colour:iris	iris	нет (только себе)			
+ползунок	Skin tone	Тон кожи	skin	s:skin.tone	skin	да			
+ползунок	Skin warmth	Теплота кожи	skin	s:skin.warm	warmth	да			
+ползунок	Wet skin	Мокрая кожа	skin	s:skin.wet	wet	нет (только себе)			
+выключатель	Freckles and moles: face	Веснушки и родинки: лицо	skin	marks:0	marks	да			
+выключатель	Freckles and moles: upper body	Веснушки и родинки: верх тела	skin	marks:1	marks	да			
+выключатель	Freckles and moles: legs	Веснушки и родинки: ноги	skin	marks:2	marks	да			
+цвет	Hair colour	Цвет волос	hair	colour:hair	haircol	да			
+цвет	Beard and brows colour	Цвет бороды и бровей	hair	colour:beard	haircol	да			
+цвет	Colour of the hair tips	Цвет кончиков волос	hair	colour:hair_tips	haircol	да			
+ползунок	Streaks	Пряди	hair	s:hair.streaks	haircol	да			
+цвет	Own colour of a piece	Свой цвет вещи	clothes	colour:<вид вещи>	dye	нет (только себе)			
+походка	Walk	Походка	walk	k:…	walkstyle	нет (только себе)			
+вид вещи	Tops	Футболка	clothes	kind:0	wear	да			
+вид вещи	Shirts	Рубашка	clothes	kind:1	wear	да			
+вид вещи	Sweatshirts	Свитшот	clothes	kind:2	wear	да			
+вид вещи	Hoodies	Худи	clothes	kind:3	wear	да			
+вид вещи	Jackets	Куртка	clothes	kind:4	wear	да			
+вид вещи	Vests	Жилет	clothes	kind:5	wear	да			
+вид вещи	Bras	Бра	clothes	kind:6	wear	да			
+вид вещи	Bodysuits	Боди	clothes	kind:7	wear	да			
+вид вещи	Dresses	Платье	clothes	kind:8	wear	да			
+вид вещи	Coveralls	Комбинезон	clothes	kind:9	wear	да			
+вид вещи	Pants	Брюки	clothes	kind:10	wear	да			
+вид вещи	Shorts	Шорты	clothes	kind:11	wear	да			
+вид вещи	Skirts	Юбка	clothes	kind:12	wear	да			
+вид вещи	Bikini	Бикини	clothes	kind:13	wear	да			
+вид вещи	Leggings	Легинсы	clothes	kind:14	wear	да			
+вид вещи	Shoes	Обувь	clothes	kind:15	wear	да			
+вид вещи	Socks	Носки	clothes	kind:16	wear	да			
+вид вещи	Hats	Головной убор	extras	kind:17	wear	да			
+вид вещи	Helmets	Шлем	extras	kind:18	wear	да			
+вид вещи	Masks	Маска	extras	kind:19	wear	да			
+вид вещи	Glasses	Очки	extras	kind:20	wear	да			
+вид вещи	Headphones	Наушники	extras	kind:21	wear	да			
+вид вещи	Necklaces	Цепочка	extras	kind:22	wear	да			
+вид вещи	Watches	Часы	extras	kind:23	wear	да			
+вид вещи	Bracelets	Браслет	extras	kind:24	wear	да			
+вид вещи	Rings	Кольцо	extras	kind:25	wear	да			
+вид вещи	Gloves	Перчатки	clothes	kind:26	wear	да			
+вид вещи	Bags	Сумка	clothes	kind:27	wear	да			
+вид вещи	Armor	Бронежилет	clothes	kind:28	wear	да			
+вид вещи	Outfits	Комплект	clothes	kind:29	wear	да			
+вид вещи	Other	Вещь	clothes	kind:30	wear	да			
+вид вещи	Hairstyle	Причёска	hair	kind:31	wear	да			
+вид вещи	Hair colour	Цвет волос	hair	kind:32	wear	да			
+вид вещи	Beard	Борода	hair	kind:33	wear	да			
+вид вещи	Beard colour	Цвет бороды	hair	kind:34	wear	да			
+вид вещи	Eyebrows	Брови	hair	kind:35	wear	да			
+вид вещи	Makeup	Макияж	makeup	kind:36	wear	да			
+вид вещи	Nails	Ногти	makeup	kind:37	wear	да			
+вид вещи	Tattoos	Тату	tattoo	kind:38	wear	да			
+вид вещи	Piercings	Пирсинг	extras	kind:39	wear	да			
+вид вещи	Grills	Грилзы	extras	kind:40	wear	да			
+вид вещи	Chest hair	Волосы на груди	hair	kind:41	wear	да			
+вид вещи	Other	Вещь	extras	kind:42	wear	да			
+действие	A_NONE						строка без действия		
+действие	A_SIZE						в окне: ползунки и цвета (строки выше)		
+действие	A_JG						в окне: ползунки и цвета (строки выше)		
+действие	A_CF						в окне: ползунки и цвета (строки выше)		
+действие	A_GN						не предлагаем: нагота и анатомия, в нашей сборке этого кода нет		
+действие	A_FS						в окне: ползунки и цвета (строки выше)		
+действие	A_CTL						в окне: ползунки и цвета (строки выше)		
+действие	A_PAIR						в окне: ползунки и цвета (строки выше)		
+действие	A_FAT						в окне: ползунки и цвета (строки выше)		
+действие	A_MUSCLE						в окне: ползунки и цвета (строки выше)		
+действие	A_SKIN						в окне: ползунки и цвета (строки выше)		
+действие	A_WET						в окне: ползунки и цвета (строки выше)		
+действие	A_WARMTH						в окне: ползунки и цвета (строки выше)		
+действие	A_MEASURE						своё у Modmee: измерения и починка, не внешность		
+действие	A_RESET_ALL						в окне: reset, restore		
+действие	A_NAKED						не предлагаем: нагота и анатомия, в нашей сборке этого кода нет		
+действие	A_GLASSES						в окне: вид «Очки»		
+действие	A_HEADFROM						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_FS_RESET						в окне: reset, restore		
+действие	A_PERSON						в окне: готовые люди, отбор и поиск		
+действие	A_OWN						правило own: чистый герой не предлагается (решение координатора)		
+действие	A_NEAREST						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_FSEX						в окне: готовые люди, отбор и поиск		
+действие	A_FAGE						в окне: готовые люди, отбор и поиск		
+действие	A_FSKIN						в окне: готовые люди, отбор и поиск		
+действие	A_RANDOM_PERSON						в окне: «случайно»		
+действие	A_RANDOM_BODY						в окне: «случайно»		
+действие	A_RANDOM_FACE						в окне: «случайно»		
+действие	A_RESET_BODY						в окне: reset, restore		
+действие	A_SLOT_NEW						облик хранит сервер, в одиночной игре свой файл; места Modmee не нужны		
+действие	A_SLOT						облик хранит сервер, в одиночной игре свой файл; места Modmee не нужны		
+действие	A_READ_ALL						своё у Modmee: измерения и починка, не внешность		
+действие	A_SEARCH						в окне: готовые люди, отбор и поиск		
+действие	A_NPC						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_NPC_NEAR						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_SIZE						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_CTL						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_SAVE						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_RESET						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_LOOK						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_SKIN						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_WD_KIND						в окне: вещи		
+действие	A_WD_PIECE						в окне: вещи		
+действие	A_WD_NONE						в окне: вещи		
+действие	A_WD_OWN						в окне: вещи		
+действие	A_WD_RESET						в окне: reset, restore		
+действие	A_WD_ALL						в окне: вещи		
+действие	A_WD_JUMP						в окне: вещи		
+действие	A_PE_SLOT						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_PE_SLOT_NEW						своё у Modmee: правка прохожих, не своего персонажа		
+действие	A_SETTING						своё у Modmee: клавиши, язык, файлы, вид его окна		
+действие	A_SURPRISE_WD						в окне: «случайно»		
+действие	A_SURPRISE_PART						в окне: «случайно»		
+действие	A_SURPRISE_ALL						в окне: «случайно»		
+действие	A_OUTFIT						гардероб нарядов: свои наряды хранит окно (текст облика)		
+действие	A_OUTFIT_NEW						гардероб нарядов: свои наряды хранит окно (текст облика)		
+действие	A_HC						в окне: ползунки и цвета (строки выше)		
+действие	A_HC_ON						в окне: ползунки и цвета (строки выше)		
+действие	A_HC_TIP						в окне: ползунки и цвета (строки выше)		
+действие	A_MARKS						в окне: ползунки и цвета (строки выше)		
+действие	A_ORIGINAL						в окне: reset, restore		
+действие	A_REPAIR_BODY						своё у Modmee: измерения и починка, не внешность		
+действие	A_LOOK_CLOTHES						в окне: вещи		
+действие	A_WD_DEFAULT						в окне: вещи		
+действие	A_DEFAULTS						в окне: reset, restore		
+действие	A_IX_PASTE						своё у Modmee: файлы и обмен		
+действие	A_IX_EXPORT						своё у Modmee: файлы и обмен		
+действие	A_IX_OPEN						своё у Modmee: файлы и обмен		
+действие	A_IX_FILE						своё у Modmee: файлы и обмен		
+действие	A_IX_REVEAL						своё у Modmee: файлы и обмен		
+действие	A_CM						форма вещи: не применяется самим Modmee		
+действие	A_CM_PIECE						форма вещи: не применяется самим Modmee		
+действие	A_CM_RESET						в окне: reset, restore		
+действие	A_PP_OUTFIT						наряд готового человека целиком		
+действие	A_WD_HAIR_FIT						сам: причёска под головной убор		
+действие	A_BP_OPEN						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_BP_PICK						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_BP_APPLY						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_BP_CANCEL						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_BP_WHOLE						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_BP_BASE						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_ANATOMY						не предлагаем: нагота и анатомия, в нашей сборке этого кода нет		
+действие	A_COPY_MODE						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_FC_KEEP						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_FC_CANCEL						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_FC_RESTORE						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_SKIN_MATCH						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_MORE_ALL						своё у Modmee: измерения и починка, не внешность		
+действие	A_SKIN_GAIN						не предлагаем: голова или тело отдельно дают шов; тон головы и тела сходится сам		
+действие	A_WD_CLOTHES_FILTER						избранное хранит окно		
+действие	A_WD_FAVORITES						избранное хранит окно		
+действие	A_SAVED_PART						облик хранит сервер, в одиночной игре свой файл; места Modmee не нужны		
+действие	A_KEEP_PART						облик хранит сервер, в одиночной игре свой файл; места Modmee не нужны		
+действие	A_RESTORE_ENTRY						в окне: reset, restore		
+действие	A_LOCAL_REPORT						своё у Modmee: измерения и починка, не внешность		
+действие	A_SHAPES_REFRESH						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_SHAPES_HIDE						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_SHAPES_BLEND						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_SHAPES_APPLY						не предлагаем: чужие тела из файлов, другие игроки увидят шов		
+действие	A_FINISH						в окне: ползунки и цвета (строки выше)		
+действие	A_FINISH_OPEN						раскрытие строк на странице Modmee		
+действие	A_UI3_SLOT						облик хранит сервер, в одиночной игре свой файл; места Modmee не нужны		
+действие	A_UI3_OUTFIT						гардероб нарядов: свои наряды хранит окно (текст облика)		

@@ -1,0 +1,26 @@
+# Real vodka.exe facts for tests/iris_renderer.py. Written by tests/_iris_hosts_fixture.py from the official
+# github.com/skuza-oss/vodka builds (Vodka, GPL-3.0-or-later). Data only: never executed. Hex numbers.
+host 0.7.7
+exe 185f9c0a669d08fd0c0a15d0c1cee5bc3661d1eeae5aaadb870fb01c43a14185
+pe 6B234131
+section 1000 10ce600 x .text
+section 10d0000 92fe00 r .rdata
+section 1a00000 31ab368 w .data
+section 4bac000 73200 r .pdata
+section 4c20000 10a00 r .reloc
+hook 7a470
+originals 2267308
+bytes 7a470 555657534883ec38488d6c243048c74500feffffff4889d6488b1d79ce1e020fb6059a452c0484c0740b0fb60591452c0484c074114889f24889d84883c4385b5f5e5d48ffe04889cfe8e2e7feff904889f94889f2ffd34889c68b0510629801
+end
+host 0.8.1
+exe f48d913f99a127c7f398f8f8f375a77fc6ed1d9192754c05b188052cdefda0a5
+pe 6B261629
+section 1000 1182800 x .text
+section 1184000 964400 r .rdata
+section 1ae9000 31f0e68 w .data
+section 4cda000 63200 r .pdata
+section 4d3e000 11600 r .reloc
+hook a4550
+originals 2382d10
+bytes a4550 555657534883ec38488d6c243048c74500feffffff4889d6488b1da1e72d020fb605ba8c3b0484c0740b0fb605b18c3b0484c074114889f24889d84883c4385b5f5e5d48ffe04889cfe8b2b6feff904889f94889f2ffd34889c68b053051a401
+end
