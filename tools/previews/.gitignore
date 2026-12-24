@@ -1,0 +1,19 @@
+# Keep local renders, dependencies, extracted indexes and scratch files private.
+*
+!.gitignore
+!README.md
+!browser_lifecycle.mjs
+!browser_lifecycle.test.mjs
+!bundle.py
+!decals.py
+!export.py
+!generate.py
+!inputs.py
+!install_cards.py
+!npc.py
+!npc_style.py
+!previews.py
+!render.mjs
+!serve.mjs
+!tints.py
+!wardrobe.py
